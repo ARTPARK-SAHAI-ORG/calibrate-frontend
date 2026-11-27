@@ -91,3 +91,26 @@ export function toRatingScale(
       description: e.description?.trim() || null,
     }));
 }
+
+// True when every option from scaleMin to scaleMax has a name, so a rating
+// question can show its options by name alone.
+export function ratingOptionsAllNamed(
+  ratingScale:
+    | readonly { value: number; name?: string | null }[]
+    | null
+    | undefined,
+  scaleMin: number | undefined,
+  scaleMax: number | undefined,
+): boolean {
+  if (
+    !ratingScale ||
+    typeof scaleMin !== "number" ||
+    typeof scaleMax !== "number" ||
+    scaleMax < scaleMin
+  )
+    return false;
+  for (let n = scaleMin; n <= scaleMax; n++) {
+    if (!ratingScale.find((e) => e.value === n)?.name?.trim()) return false;
+  }
+  return true;
+}

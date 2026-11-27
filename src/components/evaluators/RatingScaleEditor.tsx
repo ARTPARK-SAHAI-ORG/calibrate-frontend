@@ -54,6 +54,10 @@ type RatingScaleEditorProps<T extends RatingScaleRow> = {
   validationAttempted: boolean;
   description: string;
   descriptionPlaceholder: string;
+  /** Whether reviewers see the number beside each option on the labelling
+   * page. The tick box shows only when `onShowOptionNumbersChange` is given. */
+  showOptionNumbers?: boolean;
+  onShowOptionNumbersChange?: (value: boolean) => void;
 };
 
 export function RatingScaleEditor<T extends RatingScaleRow>({
@@ -62,6 +66,8 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
   validationAttempted,
   description,
   descriptionPlaceholder,
+  showOptionNumbers = true,
+  onShowOptionNumbersChange,
 }: RatingScaleEditorProps<T>) {
   const updateRow = (idx: number, patch: Partial<T>) => {
     const next = [...rows];
@@ -218,6 +224,24 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
         </svg>
         Add row
       </button>
+      {onShowOptionNumbersChange && (
+        <label className="mt-4 flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showOptionNumbers}
+            onChange={(e) => onShowOptionNumbersChange(e.target.checked)}
+            className="mt-0.5 w-4 h-4 cursor-pointer accent-foreground"
+          />
+          <span>
+            <span className="block text-sm md:text-base font-medium text-foreground">
+              Show numbers next to the options
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              When off, reviewers see only the option names
+            </span>
+          </span>
+        </label>
+      )}
     </div>
   );
 }

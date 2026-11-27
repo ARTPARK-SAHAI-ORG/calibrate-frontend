@@ -305,4 +305,51 @@ describe("RatingScaleEditor score direction", () => {
       "border-border",
     );
   });
+
+  describe("show option numbers", () => {
+    const setup = (
+      overrides: Partial<
+        React.ComponentProps<typeof RatingScaleEditor<RatingScaleRow>>
+      > = {},
+    ) =>
+      render(
+        <RatingScaleEditor
+          rows={baseRows()}
+          onChange={jest.fn()}
+          validationAttempted={false}
+          description="Describe the scale"
+          descriptionPlaceholder="Criteria placeholder"
+          {...overrides}
+        />,
+      );
+
+    it("has no tick box unless the caller handles it", () => {
+      setup();
+      expect(
+        screen.queryByRole("checkbox", { name: /Show numbers next to the options/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("is ticked by default and reports an untick", async () => {
+      const user = setupUser();
+      const onShowOptionNumbersChange = jest.fn();
+      setup({ onShowOptionNumbersChange });
+      const box = screen.getByRole("checkbox", {
+        name: /Show numbers next to the options/,
+      });
+      expect(box).toBeChecked();
+      expect(
+        screen.getByText("When off, reviewers see only the option names"),
+      ).toBeInTheDocument();
+      await user.click(box);
+      expect(onShowOptionNumbersChange).toHaveBeenCalledWith(false);
+    });
+
+    it("shows unticked when the question hides its numbers", () => {
+      setup({ showOptionNumbers: false, onShowOptionNumbersChange: jest.fn() });
+      expect(
+        screen.getByRole("checkbox", { name: /Show numbers next to the options/ }),
+      ).not.toBeChecked();
+    });
+  });
 });

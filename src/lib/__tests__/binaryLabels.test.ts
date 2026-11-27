@@ -7,6 +7,7 @@ import {
   getBinaryDescription,
   getBinaryLabel,
   toRatingScale,
+  ratingOptionsAllNamed,
 } from "../binaryLabels";
 
 describe("defaultBinaryLabel", () => {
@@ -162,5 +163,35 @@ describe("getBinaryDescription", () => {
     expect(getBinaryDescription([{ value: "yes", description: "Right." }], true)).toBe(
       "Right.",
     );
+  });
+});
+
+describe("ratingOptionsAllNamed", () => {
+  const named = [
+    { value: 1, name: "Not an emergency" },
+    { value: 2, name: "Unclear" },
+    { value: 3, name: "Emergency" },
+  ];
+
+  it("is true when every option on the scale has a name", () => {
+    expect(ratingOptionsAllNamed(named, 1, 3)).toBe(true);
+  });
+
+  it("is false when any option is missing a name or is blank", () => {
+    expect(ratingOptionsAllNamed(named.slice(0, 2), 1, 3)).toBe(false);
+    expect(
+      ratingOptionsAllNamed([...named.slice(0, 2), { value: 3, name: "  " }], 1, 3),
+    ).toBe(false);
+    expect(
+      ratingOptionsAllNamed([...named.slice(0, 2), { value: 3, name: null }], 1, 3),
+    ).toBe(false);
+  });
+
+  it("is false without a scale or with bounds that make no sense", () => {
+    expect(ratingOptionsAllNamed(null, 1, 3)).toBe(false);
+    expect(ratingOptionsAllNamed(undefined, 1, 3)).toBe(false);
+    expect(ratingOptionsAllNamed(named, undefined, 3)).toBe(false);
+    expect(ratingOptionsAllNamed(named, 1, undefined)).toBe(false);
+    expect(ratingOptionsAllNamed(named, 3, 1)).toBe(false);
   });
 });

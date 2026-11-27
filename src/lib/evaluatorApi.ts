@@ -178,6 +178,7 @@ export type EvaluatorVersionDetail = {
       name: string;
       description?: string;
     }[];
+    show_option_numbers?: boolean | null;
   } | null;
   variables?: EvaluatorVariableDef[] | null;
 };

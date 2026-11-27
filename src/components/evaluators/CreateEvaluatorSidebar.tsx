@@ -31,6 +31,7 @@ type CreateEvaluatorSidebarProps = {
   evaluatorType: EvaluatorType | null;
   evaluatorOutputType: "binary" | "rating";
   evaluatorScale: CreateRatingScaleRow[];
+  showOptionNumbers?: boolean;
   evaluatorBinaryScale: BinaryScaleRow[];
   judgeModel: LLMModel | null;
   systemPrompt: string;
@@ -51,6 +52,7 @@ type CreateEvaluatorSidebarProps = {
   setEvaluatorDescription: (value: string) => void;
   setEvaluatorOutputType: (value: "binary" | "rating") => void;
   setEvaluatorScale: (value: CreateRatingScaleRow[]) => void;
+  setShowOptionNumbers?: (value: boolean) => void;
   setEvaluatorBinaryScale: (value: BinaryScaleRow[]) => void;
   setSystemPrompt: (value: string) => void;
   setVariableDescriptions: Dispatch<SetStateAction<Record<string, string>>>;
@@ -64,6 +66,7 @@ export function CreateEvaluatorSidebar({
   evaluatorType,
   evaluatorOutputType,
   evaluatorScale,
+  showOptionNumbers,
   evaluatorBinaryScale,
   judgeModel,
   systemPrompt,
@@ -83,6 +86,7 @@ export function CreateEvaluatorSidebar({
   setEvaluatorDescription,
   setEvaluatorOutputType,
   setEvaluatorScale,
+  setShowOptionNumbers,
   setEvaluatorBinaryScale,
   setSystemPrompt,
   setVariableDescriptions,
@@ -230,6 +234,8 @@ export function CreateEvaluatorSidebar({
             <RatingScaleEditor
               rows={evaluatorScale}
               onChange={setEvaluatorScale}
+              showOptionNumbers={showOptionNumbers}
+              onShowOptionNumbersChange={setShowOptionNumbers}
               validationAttempted={validationAttempted}
               description="Set the labels for the rating scale. Add at least two rating levels."
               descriptionPlaceholder="(optional) Criteria for the response to receive this rating. A detailed rubric helps the LLM judge evaluate more reliably."

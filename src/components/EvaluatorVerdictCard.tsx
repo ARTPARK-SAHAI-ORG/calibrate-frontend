@@ -29,6 +29,7 @@ import { useState, type ReactNode } from "react";
 import {
   DEFAULT_BINARY_FALSE_LABEL,
   DEFAULT_BINARY_TRUE_LABEL,
+  ratingOptionsAllNamed,
 } from "@/lib/binaryLabels";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { useIsNameClipped } from "@/hooks/useIsNameClipped";
@@ -121,6 +122,9 @@ type WriteProps = CommonProps & {
   /** Marks the reasoning box red, after a save was refused because it is
    * empty on a job that requires reasoning. */
   reasoningMissing?: boolean;
+  /** Rating only: false shows each option by its name alone, with no number,
+   * when every option has a name. Absent or true shows the numbers. */
+  showOptionNumbers?: boolean;
 };
 
 export type EvaluatorVerdictCardProps = ReadProps | WriteProps;
@@ -327,6 +331,7 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
             trueDescription={props.trueDescription}
             falseDescription={props.falseDescription}
             ratingScale={props.ratingScale}
+            showOptionNumbers={props.showOptionNumbers}
           />
           {hasVariables && (
             <VariableValuesBlock values={props.variableValues!} />
@@ -545,6 +550,7 @@ function WriteControls({
   trueDescription,
   falseDescription,
   ratingScale,
+  showOptionNumbers = true,
 }: {
   outputType: EvaluatorOutputType;
   scaleMin?: number;
@@ -559,6 +565,7 @@ function WriteControls({
   ratingScale?:
     | { value: number; name?: string | null; description?: string | null }[]
     | null;
+  showOptionNumbers?: boolean;
 }) {
   if (outputType === "binary") {
     const trueText = trueDescription?.trim() || null;
@@ -657,6 +664,11 @@ function WriteControls({
     (_, i) => scaleMin + i,
   );
   const hasLabels = !!ratingScale?.some((e) => e.name?.trim());
+  // Names alone only when the question opted out of numbers and no option
+  // would be left blank.
+  const namesOnly =
+    showOptionNumbers === false &&
+    ratingOptionsAllNamed(ratingScale, scaleMin, scaleMax);
   // Any level carrying a rubric switches the whole row to the wider,
   // left-aligned layout so every option lines up.
   const described = !!ratingScale?.some((e) => e.description?.trim());
@@ -693,16 +705,20 @@ function WriteControls({
                 className={`${
                   described
                     ? DESCRIBED_OPTION_BTN
-                    : hasLabels
-                      ? "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 min-w-[3.25rem] px-2.5 h-auto py-1.5 flex flex-col items-center gap-0.5 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                      : "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 w-9 h-9 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                    : namesOnly
+                      ? "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 h-9 px-4 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      : hasLabels
+                        ? "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 min-w-[3.25rem] px-2.5 h-auto py-1.5 flex flex-col items-center gap-0.5 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        : "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 w-9 h-9 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 } text-sm font-medium ${
                   active
                     ? activeClass
                     : "border-border bg-background hover:bg-muted/50"
                 }`}
               >
-                {described ? (
+                {namesOnly ? (
+                  <span>{label}</span>
+                ) : described ? (
                   <span>{label ? `${n} · ${label}` : n}</span>
                 ) : (
                   <span>{n}</span>
@@ -715,7 +731,7 @@ function WriteControls({
                         activeClass="text-white/80"
                       />
                     )
-                  : hasLabels && (
+                  : hasLabels && !namesOnly && (
                       <span
                         className={`text-[10px] font-normal leading-tight ${
                           active ? "text-white/80" : "text-muted-foreground"

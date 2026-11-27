@@ -134,6 +134,8 @@ export function CreateEvaluatorFlow({
     useState<{ value: number; name: string; description: string }[]>(
       initialScale(),
     );
+  const [newEvaluatorShowOptionNumbers, setNewEvaluatorShowOptionNumbers] =
+    useState(true);
   const [newEvaluatorBinaryScale, setNewEvaluatorBinaryScale] =
     useState<BinaryScaleRow[]>(defaultBinaryScale());
 
@@ -162,6 +164,7 @@ export function CreateEvaluatorFlow({
       setNewEvaluatorVariableDescriptions({});
       setNewEvaluatorOutputType("binary");
       setNewEvaluatorScale(initialScale());
+      setNewEvaluatorShowOptionNumbers(true);
       setNewEvaluatorBinaryScale(defaultBinaryScale());
       // Copying an evaluator: the form opens filled in from it, and the
       // reader changes what they like before pressing Create.
@@ -194,6 +197,9 @@ export function CreateEvaluatorFlow({
               name: row.name ?? "",
               description: row.description ?? "",
             })),
+          );
+          setNewEvaluatorShowOptionNumbers(
+            live?.output_config?.show_option_numbers !== false,
           );
         } else if (outputType === "binary" && scale) {
           const rows = scale.map((row) => ({
@@ -394,6 +400,9 @@ export function CreateEvaluatorFlow({
                         ? { description: row.description.trim() }
                         : {}),
                     })),
+                    ...(newEvaluatorShowOptionNumbers
+                      ? {}
+                      : { show_option_numbers: false }),
                   },
                 }
               : buildBinaryOutputConfig(newEvaluatorBinaryScale)),
@@ -459,6 +468,7 @@ export function CreateEvaluatorFlow({
         evaluatorType={newEvaluatorType}
         evaluatorOutputType={newEvaluatorOutputType}
         evaluatorScale={newEvaluatorScale}
+        showOptionNumbers={newEvaluatorShowOptionNumbers}
         evaluatorBinaryScale={newEvaluatorBinaryScale}
         judgeModel={judgeModel}
         systemPrompt={newEvaluatorSystemPrompt}
@@ -478,6 +488,7 @@ export function CreateEvaluatorFlow({
         setEvaluatorDescription={setEvaluatorDescription}
         setEvaluatorOutputType={setNewEvaluatorOutputType}
         setEvaluatorScale={setNewEvaluatorScale}
+        setShowOptionNumbers={setNewEvaluatorShowOptionNumbers}
         setEvaluatorBinaryScale={setNewEvaluatorBinaryScale}
         setSystemPrompt={setNewEvaluatorSystemPrompt}
         setVariableDescriptions={setNewEvaluatorVariableDescriptions}

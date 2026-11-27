@@ -319,6 +319,44 @@ describe("AnnotationJobView", () => {
     );
   });
 
+  it("shows a rating question's options by name alone only when it hides its numbers", async () => {
+    const named = (showOptionNumbers?: boolean | null) => ({
+      ...evaluators[1],
+      scale_min: 1,
+      scale_max: 3,
+      output_config: {
+        scale: ["Not an emergency", "Unclear", "Emergency"].map(
+          (name, i) => ({ value: i + 1, name }),
+        ),
+        ...(showOptionNumbers !== undefined && {
+          show_option_numbers: showOptionNumbers,
+        }),
+      },
+    });
+    const optionNames = async (showOptionNumbers?: boolean | null) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(jobResponse({ evaluators: [named(showOptionNumbers)] })),
+      );
+      const view = render(<AnnotationJobView token="tok" mode="public" />);
+      await screen.findByText("My Task");
+      const names = screen
+        .getAllByRole("button")
+        .map((b) => b.textContent ?? "")
+        .filter((t) => /emergency|Unclear/i.test(t));
+      view.unmount();
+      return names;
+    };
+    expect(await optionNames(false)).toEqual([
+      "Not an emergency",
+      "Unclear",
+      "Emergency",
+    ]);
+    const withNumbers = ["1Not an emergency", "2Unclear", "3Emergency"];
+    expect(await optionNames()).toEqual(withNumbers);
+    expect(await optionNames(true)).toEqual(withNumbers);
+    expect(await optionNames(null)).toEqual(withNumbers);
+  });
+
   it("disables Submit until every evaluator is answered, then submits and advances", async () => {
     const user = setupUser();
     fetchMock.mockResolvedValueOnce(jsonResponse(jobResponse()));
@@ -2884,6 +2922,54 @@ describe("AnnotationJobView intro and walkthrough", () => {
       "Check your progress",
       "Submit your answers",
     ]);
+  });
+
+  it("leaves the lowest and highest out of the rating step only when the question hides its numbers", async () => {
+    const rating = (
+      names: (string | null)[],
+      showOptionNumbers?: boolean | null,
+    ) => ({
+      ...evaluators[1],
+      scale_min: 1,
+      scale_max: 3,
+      output_config: {
+        scale: names.map((name, i) => ({ value: i + 1, name })),
+        ...(showOptionNumbers !== undefined && {
+          show_option_numbers: showOptionNumbers,
+        }),
+      },
+    });
+    const ratingStep = async (
+      names: (string | null)[],
+      showOptionNumbers?: boolean | null,
+    ) => {
+      runTourMock.mockClear();
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          jobResponse({ evaluators: [rating(names, showOptionNumbers)] }),
+        ),
+      );
+      const user = setupUser();
+      const view = render(<AnnotationJobView token="tok" mode="public" />);
+      await user.click(await screen.findByRole("button", { name: "Begin" }));
+      const step = runTourMock.mock.calls[0][0].steps.find(
+        (s) => s.title === "Rating questions",
+      );
+      view.unmount();
+      return step?.description;
+    };
+    const named = ["Not an emergency", "Unclear", "Emergency"];
+    const withEnds =
+      "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.";
+    expect(await ratingStep(named, false)).toBe(
+      "Select the right rating. Click it again to unselect it.",
+    );
+    expect(await ratingStep(named)).toBe(withEnds);
+    expect(await ratingStep(named, true)).toBe(withEnds);
+    expect(await ratingStep(named, null)).toBe(withEnds);
+    expect(
+      await ratingStep(["Not an emergency", null, "Emergency"], false),
+    ).toBe(withEnds);
   });
 
   it("uses the tool-call steps on a tool-call item, and the tool-call intro when every item is one", async () => {
