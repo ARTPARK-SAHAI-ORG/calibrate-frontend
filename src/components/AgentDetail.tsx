@@ -1449,6 +1449,7 @@ export function AgentDetail({
               text={knowledgeBaseText}
               onTextChange={setKnowledgeBaseText}
               maxChars={knowledgeBaseMaxChars}
+              isBasicAgent={agent.interaction_type === "general"}
             />
           </div>
         )}

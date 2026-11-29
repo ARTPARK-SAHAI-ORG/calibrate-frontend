@@ -13,12 +13,15 @@ type KnowledgeBaseTabContentProps = {
   onTextChange: (text: string) => void;
   /** The backend's limit; null until it has answered. */
   maxChars: number | null;
+  /** A basic agent gives an output rather than a reply. */
+  isBasicAgent?: boolean;
 };
 
 export function KnowledgeBaseTabContent({
   text,
   onTextChange,
   maxChars,
+  isBasicAgent = false,
 }: KnowledgeBaseTabContentProps) {
   const textareaId = useId();
   const overBy = knowledgeBaseOverBy(text, maxChars);
@@ -79,7 +82,8 @@ export function KnowledgeBaseTabContent({
             </p>
             <p>
               When you update the knowledge base, the agent uses the updated
-              information to generate its next reply.
+              information to generate its next{" "}
+              {isBasicAgent ? "output" : "reply"}.
             </p>
           </div>
         </InfoNote>

@@ -95,6 +95,22 @@ describe("KnowledgeBaseTabContent", () => {
     ).toBeInTheDocument();
   });
 
+  it("says output rather than reply for a basic agent", () => {
+    render(
+      <KnowledgeBaseTabContent
+        text=""
+        onTextChange={jest.fn()}
+        maxChars={5000}
+        isBasicAgent
+      />,
+    );
+    expect(
+      screen.getByText(
+        "When you update the knowledge base, the agent uses the updated information to generate its next output.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows the count alone, never red, until the limit is known", () => {
     renderComponent("a".repeat(9000), jest.fn(), null);
     expect(screen.getByText("9,000 characters")).toHaveClass(
