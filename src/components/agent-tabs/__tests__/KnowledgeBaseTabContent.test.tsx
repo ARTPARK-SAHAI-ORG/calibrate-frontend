@@ -85,12 +85,12 @@ describe("KnowledgeBaseTabContent", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "In chats and in evaluations, the agent reads this text together with its system prompt.",
+        "The agent reads the knowledge together with its system prompt to generate its response.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "When you update the text, the agent uses the updated information from its next reply.",
+        "When you update the knowledge base, the agent uses the updated information to generate its next reply.",
       ),
     ).toBeInTheDocument();
   });

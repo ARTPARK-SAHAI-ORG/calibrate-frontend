@@ -74,12 +74,12 @@ export function KnowledgeBaseTabContent({
         <InfoNote>
           <div className="space-y-2">
             <p>
-              In chats and in evaluations, the agent reads this text together
-              with its system prompt.
+              The agent reads the knowledge together with its system prompt to
+              generate its response.
             </p>
             <p>
-              When you update the text, the agent uses the updated information
-              from its next reply.
+              When you update the knowledge base, the agent uses the updated
+              information to generate its next reply.
             </p>
           </div>
         </InfoNote>
