@@ -437,9 +437,10 @@ describe("fetch helpers", () => {
 });
 
 describe("supportsEvaluatorVariables", () => {
-  it("allows variables on both LLM-judged types and no others", () => {
+  it("allows variables on the LLM-judged types and the tool call judge, and no others", () => {
     expect(supportsEvaluatorVariables("llm")).toBe(true);
     expect(supportsEvaluatorVariables("llm-general")).toBe(true);
+    expect(supportsEvaluatorVariables("tool-call")).toBe(true);
     expect(supportsEvaluatorVariables("stt")).toBe(false);
     expect(supportsEvaluatorVariables("tts")).toBe(false);
     expect(supportsEvaluatorVariables("conversation")).toBe(false);
