@@ -1,5 +1,6 @@
 ## November 2026
 
+- Submitting traces for labelling is now quicker with no loading step, and a trace deleted after it was picked shows a clear message saying some traces were not found ([#937](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/937))
 - The blue box around a variable name in Configure for traces now ends after the name instead of stretching across the whole column ([#939](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/939))
 - Workspace members can now submit a reply from an agent's chat page for labelling, next to Add to tests ([#927](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/927))
 - Long tool names now stay inside their box in the trace, test run and benchmark windows, and Input and Output always sit side by side with more room ([#932](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/932))
