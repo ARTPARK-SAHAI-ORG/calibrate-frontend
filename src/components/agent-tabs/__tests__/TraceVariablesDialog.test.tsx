@@ -791,6 +791,34 @@ describe("a fixed value", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("asks the backend about a saved part this agent's list does not offer", async () => {
+    answerPreview({
+      values: [
+        { variable: "district", source: "conversation_id", value: "call-9" },
+      ],
+    });
+    // A general agent's list has no conversation ID, so the first read
+    // never asked for it.
+    const { user } = setup({
+      evaluators: [
+        withDefaults({
+          nurse_reply: "fixed:Give ORS",
+          language: "fixed:Hindi",
+          district: "conversation_id",
+        }),
+      ],
+    });
+    await loaded();
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
+    await user.click(button("Next"));
+    await pick(user, button("Select a trace"), "Input My child has loose motions");
+
+    expect(await screen.findByText("call-9")).toBeInTheDocument();
+    expect(mockPreview).toHaveBeenLastCalledWith("tok", "agent-1", "t1", {
+      district: "conversation_id",
+    });
+  });
+
   it("is left out when another trace is asked about", async () => {
     answerPreview({
       values: [{ variable: "district", source: "labels", value: null }],

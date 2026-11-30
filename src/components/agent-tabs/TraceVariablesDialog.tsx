@@ -329,8 +329,12 @@ export function TraceVariablesDialog({
   const fromTraceParts = Object.fromEntries(
     Object.entries(choices).filter(([, source]) => !isFixedSource(source)),
   );
+  // The trace already read answers only for the parts it was asked about; a
+  // saved part outside this agent's list still goes to the backend.
   const askBackend =
-    latest?.traceId !== traceUuid && Object.keys(fromTraceParts).length > 0;
+    Object.keys(fromTraceParts).length > 0 &&
+    (latest?.traceId !== traceUuid ||
+      Object.values(fromTraceParts).some((part) => !(part in latest.values)));
   const requestKey =
     step === 2 && traceUuid && askBackend
       ? JSON.stringify([traceUuid, fromTraceParts])
