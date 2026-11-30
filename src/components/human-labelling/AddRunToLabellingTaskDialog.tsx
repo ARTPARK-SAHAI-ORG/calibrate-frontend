@@ -4,11 +4,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/lib/nav";
 import { apiClient, unwrapList } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
-import {
-  matchesDefaultSlug,
-  TOOL_CALL_CORRECTNESS_SLUG,
-} from "@/lib/defaultEvaluators";
-import { fetchAllEvaluators } from "@/lib/evaluatorApi";
 import { isToolCallOutput, type TraceOutputFacts } from "@/lib/traceScoring";
 import { useAccessToken } from "@/hooks/useAccessToken";
 import type { TestCaseResult } from "@/components/TestRunnerDialog";
@@ -949,8 +944,6 @@ export function AddRunToLabellingTaskDialog({
   const supportedTasks = useMemo(
     () =>
       typeMatchedTasks.filter((t) => {
-        // The backend refuses items for a task with no evaluator.
-        if (t.evaluators?.length === 0) return false;
         const taskEvals = new Set((t.evaluators ?? []).map((e) => e.uuid));
         for (const id of evaluatorUuids) {
           // The tool call evaluator does not have to be on the task yet —
@@ -1015,29 +1008,8 @@ export function AddRunToLabellingTaskDialog({
           type: targetTaskType,
         };
         if (newDescription.trim()) body.description = newDescription.trim();
-        const evaluatorIds = new Set(evaluatorUuids);
-        // The backend refuses items for a task with no evaluator, and links
-        // Tool call correctness only once items are let in, so a task made for
-        // tool calls alone is created with it already on.
-        if (
-          evaluatorIds.size === 0 &&
-          items.some((item) => "actual_tool_calls" in item.payload)
-        ) {
-          const toolCall = (await fetchAllEvaluators(accessToken)).find((e) =>
-            matchesDefaultSlug(e, TOOL_CALL_CORRECTNESS_SLUG),
-          );
-          // Without it the task would be made and then refuse every item.
-          if (!toolCall) {
-            setSubmitError(
-              "This workspace has no Tool call correctness evaluator, so tool calls cannot be labelled.",
-            );
-            setSubmitting(false);
-            return;
-          }
-          evaluatorIds.add(toolCall.uuid);
-        }
-        if (evaluatorIds.size > 0)
-          body.evaluator_ids = Array.from(evaluatorIds);
+        if (evaluatorUuids.size > 0)
+          body.evaluator_ids = Array.from(evaluatorUuids);
         const created = await apiClient<{ uuid: string; message?: string }>(
           "/annotation-tasks",
           accessToken,
