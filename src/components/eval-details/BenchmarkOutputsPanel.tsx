@@ -333,7 +333,7 @@ export function BenchmarkOutputsPanel({
     Math.max(LIST_PANEL_MIN_WIDTH_FOR_WORDS, longestModelNameChars * 8 + 176),
   );
   const listPanel = useResizableWidth(defaultListWidth, 288, 512, "grow-right");
-  const verdictPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const verdictPanel = useResizableWidth(440, 320, 720, "grow-left");
 
   // If the active filter's status disappears (live runs change counts) or the
   // pills are hidden entirely, fall back to showing all tests.

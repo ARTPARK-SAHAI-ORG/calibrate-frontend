@@ -1,7 +1,7 @@
 "use client";
 
 import { EVAL_TARGET_CHIP_CLASS } from "./evalTargetChip";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   EvaluatorVerdictCard,
   ReasoningExpandedContent,
@@ -562,8 +562,21 @@ export function ToolCallCard({
       <div
         className={`flex items-center gap-2 ${showParams || hasOutput ? "mb-2" : ""}`}
       >
-        <ToolIcon className="w-4 h-4 text-muted-foreground" />
-        <span className="text-sm font-medium text-foreground">{toolName}</span>
+        <ToolIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
+        <span className="min-w-0 break-words text-sm font-medium text-foreground">
+          {/* A tool name is one long word, so let it break after each
+              underscore rather than run out of the box. */}
+          {toolName.split("_").map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && (
+                <>
+                  _<wbr />
+                </>
+              )}
+              {part}
+            </Fragment>
+          ))}
+        </span>
         {collapsible && (
           <button
             type="button"
@@ -1080,11 +1093,13 @@ export function TestDetailView({
     return JSON.stringify(turns, null, 2);
   }, [history, output]);
   return (
-    <div className="p-4 md:p-6 space-y-4 md:space-y-6">
+    <div className="@container p-4 md:p-6 space-y-4 md:space-y-6">
       {/* Basic agent tests: one Input/Output box pair, no chat
           bubbles — this agent never had a conversation to show. */}
       {isGeneralType && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        // Side by side only while both boxes have room; a wider evaluators
+        // column stacks them instead of squeezing them.
+        <div className="grid grid-cols-1 @lg:grid-cols-2 gap-4">
           <div className="border border-border rounded-xl p-4 space-y-2">
             <h3 className="text-sm font-semibold text-foreground">Input</h3>
             <p className="text-sm text-foreground whitespace-pre-wrap break-words">
@@ -1148,8 +1163,7 @@ export function TestDetailView({
             <div className="space-y-4">
               {history.map((message, index) => {
                 const isEvalTarget =
-                  index >= evalTarget.start &&
-                  index <= evalTarget.last;
+                  index >= evalTarget.start && index <= evalTarget.last;
                 const turnLabel = readTurnExtras(message).label;
                 const timestamp = formatTurnTimestamp(message.created_at);
                 // Tool-response entries are surfaced inline on their parent

@@ -112,7 +112,7 @@ export function TestRunOutputsPanel({
     560,
     "grow-right",
   );
-  const verdictPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const verdictPanel = useResizableWidth(440, 320, 720, "grow-left");
 
   const toggleSection = (key: string) => {
     setCollapsedSections((prev) => {

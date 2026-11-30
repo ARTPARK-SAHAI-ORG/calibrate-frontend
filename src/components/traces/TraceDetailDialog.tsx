@@ -263,33 +263,39 @@ function PlainTraceView({
   const toolCalls = (output.tool_calls ?? []).filter((call) => call.tool);
 
   return (
-    <div className="p-5 md:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-      <Section title="Input">
-        <p className="text-sm whitespace-pre-wrap break-words">
-          {input || "—"}
-        </p>
-      </Section>
-      <Section title="Output">
-        {response && (
-          <p className="text-sm whitespace-pre-wrap break-words">{response}</p>
-        )}
-        {toolCalls.length > 0 && (
-          <div className={`space-y-3 ${response ? "mt-3" : ""}`}>
-            {toolCalls.map((call, index) => (
-              <ToolCallCard
-                key={`${call.tool}-${index}`}
-                toolName={call.tool}
-                args={call.arguments ?? {}}
-                output={call.output}
-              />
-            ))}
-          </div>
-        )}
-        {!response && toolCalls.length === 0 && (
-          <p className="text-sm text-muted-foreground">—</p>
-        )}
-        {afterOutput}
-      </Section>
+    // Side by side only while both boxes have room; a wider scores column
+    // stacks them instead of squeezing them.
+    <div className="@container p-5 md:p-6">
+      <div className="grid grid-cols-1 @lg:grid-cols-2 gap-4">
+        <Section title="Input">
+          <p className="text-sm whitespace-pre-wrap break-words">
+            {input || "—"}
+          </p>
+        </Section>
+        <Section title="Output">
+          {response && (
+            <p className="text-sm whitespace-pre-wrap break-words">
+              {response}
+            </p>
+          )}
+          {toolCalls.length > 0 && (
+            <div className={`space-y-3 ${response ? "mt-3" : ""}`}>
+              {toolCalls.map((call, index) => (
+                <ToolCallCard
+                  key={`${call.tool}-${index}`}
+                  toolName={call.tool}
+                  args={call.arguments ?? {}}
+                  output={call.output}
+                />
+              ))}
+            </div>
+          )}
+          {!response && toolCalls.length === 0 && (
+            <p className="text-sm text-muted-foreground">—</p>
+          )}
+          {afterOutput}
+        </Section>
+      </div>
     </div>
   );
 }
@@ -540,7 +546,10 @@ export function TraceDetailDialog({
       // Scoring a completed trace again keeps its scores and judges only the
       // evaluators set up since, as the backend's new run does.
       setLatestRun((previous) => {
-        const newlyScored = evaluatorsSetUpSince(previous, scoringEvaluatorUuids);
+        const newlyScored = evaluatorsSetUpSince(
+          previous,
+          scoringEvaluatorUuids,
+        );
         return {
           run_uuid: run.run_uuid,
           status: run.status,
@@ -583,7 +592,7 @@ export function TraceDetailDialog({
     onNext,
   });
   // Same width and limits as the evaluators column of the test results window.
-  const scoresPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const scoresPanel = useResizableWidth(440, 320, 720, "grow-left");
 
   const history = useMemo(
     () => (trace ? turnsToHistory(trace.input) : []),
@@ -804,7 +813,9 @@ export function TraceDetailDialog({
                     scoreTrace={scoreButton("Score this trace")}
                     scoreAgain={scoreButton("Score this trace again")}
                     scoringEvaluatorNames={scoringEvaluatorNames}
-                    scoringEvaluatorUuids={canScore ? scoringEvaluatorUuids : []}
+                    scoringEvaluatorUuids={
+                      canScore ? scoringEvaluatorUuids : []
+                    }
                     onTryAgain={tryAgain}
                     agentNature={agentNature}
                     unconfigured={unconfiguredEvaluators}
