@@ -1,7 +1,7 @@
 "use client";
 
 import { EVAL_TARGET_CHIP_CLASS } from "./evalTargetChip";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   EvaluatorVerdictCard,
   ReasoningExpandedContent,
@@ -562,8 +562,21 @@ export function ToolCallCard({
       <div
         className={`flex items-center gap-2 ${showParams || hasOutput ? "mb-2" : ""}`}
       >
-        <ToolIcon className="w-4 h-4 text-muted-foreground" />
-        <span className="text-sm font-medium text-foreground">{toolName}</span>
+        <ToolIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
+        <span className="min-w-0 break-words text-sm font-medium text-foreground">
+          {/* A tool name is one long word, so let it break after each
+              underscore rather than run out of the box. */}
+          {toolName.split("_").map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && (
+                <>
+                  _<wbr />
+                </>
+              )}
+              {part}
+            </Fragment>
+          ))}
+        </span>
         {collapsible && (
           <button
             type="button"
@@ -1148,8 +1161,7 @@ export function TestDetailView({
             <div className="space-y-4">
               {history.map((message, index) => {
                 const isEvalTarget =
-                  index >= evalTarget.start &&
-                  index <= evalTarget.last;
+                  index >= evalTarget.start && index <= evalTarget.last;
                 const turnLabel = readTurnExtras(message).label;
                 const timestamp = formatTurnTimestamp(message.created_at);
                 // Tool-response entries are surfaced inline on their parent
@@ -1378,6 +1390,12 @@ export function TestDetailView({
     </div>
   );
 }
+
+/** The narrowest a window's middle column may be, so its Input and Output
+ *  boxes always fit side by side. The class says the same number: Tailwind
+ *  only builds classes it finds written out whole, so change both together. */
+export const MIDDLE_COLUMN_MIN_WIDTH = 560;
+export const MIDDLE_COLUMN_MIN_CLASS = "md:min-w-[560px]";
 
 // A draggable divider between two columns, wired to the startDrag of a
 // useResizableWidth or useSavedColumnWidth hook. Desktop-only — the side

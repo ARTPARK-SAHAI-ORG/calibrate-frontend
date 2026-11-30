@@ -14,6 +14,8 @@ import {
   isTypingTarget,
   scrollRowByPage,
   type PagerNav,
+  MIDDLE_COLUMN_MIN_CLASS,
+  MIDDLE_COLUMN_MIN_WIDTH,
 } from "@/components/test-results/shared";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Tooltip } from "@/components/Tooltip";
@@ -332,8 +334,20 @@ export function BenchmarkOutputsPanel({
     512,
     Math.max(LIST_PANEL_MIN_WIDTH_FOR_WORDS, longestModelNameChars * 8 + 176),
   );
-  const listPanel = useResizableWidth(defaultListWidth, 288, 512, "grow-right");
-  const verdictPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const listPanel = useResizableWidth(
+    defaultListWidth,
+    288,
+    512,
+    "grow-right",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
+  const verdictPanel = useResizableWidth(
+    440,
+    320,
+    720,
+    "grow-left",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
 
   // If the active filter's status disappears (live runs change counts) or the
   // pills are hidden entirely, fall back to showing all tests.
@@ -641,7 +655,7 @@ export function BenchmarkOutputsPanel({
 
       {/* Middle Panel - Test Details */}
       <div
-        className={`flex-1 min-w-0 ${selectedTest ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
+        className={`flex-1 min-w-0 ${MIDDLE_COLUMN_MIN_CLASS} ${selectedTest ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
       >
         {/* Mobile Back Button */}
         {selectedTest && onClearSelection && (

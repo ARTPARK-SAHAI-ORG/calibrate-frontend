@@ -14,6 +14,8 @@ import {
   isTypingTarget,
   scrollRowByPage,
   type PagerNav,
+  MIDDLE_COLUMN_MIN_CLASS,
+  MIDDLE_COLUMN_MIN_WIDTH,
 } from "@/components/test-results/shared";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Tooltip } from "@/components/Tooltip";
@@ -111,8 +113,15 @@ export function TestRunOutputsPanel({
     240,
     560,
     "grow-right",
+    MIDDLE_COLUMN_MIN_WIDTH,
   );
-  const verdictPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const verdictPanel = useResizableWidth(
+    440,
+    320,
+    720,
+    "grow-left",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
 
   const toggleSection = (key: string) => {
     setCollapsedSections((prev) => {
@@ -406,7 +415,7 @@ export function TestRunOutputsPanel({
       {/* Middle Panel - Test Details */}
       <div
         data-tour="run-result-detail"
-        className={`flex-1 min-w-0 ${selectedId ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
+        className={`flex-1 min-w-0 ${MIDDLE_COLUMN_MIN_CLASS} ${selectedId ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
       >
         {selectedResult ? (
           <>

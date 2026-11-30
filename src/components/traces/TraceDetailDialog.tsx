@@ -22,6 +22,8 @@ import {
   normalizeToolCall,
   type TestCaseHistory,
   type TestCaseOutput,
+  MIDDLE_COLUMN_MIN_CLASS,
+  MIDDLE_COLUMN_MIN_WIDTH,
 } from "@/components/test-results/shared";
 import { Section } from "@/components/human-labelling/item-panes/shared";
 import {
@@ -540,7 +542,10 @@ export function TraceDetailDialog({
       // Scoring a completed trace again keeps its scores and judges only the
       // evaluators set up since, as the backend's new run does.
       setLatestRun((previous) => {
-        const newlyScored = evaluatorsSetUpSince(previous, scoringEvaluatorUuids);
+        const newlyScored = evaluatorsSetUpSince(
+          previous,
+          scoringEvaluatorUuids,
+        );
         return {
           run_uuid: run.run_uuid,
           status: run.status,
@@ -583,7 +588,13 @@ export function TraceDetailDialog({
     onNext,
   });
   // Same width and limits as the evaluators column of the test results window.
-  const scoresPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const scoresPanel = useResizableWidth(
+    440,
+    320,
+    720,
+    "grow-left",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
 
   const history = useMemo(
     () => (trace ? turnsToHistory(trace.input) : []),
@@ -726,7 +737,9 @@ export function TraceDetailDialog({
               )}
             </div>
           )}
-          <div className="flex-1 overflow-y-auto min-w-0">
+          <div
+            className={`flex-1 overflow-y-auto min-w-0 ${MIDDLE_COLUMN_MIN_CLASS}`}
+          >
             {isLoading && (
               <div className="p-5 md:p-6">
                 <LoadingState />
@@ -804,7 +817,9 @@ export function TraceDetailDialog({
                     scoreTrace={scoreButton("Score this trace")}
                     scoreAgain={scoreButton("Score this trace again")}
                     scoringEvaluatorNames={scoringEvaluatorNames}
-                    scoringEvaluatorUuids={canScore ? scoringEvaluatorUuids : []}
+                    scoringEvaluatorUuids={
+                      canScore ? scoringEvaluatorUuids : []
+                    }
                     onTryAgain={tryAgain}
                     agentNature={agentNature}
                     unconfigured={unconfiguredEvaluators}

@@ -132,4 +132,83 @@ describe("useResizableWidth", () => {
     expect(removeSpy).toHaveBeenCalledWith("mouseup", expect.any(Function));
     removeSpy.mockRestore();
   });
+
+  describe("keeping the column on the other side wide enough", () => {
+    /** A divider whose neighbour on the given side is `width` pixels wide,
+     *  and whose own panel, on the other side, is `panelWidth` wide. */
+    function handleBeside(
+      side: "before" | "after",
+      width: number,
+      panelWidth = 10_000,
+    ) {
+      const row = document.createElement("div");
+      const neighbour = document.createElement("div");
+      const panel = document.createElement("div");
+      const handle = document.createElement("div");
+      neighbour.getBoundingClientRect = () => ({ width }) as DOMRect;
+      panel.getBoundingClientRect = () => ({ width: panelWidth }) as DOMRect;
+      if (side === "before") row.append(neighbour, handle, panel);
+      else row.append(panel, handle, neighbour);
+      return handle;
+    }
+
+    function pressOn(
+      startDrag: (e: React.MouseEvent) => void,
+      handle: HTMLElement,
+      clientX: number,
+    ) {
+      act(() => {
+        startDrag({
+          button: 0,
+          preventDefault: () => {},
+          clientX,
+          currentTarget: handle,
+        } as unknown as React.MouseEvent);
+      });
+    }
+
+    it("stops a grow-left panel before the column to its left goes below the minimum", () => {
+      const { result } = renderHook(() =>
+        useResizableWidth(440, 320, 720, "grow-left", 560),
+      );
+      // The middle column is 660 wide, so the panel may take 100 more.
+      pressOn(result.current.startDrag, handleBeside("before", 660), 500);
+      moveTo(200);
+      expect(result.current.width).toBe(540);
+      release();
+    });
+
+    it("stops a grow-right panel before the column to its right goes below the minimum", () => {
+      const { result } = renderHook(() =>
+        useResizableWidth(300, 240, 560, "grow-right", 560),
+      );
+      pressOn(result.current.startDrag, handleBeside("after", 600), 100);
+      moveTo(400);
+      expect(result.current.width).toBe(340);
+      release();
+    });
+
+    it("still lets the panel shrink when the column beside it is already too narrow", () => {
+      const { result } = renderHook(() =>
+        useResizableWidth(440, 320, 720, "grow-left", 560),
+      );
+      pressOn(result.current.startDrag, handleBeside("before", 500), 500);
+      moveTo(400);
+      expect(result.current.width).toBe(440);
+      moveTo(560);
+      expect(result.current.width).toBe(380);
+      release();
+    });
+
+    it("starts from the width on screen when the page shows the panel narrower", () => {
+      const { result } = renderHook(() =>
+        useResizableWidth(440, 320, 720, "grow-left", 560),
+      );
+      // Saved at 440 but drawn at 360; dragging 20 right narrows it at once.
+      pressOn(result.current.startDrag, handleBeside("before", 560, 360), 500);
+      moveTo(520);
+      expect(result.current.width).toBe(340);
+      release();
+    });
+  });
 });
