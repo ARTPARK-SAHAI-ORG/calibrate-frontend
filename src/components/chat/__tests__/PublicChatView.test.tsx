@@ -8,8 +8,6 @@ import {
 } from "@/test-utils";
 import { PublicChatView } from "../PublicChatView";
 import { setActiveOrgUuid } from "@/lib/orgs";
-import { fetchTrace } from "@/lib/tracesApi";
-import { toast } from "sonner";
 import {
   fetchChatAgent,
   sendChatMessage,
@@ -65,10 +63,7 @@ jest.mock("../../traces/TraceLabellingEvaluatorsDialog", () => ({
     agentNature: string;
     traces: { uuid: string; label: string }[];
     onClose: () => void;
-    onChosen: (
-      evaluators: { uuid: string; name?: string }[],
-      variables: Record<string, Record<string, Record<string, string>>>,
-    ) => void;
+    onChosen: (evaluators: { uuid: string; name?: string }[]) => void;
   }) => (
     <div data-testid="evaluators-dialog">
       <pre data-testid="evaluators-props">
@@ -78,13 +73,7 @@ jest.mock("../../traces/TraceLabellingEvaluatorsDialog", () => ({
           traces: props.traces,
         })}
       </pre>
-      <button
-        onClick={() =>
-          props.onChosen([{ uuid: "e1", name: "Correct" }], {
-            t1: { e1: { topic: "billing" } },
-          })
-        }
-      >
+      <button onClick={() => props.onChosen([{ uuid: "e1", name: "Correct" }])}>
         Choose evaluators
       </button>
       <button onClick={props.onClose}>Close evaluators</button>
@@ -111,19 +100,11 @@ jest.mock("../../human-labelling/AddRunToLabellingTaskDialog", () => ({
   ),
 }));
 
-jest.mock("../../../lib/tracesApi", () => ({
-  ...jest.requireActual("../../../lib/tracesApi"),
-  fetchTrace: jest.fn(),
-}));
-
-jest.mock("sonner", () => ({ toast: { error: jest.fn() } }));
-
 jest.mock("../../../lib/orgs", () => ({
   ...jest.requireActual("../../../lib/orgs"),
   setActiveOrgUuid: jest.fn(),
 }));
 
-const mockFetchTrace = fetchTrace as jest.Mock;
 const mockAgent = fetchChatAgent as jest.Mock;
 const mockSend = sendChatMessage as jest.Mock;
 const mockFeedback = setChatFeedback as jest.Mock;
@@ -921,19 +902,9 @@ describe("Add to tests", () => {
 
 describe("Submit for labelling", () => {
   const member = { agent_id: "a1", org_uuid: "o1" };
-  const fullTrace = {
-    uuid: "t1",
-    input: [
-      { role: "system", content: "Be kind" },
-      { role: "user", content: "Hi" },
-    ],
-    output: { response: "Simulated agent reply.", tool_calls: [] },
-    conversation_id: "c1",
-    message_id: null,
-  };
   const props = (id: string) => JSON.parse(screen.getByTestId(id).textContent!);
 
-  // Signed in, since a member's login is what loads the whole reply.
+  // Signed in, since a member's login is what the task window sends.
   beforeEach(() => {
     localStorage.setItem("access_token", "jwt");
   });
@@ -962,13 +933,9 @@ describe("Submit for labelling", () => {
     expect(await screen.findByText("Submit for labelling")).toBeInTheDocument();
   });
 
-  it("picks evaluators, loads the reply, then opens the task window", async () => {
+  it("picks evaluators, then opens the task window with the reply's trace id", async () => {
     const user = setupUser();
     mockSend.mockResolvedValue(reply());
-    let resolveTrace: (t: unknown) => void = () => {};
-    mockFetchTrace.mockReturnValue(
-      new Promise((resolve) => (resolveTrace = resolve)),
-    );
     await open("conversation", member);
     await sendMessage(user);
     await user.click(await screen.findByLabelText("Good reply"));
@@ -982,12 +949,6 @@ describe("Submit for labelling", () => {
     });
     await user.click(screen.getByText("Choose evaluators"));
     expect(screen.queryByTestId("evaluators-dialog")).not.toBeInTheDocument();
-    // The button cannot be pressed again while the reply loads.
-    expect(screen.getByRole("button", { name: "Loading..." })).toBeDisabled();
-    expect(screen.getByText("Add to tests").closest("button")).toBeDisabled();
-    expect(mockFetchTrace).toHaveBeenCalledWith(expect.any(String), "t1");
-
-    await act(async () => resolveTrace(fullTrace));
     expect(props("task-props")).toEqual({
       openTaskInNewTab: true,
       source: {
@@ -995,18 +956,9 @@ describe("Submit for labelling", () => {
         agentUuid: "a1",
         agentNature: "conversation",
         evaluators: [{ uuid: "e1", name: "Correct" }],
-        traces: [
-          {
-            name: "t1",
-            input: [{ role: "user", content: "Hi" }],
-            output: { response: "Simulated agent reply.", tool_calls: [] },
-            metadata: [{ key: "conversation_id", value: "c1" }],
-            evaluatorVariables: { e1: { topic: "billing" } },
-          },
-        ],
+        traceIds: ["t1"],
       },
     });
-    expect(screen.getByText("Submit for labelling")).toBeEnabled();
     await user.click(screen.getByText("Close task"));
     expect(screen.queryByTestId("task-dialog")).not.toBeInTheDocument();
   });
@@ -1021,52 +973,6 @@ describe("Submit for labelling", () => {
     expect(screen.queryByText("Submit for labelling")).not.toBeInTheDocument();
   });
 
-  it("locks every reply's buttons while one reply loads", async () => {
-    const user = setupUser();
-    mockSend
-      .mockResolvedValueOnce(reply())
-      .mockResolvedValueOnce(reply({ trace_uuid: "t2" }));
-    mockFetchTrace.mockReturnValue(new Promise(() => {}));
-    await open("conversation", member);
-    await sendMessage(user);
-    await user.click(await screen.findByLabelText("Good reply"));
-    await sendMessage(user, "Again");
-    await waitFor(() =>
-      expect(screen.getAllByLabelText("Good reply")).toHaveLength(2),
-    );
-    await user.click(screen.getAllByLabelText("Good reply")[1]);
-    await waitFor(() =>
-      expect(screen.getAllByText("Submit for labelling")).toHaveLength(2),
-    );
-    await user.click(screen.getAllByText("Submit for labelling")[0]);
-    await user.click(screen.getByText("Choose evaluators"));
-
-    // Only the reply being loaded says so; the other cannot be used either.
-    expect(screen.getAllByText("Loading...")).toHaveLength(1);
-    const other = screen.getByText("Submit for labelling").closest("button");
-    expect(other).toBeDisabled();
-    for (const button of screen.getAllByText("Add to tests")) {
-      expect(button.closest("button")).toBeDisabled();
-    }
-  });
-
-  it("drops a reply still loading when a new chat is started", async () => {
-    const user = setupUser();
-    mockSend.mockResolvedValue(reply());
-    let resolveTrace: (t: unknown) => void = () => {};
-    mockFetchTrace.mockReturnValue(
-      new Promise((resolve) => (resolveTrace = resolve)),
-    );
-    await open("conversation", member);
-    await sendMessage(user);
-    await user.click(await screen.findByLabelText("Good reply"));
-    await user.click(await screen.findByText("Submit for labelling"));
-    await user.click(screen.getByText("Choose evaluators"));
-    await user.click(screen.getByRole("button", { name: "New chat" }));
-    await act(async () => resolveTrace(fullTrace));
-    expect(screen.queryByTestId("task-dialog")).not.toBeInTheDocument();
-  });
-
   it("skips the evaluators for a reply with only tool calls", async () => {
     const user = setupUser();
     mockSend.mockResolvedValue(
@@ -1075,32 +981,16 @@ describe("Submit for labelling", () => {
         tool_calls: [{ tool: "lookup", arguments: {}, output: "ok" }],
       }),
     );
-    mockFetchTrace.mockResolvedValue(fullTrace);
     await open("conversation", member);
     await sendMessage(user);
     await user.click(await screen.findByLabelText("Good reply"));
     await user.click(await screen.findByText("Submit for labelling"));
     await screen.findByTestId("task-dialog");
     expect(screen.queryByTestId("evaluators-dialog")).not.toBeInTheDocument();
-    expect(props("task-props").source.evaluators).toEqual([]);
-  });
-
-  it("says so and opens nothing when the reply cannot be loaded", async () => {
-    const user = setupUser();
-    mockSend.mockResolvedValue(reply());
-    mockFetchTrace.mockRejectedValue(new Error("boom"));
-    await open("conversation", member);
-    await sendMessage(user);
-    await user.click(await screen.findByLabelText("Good reply"));
-    await user.click(await screen.findByText("Submit for labelling"));
-    await user.click(screen.getByText("Choose evaluators"));
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "This reply could not be loaded. Try again.",
-      ),
-    );
-    expect(screen.queryByTestId("task-dialog")).not.toBeInTheDocument();
-    expect(screen.getByText("Submit for labelling")).toBeEnabled();
+    expect(props("task-props").source).toMatchObject({
+      traceIds: ["t1"],
+      evaluators: [],
+    });
   });
 
   it("saves a comment typed but not saved first", async () => {

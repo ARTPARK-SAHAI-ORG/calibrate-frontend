@@ -3,13 +3,10 @@ import {
   AddRunToLabellingTaskDialog,
   buildItemsFromSource,
   isLabellableOutput,
-  isLabellableTrace,
   isLabellingEligibleRaw,
   isToolCallTest,
-  isToolCallTrace,
   itemNounForSource,
   targetTaskTypeForSource,
-  traceOutputFacts,
   type AddRunToLabellingTaskSource,
 } from "../AddRunToLabellingTaskDialog";
 import { isToolCallOutput } from "@/lib/traceScoring";
@@ -597,107 +594,29 @@ describe("buildItemsFromSource / isLabellingEligibleRaw", () => {
     expect(result.evaluatorUuids.has("sim-ev-1")).toBe(true);
   });
 
-  it("builds one llm item per trace and targets an llm task", () => {
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      traces: [
-        {
-          name: "Refund question",
-          input: [{ role: "user", content: "where is my refund?" }],
-          output: { response: "Let me check that." },
-        },
-        {
-          name: "Greeting",
-          input: [{ role: "user", content: "hi" }],
-          output: { response: "hello!" },
-        },
-      ],
-      evaluators: [{ uuid: "trace-ev-1", name: "Helpfulness" }],
-    };
-    const result = buildItemsFromSource(source);
-    // Fails if the mapping drops `evaluation: { type: "response" }` — every
-    // trace would be counted as skipped instead of built.
-    expect(result.items).toHaveLength(2);
-    expect(result.skippedCount).toBe(0);
-    expect(result.items[0].payload.name).toBe("Refund question");
-    expect(result.items[0].payload.chat_history).toEqual([
-      { role: "user", content: "where is my refund?" },
-    ]);
-    expect(result.items[0].payload.agent_response).toBe("Let me check that.");
-    expect(result.items[0].payload.evaluator_variables).toEqual({});
-    expect(result.items[1].payload.name).toBe("Greeting");
-    expect(Array.from(result.evaluatorUuids)).toEqual(["trace-ev-1"]);
-    expect(targetTaskTypeForSource(source)).toBe("llm");
-    expect(itemNounForSource(source)).toEqual({ one: "trace", many: "traces" });
-  });
-
-  it("builds an input and output item per trace for a general agent", () => {
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      agentNature: "general",
-      traces: [
-        {
-          name: "Vaccination question",
-          input: "When is the next vaccination?",
-          output: { response: "At 14 weeks, for OPV and DPT." },
-        },
-      ],
-      evaluators: [{ uuid: "trace-ev-1", name: "Helpfulness" }],
-    };
-    const result = buildItemsFromSource(source);
-
-    expect(result.items).toHaveLength(1);
-    expect(result.items[0].payload).toEqual({
-      name: "Vaccination question",
-      input: "When is the next vaccination?",
-      output: "At 14 weeks, for OPV and DPT.",
-      evaluator_variables: {},
-    });
-    expect(result.items[0].payload.chat_history).toBeUndefined();
-    expect(Array.from(result.evaluatorUuids)).toEqual(["trace-ev-1"]);
-    expect(targetTaskTypeForSource(source)).toBe("llm-general");
-  });
-
-  it("carries each trace's variable values into its item", () => {
-    const values = { "ev-vars": { topic: "refunds" } };
-    for (const agentNature of ["conversation", "general"] as const) {
-      const result = buildItemsFromSource({
+  it.each(["conversation", "general"] as const)(
+    "builds no items for traces, since the backend builds them, for a %s agent",
+    (agentNature) => {
+      const source: AddRunToLabellingTaskSource = {
         type: "traces",
         agentUuid: "agent-uuid-1",
         agentNature,
-        traces: [
-          {
-            name: "Refund question",
-            input:
-              agentNature === "general"
-                ? "where is my refund?"
-                : [{ role: "user", content: "where is my refund?" }],
-            output: { response: "Let me check that." },
-            evaluatorVariables: values,
-          },
-        ],
-        evaluators: [{ uuid: "ev-vars", name: "Topic" }],
+        traceIds: ["trace-1", "trace-2"],
+        evaluators: [{ uuid: "trace-ev-1", name: "Helpfulness" }],
+      };
+      const result = buildItemsFromSource(source);
+      expect(result.items).toEqual([]);
+      expect(result.skippedCount).toBe(0);
+      expect(Array.from(result.evaluatorUuids)).toEqual(["trace-ev-1"]);
+      expect(targetTaskTypeForSource(source)).toBe(
+        agentNature === "general" ? "llm-general" : "llm",
+      );
+      expect(itemNounForSource(source)).toEqual({
+        one: "trace",
+        many: "traces",
       });
-      expect(result.items[0].payload.evaluator_variables).toEqual(values);
-    }
-  });
-
-  it("skips a general trace with no input or no output", () => {
-    const result = buildItemsFromSource({
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      agentNature: "general",
-      traces: [
-        { name: "No output", input: "hello", output: { response: "" } },
-        { name: "No input", input: "   ", output: { response: "hi" } },
-      ],
-    });
-
-    expect(result.items).toHaveLength(0);
-    expect(result.skippedCount).toBe(2);
-  });
+    },
+  );
 
   it.each([
     {
@@ -725,259 +644,13 @@ describe("buildItemsFromSource / isLabellingEligibleRaw", () => {
       toolCall: false,
     },
   ])(
-    "decides reply=$hasResponse call=$hasToolCalls the same for the list and the dialog",
+    "decides reply=$hasResponse call=$hasToolCalls",
     ({ hasResponse, hasToolCalls, labellable, toolCall }) => {
       const facts = { hasResponse, hasToolCalls };
       expect(isLabellableOutput(facts)).toBe(labellable);
       expect(isToolCallOutput(facts)).toBe(toolCall);
-      // The traces list reads these two facts off a row, the dialog reads them
-      // off the fetched trace. Same facts in, same answer out, which is what
-      // stops the button's count and the dialog disagreeing.
-      const t = {
-        name: "t",
-        input: "hi",
-        output: {
-          response: hasResponse ? "hello" : "",
-          tool_calls: hasToolCalls ? [{ tool: "book" }] : [],
-        },
-      };
-      expect(traceOutputFacts(t)).toEqual(facts);
-      expect(isLabellableTrace(t)).toBe(labellable);
-      expect(isToolCallTrace(t)).toBe(toolCall);
     },
   );
-
-  it.each(["conversation", "general"] as const)(
-    "carries each trace's metadata onto its item for a %s agent",
-    (agentNature) => {
-      const metadata = [{ key: "conversation_id", value: "conv-1" }];
-      const input =
-        agentNature === "general"
-          ? "book me in"
-          : [{ role: "user", content: "book me in" }];
-      const result = buildItemsFromSource({
-        type: "traces",
-        agentUuid: "agent-uuid-1",
-        agentNature,
-        traces: [
-          { name: "Replied", input, output: { response: "Done." }, metadata },
-          {
-            name: "Called a tool",
-            input,
-            output: {
-              response: "",
-              tool_calls: [{ tool: "book_appointment", arguments: {} }],
-            },
-            metadata,
-          },
-        ],
-      });
-
-      expect(result.items.map((i) => i.metadata)).toEqual([metadata, metadata]);
-    },
-  );
-
-  it("builds a general trace that only called a tool as a tool-call item", () => {
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      agentNature: "general",
-      traces: [
-        {
-          name: "Books an appointment",
-          input: "book me in",
-          output: {
-            response: "",
-            tool_calls: [
-              { tool: "book_appointment", arguments: { day: "Monday" } },
-            ],
-          },
-        },
-      ],
-      evaluators: [{ uuid: "trace-ev-1", name: "Helpfulness" }],
-    };
-    expect(isToolCallTrace(source.traces[0])).toBe(true);
-    expect(targetTaskTypeForSource(source)).toBe("llm-general");
-    const result = buildItemsFromSource(source);
-
-    expect(result.items).toHaveLength(1);
-    expect(result.skippedCount).toBe(0);
-    const p = result.items[0].payload as Record<string, unknown>;
-    expect(p.name).toBe("Books an appointment");
-    // A basic agent has no conversation, so the one input it
-    // was given sits beside the call it made.
-    expect(p.input).toBe("book me in");
-    expect(p.chat_history).toBeUndefined();
-    expect(p.actual_tool_calls).toEqual([
-      { tool: "book_appointment", arguments: { day: "Monday" } },
-    ]);
-    // A trace has no expected calls to compare against.
-    expect(p.expected_tool_calls).toEqual([]);
-  });
-
-  it("builds general reply traces and tool-call traces into the same task", () => {
-    const result = buildItemsFromSource({
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      agentNature: "general",
-      traces: [
-        {
-          name: "Replied",
-          input: "when is the next vaccination?",
-          output: { response: "At 14 weeks." },
-        },
-        {
-          name: "Only tool call",
-          input: "book me in",
-          output: {
-            response: "",
-            tool_calls: [{ tool: "book", arguments: {} }],
-          },
-        },
-      ],
-    });
-
-    expect(result.items).toHaveLength(2);
-    expect(result.skippedCount).toBe(0);
-    expect(result.items[0].payload.output).toBe("At 14 weeks.");
-    expect(result.items[0].payload.actual_tool_calls).toBeUndefined();
-    expect(result.items[1].payload.actual_tool_calls).toEqual([
-      { tool: "book", arguments: {} },
-    ]);
-  });
-
-  it("appends output tool calls to chat_history for a trace that also replied", () => {
-    // A trace WITH a text reply is a response item; the call rides along in
-    // the conversation, because the reply is what gets labelled.
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      traces: [
-        {
-          name: "Books an appointment",
-          input: [{ role: "user", content: "book me in" }],
-          output: {
-            response: "Booked!",
-            tool_calls: [
-              {
-                tool: "book_appointment",
-                arguments: { day: "Monday" },
-                output: { ok: true },
-              },
-            ],
-          },
-        },
-      ],
-    };
-    const result = buildItemsFromSource(source);
-    const history = result.items[0].payload.chat_history as Array<
-      Record<string, unknown>
-    >;
-    expect(history).toHaveLength(3);
-    expect(history[0]).toEqual({ role: "user", content: "book me in" });
-    expect(history[1]).toMatchObject({
-      role: "assistant",
-      tool_calls: [
-        {
-          type: "function",
-          function: {
-            name: "book_appointment",
-            arguments: JSON.stringify({ day: "Monday" }),
-          },
-        },
-      ],
-    });
-    expect(history[2]).toMatchObject({
-      role: "tool",
-      content: JSON.stringify({ ok: true }),
-    });
-    expect(result.items[0].payload.agent_response).toBe("Booked!");
-  });
-
-  it("builds a trace that only called a tool as a tool-call item", () => {
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      traces: [
-        {
-          name: "Books an appointment",
-          input: [{ role: "user", content: "book me in" }],
-          output: {
-            response: "",
-            tool_calls: [
-              { tool: "book_appointment", arguments: { day: "Monday" } },
-            ],
-          },
-        },
-      ],
-      evaluators: [{ uuid: "trace-ev-1", name: "Helpfulness" }],
-    };
-    expect(isToolCallTrace(source.traces[0])).toBe(true);
-    expect(isLabellableTrace(source.traces[0])).toBe(true);
-    expect(targetTaskTypeForSource(source)).toBe("llm");
-    const result = buildItemsFromSource(source);
-    expect(result.items).toHaveLength(1);
-    expect(result.skippedCount).toBe(0);
-    const p = result.items[0].payload as Record<string, unknown>;
-    expect(p.name).toBe("Books an appointment");
-    // The conversation stops before the call; the call itself is the thing
-    // being judged, so it sits in actual_tool_calls.
-    expect(p.chat_history).toEqual([{ role: "user", content: "book me in" }]);
-    expect(p.actual_tool_calls).toEqual([
-      { tool: "book_appointment", arguments: { day: "Monday" } },
-    ]);
-    // A trace has no expected calls to compare against.
-    expect(p.expected_tool_calls).toEqual([]);
-  });
-
-  it("builds reply traces and tool-call traces into the same llm task", () => {
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      traces: [
-        {
-          name: "Replied",
-          input: [{ role: "user", content: "hi" }],
-          output: { response: "hello!" },
-        },
-        {
-          name: "Only tool call",
-          input: [{ role: "user", content: "book" }],
-          output: {
-            response: "",
-            tool_calls: [{ tool: "book", arguments: {} }],
-          },
-        },
-      ],
-    };
-    const result = buildItemsFromSource(source);
-    expect(result.items).toHaveLength(2);
-    expect(result.skippedCount).toBe(0);
-    expect(result.items[0].payload.name).toBe("Replied");
-    expect(result.items[0].payload.agent_response).toBe("hello!");
-    expect(result.items[1].payload.name).toBe("Only tool call");
-    expect(result.items[1].payload.actual_tool_calls).toEqual([
-      { tool: "book", arguments: {} },
-    ]);
-  });
-
-  it("skips a trace that neither replied nor called a tool", () => {
-    const source: AddRunToLabellingTaskSource = {
-      type: "traces",
-      agentUuid: "agent-uuid-1",
-      traces: [
-        {
-          name: "Nothing happened",
-          input: [{ role: "user", content: "hi" }],
-          output: { response: "   ", tool_calls: [] },
-        },
-      ],
-    };
-    expect(isLabellableTrace(source.traces[0])).toBe(false);
-    const result = buildItemsFromSource(source);
-    expect(result.items).toHaveLength(0);
-    expect(result.skippedCount).toBe(1);
-  });
 });
 
 describe("AddRunToLabellingTaskDialog", () => {
@@ -1277,9 +950,9 @@ describe("AddRunToLabellingTaskDialog", () => {
       "href",
       "/human-alignment/tasks/new-task-uuid",
     );
-    expect(
-      screen.getByRole("link", { name: "View task" }),
-    ).not.toHaveAttribute("target");
+    expect(screen.getByRole("link", { name: "View task" })).not.toHaveAttribute(
+      "target",
+    );
 
     const postCall = apiClientMock.mock.calls.find(
       (c) => c[0] === "/annotation-tasks" && c[2]?.method === "POST",
@@ -1455,19 +1128,12 @@ describe("AddRunToLabellingTaskDialog", () => {
     ]);
   });
 
-  it("creates an llm task from traces using the evaluators the caller passed", async () => {
+  it("creates an llm task from traces and posts their ids, saying which could not be added", async () => {
     const user = setupUser();
     const tracesSource: AddRunToLabellingTaskSource = {
       type: "traces",
       agentUuid: "agent-uuid-1",
-      traces: [
-        {
-          name: "Refund question",
-          input: [{ role: "user", content: "where is my refund?" }],
-          output: { response: "Let me check that." },
-          metadata: [{ key: "conversation_id", value: "conv-1" }],
-        },
-      ],
+      traceIds: ["trace-1", "trace-2", "trace-3"],
       evaluators: [
         { uuid: "trace-ev-1", name: "Helpfulness" },
         { uuid: "trace-ev-2", name: "Tone" },
@@ -1488,18 +1154,20 @@ describe("AddRunToLabellingTaskDialog", () => {
         }
         if (path === "/annotation-tasks/traces-task-uuid/items") {
           postedItemsBodies.push(opts?.body);
-          return Promise.resolve({});
+          return Promise.resolve({ count: 2, skipped_trace_ids: ["trace-3"] });
         }
         return Promise.reject(new Error(`unexpected call ${path}`));
       },
     );
     unwrapListMock.mockReturnValue([]);
+    const onAdded = jest.fn();
 
     render(
       <AddRunToLabellingTaskDialog
         isOpen
         onClose={jest.fn()}
         source={tracesSource}
+        onAdded={onAdded}
       />,
     );
     await waitFor(() =>
@@ -1508,7 +1176,7 @@ describe("AddRunToLabellingTaskDialog", () => {
       ).toBeInTheDocument(),
     );
     expect(
-      screen.getByText(/Submit 1 trace for labelling/),
+      screen.getByText(/Submit 3 traces for labelling/),
     ).toBeInTheDocument();
     await user.type(
       screen.getByPlaceholderText(/e.g. Maternal health helpline/),
@@ -1517,13 +1185,13 @@ describe("AddRunToLabellingTaskDialog", () => {
     await user.click(screen.getByRole("button", { name: /Create task & add/ }));
 
     await waitFor(() =>
-      expect(screen.getByText(/Added 1 trace/)).toBeInTheDocument(),
+      expect(screen.getByText(/Added 2 traces/)).toBeInTheDocument(),
     );
-    // The heading switches to the finished wording, and the body no longer
-    // repeats the "View task" button in a sentence.
+    expect(
+      screen.getByText(/1 trace could not be added for labelling/),
+    ).toBeInTheDocument();
     expect(screen.getByText("Submitted for labelling")).toBeInTheDocument();
-    expect(screen.queryByText(/Submit 1 trace for labelling/)).toBeNull();
-    expect(screen.queryByText(/start labelling/)).toBeNull();
+    expect(onAdded).toHaveBeenCalledWith("traces-task-uuid", 2);
 
     const postCall = apiClientMock.mock.calls.find(
       (c) => c[0] === "/annotation-tasks" && c[2]?.method === "POST",
@@ -1534,20 +1202,139 @@ describe("AddRunToLabellingTaskDialog", () => {
       evaluator_ids: ["trace-ev-1", "trace-ev-2"],
     });
     expect(postedItemsBodies).toEqual([
-      {
-        items: [
-          {
-            payload: {
-              name: "Refund question",
-              chat_history: [{ role: "user", content: "where is my refund?" }],
-              agent_response: "Let me check that.",
-              evaluator_variables: {},
-            },
-            metadata: [{ key: "conversation_id", value: "conv-1" }],
-          },
-        ],
-      },
+      { trace_ids: ["trace-1", "trace-2", "trace-3"] },
     ]);
+  });
+
+  it("retries traces after an ITEM_NAME_CONFLICT without the ids already in the task", async () => {
+    const user = setupUser();
+    const tasks = [{ uuid: "task-1", name: "Task One", type: "llm" }];
+    const postedItemsBodies: unknown[] = [];
+    apiClientMock.mockImplementation(
+      (
+        path: string,
+        _token: string,
+        opts?: { method?: string; body?: unknown },
+      ) => {
+        if (path === "/annotation-tasks" && !opts)
+          return Promise.resolve({ items: tasks });
+        if (path === "/annotation-tasks/task-1/items") {
+          postedItemsBodies.push(opts?.body);
+          if (postedItemsBodies.length === 1) {
+            return Promise.reject(
+              new Error(
+                'Request failed: 409 - {"detail":{"code":"ITEM_NAME_CONFLICT","conflicting_names":["trace-1"]}}',
+              ),
+            );
+          }
+          return Promise.resolve({ count: 1, skipped_trace_ids: [] });
+        }
+        return Promise.reject(new Error("unexpected"));
+      },
+    );
+    unwrapListMock.mockReturnValue(tasks);
+
+    render(
+      <AddRunToLabellingTaskDialog
+        isOpen
+        onClose={jest.fn()}
+        source={{
+          type: "traces",
+          agentUuid: "agent-uuid-1",
+          traceIds: ["trace-1", "trace-2"],
+        }}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("combobox")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByRole("button", { name: "Add to task" }));
+    await waitFor(() =>
+      expect(screen.getByText(/Added 1 trace/)).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByText(/1 trace already in the task was skipped/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not be added/)).toBeNull();
+    expect(postedItemsBodies).toEqual([
+      { trace_ids: ["trace-1", "trace-2"] },
+      { trace_ids: ["trace-2"] },
+    ]);
+  });
+
+  it("says so when every picked trace is already in the task", async () => {
+    const user = setupUser();
+    const tasks = [{ uuid: "task-1", name: "Task One", type: "llm" }];
+    const postedItemsBodies: unknown[] = [];
+    apiClientMock.mockImplementation(
+      (
+        path: string,
+        _token: string,
+        opts?: { method?: string; body?: unknown },
+      ) => {
+        if (path === "/annotation-tasks" && !opts)
+          return Promise.resolve({ items: tasks });
+        postedItemsBodies.push(opts?.body);
+        return Promise.reject(
+          new Error(
+            'Request failed: 409 - {"detail":{"code":"ITEM_NAME_CONFLICT","conflicting_names":["trace-1","trace-2"]}}',
+          ),
+        );
+      },
+    );
+    unwrapListMock.mockReturnValue(tasks);
+    render(
+      <AddRunToLabellingTaskDialog
+        isOpen
+        onClose={jest.fn()}
+        source={{
+          type: "traces",
+          agentUuid: "agent-uuid-1",
+          traceIds: ["trace-1", "trace-2"],
+        }}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Add to task" }),
+    );
+    expect(
+      await screen.findByText("All 2 traces are already in the task"),
+    ).toBeInTheDocument();
+    expect(postedItemsBodies).toHaveLength(1);
+  });
+
+  it("says in words when a picked trace no longer exists", async () => {
+    const user = setupUser();
+    const tasks = [{ uuid: "task-1", name: "Task One", type: "llm" }];
+    apiClientMock.mockImplementation(
+      (path: string, _token: string, opts?: { method?: string }) => {
+        if (path === "/annotation-tasks" && !opts)
+          return Promise.resolve({ items: tasks });
+        return Promise.reject(
+          new Error(
+            'Request failed: 404 - {"detail":{"error":"Some traces were not found","trace_ids":["trace-1"]}}',
+          ),
+        );
+      },
+    );
+    unwrapListMock.mockReturnValue(tasks);
+    render(
+      <AddRunToLabellingTaskDialog
+        isOpen
+        onClose={jest.fn()}
+        source={{
+          type: "traces",
+          agentUuid: "agent-uuid-1",
+          traceIds: ["trace-1"],
+        }}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Add to task" }),
+    );
+    expect(
+      await screen.findByText("Some traces were not found"),
+    ).toBeInTheDocument();
   });
 
   it("retries after an ITEM_NAME_CONFLICT, skipping conflicting items", async () => {

@@ -15,13 +15,6 @@ import {
 } from "./AgentEvaluatorStep";
 import { MissingValuesDialog, type MissingValues } from "./MissingValuesDialog";
 
-/** Each trace's value for each variable, by trace, then evaluator. Blank
- *  where the trace had nothing. */
-export type TraceEvaluatorVariables = Record<
-  string,
-  Record<string, Record<string, string>>
->;
-
 type TraceLabellingEvaluatorsDialogProps = {
   onClose: () => void;
   /** The agent whose traces are being sent, used to seed the selection. */
@@ -29,17 +22,12 @@ type TraceLabellingEvaluatorsDialogProps = {
   /** Decides which kind of evaluator can judge these traces. */
   agentNature?: "conversation" | "general";
   accessToken: string | null;
-  /** The traces whose items carry evaluator values, named the way the
-   *  reader knows them. */
+  /** The traces being sent, named the way the reader knows them. */
   traces: StepTrace[];
   /** The trace set-up is tried on first. */
   fromTrace?: TraceSummary;
-  /** Called with the chosen evaluators, and what their variables read from
-   *  each trace, when the reader continues. */
-  onChosen: (
-    evaluators: { uuid: string; name?: string }[],
-    variables: TraceEvaluatorVariables,
-  ) => void;
+  /** Called with the chosen evaluators when the reader continues. */
+  onChosen: (evaluators: { uuid: string; name?: string }[]) => void;
   /** Called once an evaluator's variables are set up from here. */
   onEvaluatorSetUp?: () => void;
 };
@@ -65,10 +53,7 @@ export function TraceLabellingEvaluatorsDialog({
   const { evaluators, selectedUuids: selected, isLoading, error } = list;
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
-  const [missing, setMissing] = useState<{
-    shown: MissingValues;
-    filled: TraceEvaluatorVariables;
-  } | null>(null);
+  const [missing, setMissing] = useState<MissingValues | null>(null);
 
   const canContinue = !isLoading && !reading && selected.size > 0;
   const chosen = evaluators.filter((e) => selected.has(e.uuid));
@@ -77,21 +62,22 @@ export function TraceLabellingEvaluatorsDialog({
   const handleContinue = async () => {
     const withVariables = chosen.filter(declaresVariables);
     if (withVariables.length === 0 || !accessToken) {
-      onChosen(refs, {});
+      onChosen(refs);
       return;
     }
     setReading(true);
     setReadError(null);
     try {
-      // A value the trace does not have is left blank for the annotator.
-      const { filled, missing: gaps } = await readTraceValues(
+      // Read only to warn about traces missing a value; the backend fills
+      // the values in and leaves those blank.
+      const { missing: gaps } = await readTraceValues(
         accessToken,
         agentUuid,
         withVariables,
         traces,
       );
-      if (gaps) setMissing({ shown: gaps, filled });
-      else onChosen(refs, filled);
+      if (gaps) setMissing(gaps);
+      else onChosen(refs);
     } catch (err) {
       reportError("Error reading trace values:", err);
       setReadError(READ_VALUES_ERROR);
@@ -162,12 +148,12 @@ export function TraceLabellingEvaluatorsDialog({
 
       {missing && (
         <MissingValuesDialog
-          missing={missing.shown}
+          missing={missing}
           totalTraces={traces.length}
           outcome="labelling"
           agentNature={agentNature}
           onBack={() => setMissing(null)}
-          onConfirm={() => onChosen(refs, missing.filled)}
+          onConfirm={() => onChosen(refs)}
         />
       )}
     </>
