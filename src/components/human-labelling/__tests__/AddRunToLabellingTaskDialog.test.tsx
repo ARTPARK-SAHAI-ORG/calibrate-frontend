@@ -1262,6 +1262,47 @@ describe("AddRunToLabellingTaskDialog", () => {
     ]);
   });
 
+  it("says so when every picked trace is already in the task", async () => {
+    const user = setupUser();
+    const tasks = [{ uuid: "task-1", name: "Task One", type: "llm" }];
+    const postedItemsBodies: unknown[] = [];
+    apiClientMock.mockImplementation(
+      (
+        path: string,
+        _token: string,
+        opts?: { method?: string; body?: unknown },
+      ) => {
+        if (path === "/annotation-tasks" && !opts)
+          return Promise.resolve({ items: tasks });
+        postedItemsBodies.push(opts?.body);
+        return Promise.reject(
+          new Error(
+            'Request failed: 409 - {"detail":{"code":"ITEM_NAME_CONFLICT","conflicting_names":["trace-1","trace-2"]}}',
+          ),
+        );
+      },
+    );
+    unwrapListMock.mockReturnValue(tasks);
+    render(
+      <AddRunToLabellingTaskDialog
+        isOpen
+        onClose={jest.fn()}
+        source={{
+          type: "traces",
+          agentUuid: "agent-uuid-1",
+          traceIds: ["trace-1", "trace-2"],
+        }}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Add to task" }),
+    );
+    expect(
+      await screen.findByText("All 2 traces are already in the task"),
+    ).toBeInTheDocument();
+    expect(postedItemsBodies).toHaveLength(1);
+  });
+
   it("says in words when a picked trace no longer exists", async () => {
     const user = setupUser();
     const tasks = [{ uuid: "task-1", name: "Task One", type: "llm" }];
