@@ -4,7 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/lib/nav";
 import { apiClient, unwrapList } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
-import { fetchToolCallCorrectnessEvaluator } from "@/lib/defaultEvaluators";
+import {
+  matchesDefaultSlug,
+  TOOL_CALL_CORRECTNESS_SLUG,
+} from "@/lib/defaultEvaluators";
+import { fetchAllEvaluators } from "@/lib/evaluatorApi";
 import { isToolCallOutput, type TraceOutputFacts } from "@/lib/traceScoring";
 import { useAccessToken } from "@/hooks/useAccessToken";
 import type { TestCaseResult } from "@/components/TestRunnerDialog";
@@ -1019,8 +1023,18 @@ export function AddRunToLabellingTaskDialog({
           evaluatorIds.size === 0 &&
           items.some((item) => "actual_tool_calls" in item.payload)
         ) {
-          const toolCall = await fetchToolCallCorrectnessEvaluator(accessToken);
-          if (toolCall) evaluatorIds.add(toolCall.uuid);
+          const toolCall = (await fetchAllEvaluators(accessToken)).find((e) =>
+            matchesDefaultSlug(e, TOOL_CALL_CORRECTNESS_SLUG),
+          );
+          // Without it the task would be made and then refuse every item.
+          if (!toolCall) {
+            setSubmitError(
+              "This workspace has no Tool call correctness evaluator, so tool calls cannot be labelled.",
+            );
+            setSubmitting(false);
+            return;
+          }
+          evaluatorIds.add(toolCall.uuid);
         }
         if (evaluatorIds.size > 0)
           body.evaluator_ids = Array.from(evaluatorIds);

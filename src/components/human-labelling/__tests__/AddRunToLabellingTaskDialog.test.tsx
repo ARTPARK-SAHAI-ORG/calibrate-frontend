@@ -21,6 +21,12 @@ jest.mock("../../../lib/api", () => ({
   unwrapList: (...args: unknown[]) => unwrapListMock(...args),
 }));
 
+const fetchAllEvaluatorsMock = jest.fn();
+jest.mock("../../../lib/evaluatorApi", () => ({
+  ...jest.requireActual("../../../lib/evaluatorApi"),
+  fetchAllEvaluators: (...args: unknown[]) => fetchAllEvaluatorsMock(...args),
+}));
+
 const reportErrorMock = jest.fn();
 jest.mock("../../../lib/reportError", () => ({
   reportError: (...args: unknown[]) => reportErrorMock(...args),
@@ -1112,6 +1118,23 @@ describe("AddRunToLabellingTaskDialog", () => {
     );
   });
 
+  // A reply that only called a tool, with no evaluators picked for it.
+  const toolCallOnlySource: AddRunToLabellingTaskSource = {
+    type: "traces",
+    agentUuid: "agent-uuid-1",
+    traces: [
+      {
+        name: "trace-1",
+        input: [{ role: "user", content: "check order 123" }],
+        output: {
+          response: null,
+          tool_calls: [{ tool: "lookup_order", arguments: {} }],
+        },
+      },
+    ],
+    evaluators: [],
+  };
+
   it("does not offer a task with no evaluator, which would refuse the items", async () => {
     const tasks = [
       { uuid: "empty", name: "Empty task", type: "llm", evaluators: [] },
@@ -1128,21 +1151,7 @@ describe("AddRunToLabellingTaskDialog", () => {
       <AddRunToLabellingTaskDialog
         isOpen
         onClose={jest.fn()}
-        source={{
-          type: "traces",
-          agentUuid: "agent-uuid-1",
-          traces: [
-            {
-              name: "trace-1",
-              input: [{ role: "user", content: "check order 123" }],
-              output: {
-                response: null,
-                tool_calls: [{ tool: "lookup_order", arguments: {} }],
-              },
-            },
-          ],
-          evaluators: [],
-        }}
+        source={toolCallOnlySource}
       />,
     );
     expect(
@@ -1226,79 +1235,62 @@ describe("AddRunToLabellingTaskDialog", () => {
     ).toBeDisabled();
   });
 
-  it.each([
-    ["with Tool call correctness", true, ["tc-1"]],
-    ["with no evaluator when the workspace has none", false, undefined],
-  ])(
-    "creates a task for tool calls alone %s",
-    async (_name, hasToolCallEvaluator, expectedIds) => {
-      const user = setupUser();
-      apiClientMock.mockImplementation(
-        (path: string, _token: string, opts?: { method?: string }) => {
-          if (path === "/annotation-tasks" && !opts?.method)
-            return Promise.resolve({ items: [] });
-          if (path === "/evaluators?include_defaults=true")
-            return Promise.resolve([
-              {
-                uuid: "next-reply",
-                source_default_slug: "default-llm-next-reply",
-              },
-              ...(hasToolCallEvaluator
-                ? [
-                    {
-                      uuid: "tc-1",
-                      source_default_slug: "default-tool-call-correctness",
-                    },
-                  ]
-                : []),
-            ]);
-          if (path === "/annotation-tasks" && opts?.method === "POST")
-            return Promise.resolve({ uuid: "new-task-uuid" });
-          if (path === "/annotation-tasks/new-task-uuid/items")
-            return Promise.resolve({});
-          return Promise.reject(new Error(`unexpected call ${path}`));
-        },
-      );
-      unwrapListMock.mockImplementation((d: unknown) =>
-        Array.isArray(d) ? d : [],
-      );
+  const createToolCallTask = async (evaluators: unknown[]) => {
+    const user = setupUser();
+    apiClientMock.mockImplementation(
+      (path: string, _token: string, opts?: { method?: string }) => {
+        if (path === "/annotation-tasks" && !opts?.method)
+          return Promise.resolve({ items: [] });
+        if (path === "/annotation-tasks" && opts?.method === "POST")
+          return Promise.resolve({ uuid: "new-task-uuid" });
+        if (path === "/annotation-tasks/new-task-uuid/items")
+          return Promise.resolve({});
+        return Promise.reject(new Error(`unexpected call ${path}`));
+      },
+    );
+    unwrapListMock.mockReturnValue([]);
+    fetchAllEvaluatorsMock.mockResolvedValue(evaluators);
+    render(
+      <AddRunToLabellingTaskDialog
+        isOpen
+        onClose={jest.fn()}
+        source={toolCallOnlySource}
+      />,
+    );
+    await user.type(
+      await screen.findByPlaceholderText(/e.g. Maternal health helpline/),
+      "Tool calls",
+    );
+    await user.click(screen.getByRole("button", { name: /Create task & add/ }));
+  };
+  const createdTask = () =>
+    apiClientMock.mock.calls.find(
+      (c) => c[0] === "/annotation-tasks" && c[2]?.method === "POST",
+    );
 
-      render(
-        <AddRunToLabellingTaskDialog
-          isOpen
-          onClose={jest.fn()}
-          source={{
-            type: "traces",
-            agentUuid: "agent-uuid-1",
-            traces: [
-              {
-                name: "trace-1",
-                input: [{ role: "user", content: "check order 123" }],
-                output: {
-                  response: null,
-                  tool_calls: [{ tool: "lookup_order", arguments: {} }],
-                },
-              },
-            ],
-            evaluators: [],
-          }}
-        />,
-      );
-      await user.type(
-        await screen.findByPlaceholderText(/e.g. Maternal health helpline/),
-        "Tool calls",
-      );
-      await user.click(
-        screen.getByRole("button", { name: /Create task & add/ }),
-      );
+  it("creates a task for tool calls alone with Tool call correctness", async () => {
+    await createToolCallTask([
+      { uuid: "next-reply", source_default_slug: "default-llm-next-reply" },
+      { uuid: "tc-1", source_default_slug: "default-tool-call-correctness" },
+    ]);
+    await screen.findByRole("link", { name: "View task" });
+    expect(createdTask()?.[2].body.evaluator_ids).toEqual(["tc-1"]);
+  });
 
-      await screen.findByRole("link", { name: "View task" });
-      const post = apiClientMock.mock.calls.find(
-        (c) => c[0] === "/annotation-tasks" && c[2]?.method === "POST",
-      );
-      expect(post?.[2].body.evaluator_ids).toEqual(expectedIds);
-    },
-  );
+  it("creates no task for tool calls alone when the workspace has no Tool call correctness", async () => {
+    await createToolCallTask([
+      { uuid: "next-reply", source_default_slug: "default-llm-next-reply" },
+    ]);
+    expect(
+      await screen.findByText(
+        "This workspace has no Tool call correctness evaluator, so tool calls cannot be labelled.",
+      ),
+    ).toBeInTheDocument();
+    expect(createdTask()).toBeUndefined();
+    expect(
+      screen.getByRole("button", { name: /Create task & add/ }),
+    ).toBeEnabled();
+  });
 
   it("opens View task in a new tab when openTaskInNewTab is set", async () => {
     const user = setupUser();

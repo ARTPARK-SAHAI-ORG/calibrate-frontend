@@ -1,4 +1,4 @@
-import { apiClient, unwrapList } from "./api";
+import { unwrapList } from "./api";
 
 export const DEFAULT_LLM_NEXT_REPLY_SLUG = "default-llm-next-reply";
 
@@ -56,16 +56,13 @@ export async function fetchDefaultLLMNextReplyEvaluator(
   backendUrl: string,
   accessToken: string,
 ): Promise<DefaultEvaluatorSummary | null> {
-  const response = await fetch(
-    `${backendUrl}/evaluators?include_defaults=true`,
-    {
-      method: "GET",
-      headers: {
-        accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
+  const response = await fetch(`${backendUrl}/evaluators?include_defaults=true`, {
+    method: "GET",
+    headers: {
+      accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
     },
-  );
+  });
 
   if (!response.ok) return null;
 
@@ -73,21 +70,6 @@ export async function fetchDefaultLLMNextReplyEvaluator(
   return (
     data.find(
       (e) => isDefaultLLMNextReplyEvaluator(e) && e.evaluator_type === "llm",
-    ) ?? null
-  );
-}
-
-/** The workspace's own Tool call correctness, or null when it was deleted. */
-export async function fetchToolCallCorrectnessEvaluator(
-  accessToken: string,
-): Promise<DefaultEvaluatorSummary | null> {
-  const data = await apiClient<unknown>(
-    "/evaluators?include_defaults=true",
-    accessToken,
-  );
-  return (
-    unwrapList<DefaultEvaluatorSummary>(data).find((e) =>
-      matchesDefaultSlug(e, TOOL_CALL_CORRECTNESS_SLUG),
     ) ?? null
   );
 }
