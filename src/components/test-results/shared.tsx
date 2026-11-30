@@ -1093,13 +1093,11 @@ export function TestDetailView({
     return JSON.stringify(turns, null, 2);
   }, [history, output]);
   return (
-    <div className="@container p-4 md:p-6 space-y-4 md:space-y-6">
+    <div className="p-4 md:p-6 space-y-4 md:space-y-6">
       {/* Basic agent tests: one Input/Output box pair, no chat
           bubbles — this agent never had a conversation to show. */}
       {isGeneralType && (
-        // Side by side only while both boxes have room; a wider evaluators
-        // column stacks them instead of squeezing them.
-        <div className="grid grid-cols-1 @lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="border border-border rounded-xl p-4 space-y-2">
             <h3 className="text-sm font-semibold text-foreground">Input</h3>
             <p className="text-sm text-foreground whitespace-pre-wrap break-words">
@@ -1392,6 +1390,12 @@ export function TestDetailView({
     </div>
   );
 }
+
+/** The narrowest a window's middle column may be, so its Input and Output
+ *  boxes always fit side by side. The class says the same number: Tailwind
+ *  only builds classes it finds written out whole, so change both together. */
+export const MIDDLE_COLUMN_MIN_WIDTH = 560;
+export const MIDDLE_COLUMN_MIN_CLASS = "md:min-w-[560px]";
 
 // A draggable divider between two columns, wired to the startDrag of a
 // useResizableWidth or useSavedColumnWidth hook. Desktop-only — the side
