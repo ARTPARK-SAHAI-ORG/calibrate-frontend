@@ -217,7 +217,7 @@ describe("TraceVariableValues", () => {
     expect(
       screen.getByText(
         (_, el) =>
-          el?.tagName === "SPAN" &&
+          el?.tagName === "P" &&
           el.textContent === "This trace has no user feedback comment",
       ),
     ).toBeInTheDocument();

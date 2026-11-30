@@ -167,14 +167,12 @@ function Values({
           <WarningTriangleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
         }
       >
-        <span className="[overflow-wrap:anywhere]">
-          <MissingText source={row.source} agentNature={agentNature} sentence />
-          {outcome === "tests"
-            ? ", so the test will be added without this evaluator"
-            : outcome === "labelling"
-              ? ", so this item will have it left blank"
-              : null}
-        </span>
+        <MissingText source={row.source} agentNature={agentNature} sentence />
+        {outcome === "tests"
+          ? ", so the test will be added without this evaluator"
+          : outcome === "labelling"
+            ? ", so this item will have it left blank"
+            : null}
       </WarningBox>
     );
   }
