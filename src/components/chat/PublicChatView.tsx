@@ -12,6 +12,7 @@ import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog"
 import { AddedToTestsDialog } from "@/components/traces/AddedToTestsDialog";
 import { ConvertTracesToTestsDialog } from "@/components/traces/ConvertTracesToTestsDialog";
 import { TraceLabellingEvaluatorsDialog } from "@/components/traces/TraceLabellingEvaluatorsDialog";
+import { SUBMIT_FOR_LABELLING_CLASS } from "@/components/human-labelling/labellingSubmit";
 import {
   AddRunToLabellingTaskDialog,
   isLabellableOutput,
@@ -868,7 +869,7 @@ function AgentTurn({
               type="button"
               onClick={onSubmitForLabelling}
               disabled={feedback.saving || labellingBusy}
-              className="h-8 px-3 inline-flex items-center rounded-md text-sm font-medium border border-border bg-background text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className={`${SUBMIT_FOR_LABELLING_CLASS} disabled:opacity-50 disabled:cursor-not-allowed`}
             >
               {loadingForLabelling ? "Loading..." : "Submit for labelling"}
             </button>
