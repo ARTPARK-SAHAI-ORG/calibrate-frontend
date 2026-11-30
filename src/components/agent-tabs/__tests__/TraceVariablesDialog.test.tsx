@@ -46,6 +46,8 @@ const LATEST_PARTS: Record<string, string> = {
   "metadata.language": "Hindi",
 };
 
+const FIXED_ROW = "Fixed valueType a value that is the same for every trace";
+
 // The dialog reads the menus' values by sending each part as its own variable;
 // any other call is the test on a trace, answered with `answer`.
 function answerPreview(answer: { values: unknown[] } = { values: [] }) {
@@ -169,6 +171,7 @@ it("lists every part of a trace with its value in the latest trace", async () =>
   const { user } = setup();
   await loaded();
   await waitFor(() => expect(mockFetchTrace).toHaveBeenCalledWith("tok", "t1"));
+  // A general agent has no conversation or message ID to ask for.
   await waitFor(() =>
     expect(mockPreview).toHaveBeenCalledWith("tok", "agent-1", "t1", {
       input: "input",
@@ -176,17 +179,21 @@ it("lists every part of a trace with its value in the latest trace", async () =>
       "output.tool_calls": "output.tool_calls",
       "feedback.comment": "feedback.comment",
       labels: "labels",
-      conversation_id: "conversation_id",
-      message_id: "message_id",
       "metadata.expert_answer": "metadata.expert_answer",
       "metadata.language": "metadata.language",
     }),
   );
+  expect(mockPreview).toHaveBeenCalledTimes(1);
 
   await user.click(source("nurse_reply"));
 
-  expect(screen.getByText("Values from your latest trace")).toBeInTheDocument();
+  expect(screen.getByText("Trace fields")).toBeInTheDocument();
+  await user.hover(screen.getByRole("img", { name: "About Trace fields" }));
+  expect(
+    await screen.findByText("Values from your latest trace"),
+  ).toBeInTheDocument();
   expect(options()).toEqual([
+    FIXED_ROW,
     "InputMy child has loose motions",
     "OutputGive fluids and ORS",
     "Tool callsNot in the latest trace",
@@ -202,11 +209,20 @@ it("lists every part of a trace with its value in the latest trace", async () =>
 it("lists a conversation agent's parts by their names for it", async () => {
   const { user } = setup({ agentNature: "conversation" });
   await loaded();
+  await waitFor(() =>
+    expect(mockPreview).toHaveBeenCalledWith(
+      "tok",
+      "agent-1",
+      "t1",
+      expect.objectContaining({ conversation_id: "conversation_id" }),
+    ),
+  );
   await user.click(source("nurse_reply"));
 
   expect(
     screen.getAllByRole("option").map((o) => o.firstChild?.firstChild?.textContent),
   ).toEqual([
+    "Fixed value",
     "Conversation",
     "Agent reply",
     "Tool calls",
@@ -223,7 +239,7 @@ it("says what the user feedback comment and metadata hold on hovering their icon
   await loaded();
   await user.click(source("nurse_reply"));
 
-  const icons = screen.getAllByRole("img", { name: /^About / });
+  const icons = screen.getAllByRole("img", { name: /^About (?!Trace)/ });
   expect(icons.map((i) => i.getAttribute("aria-label"))).toEqual([
     "About User feedback comment",
     "About Metadata",
@@ -397,18 +413,24 @@ describe("with no traces", () => {
     expect(button("Save")).toBeDisabled();
 
     await user.click(source("nurse_reply"));
+    expect(screen.getByText("Trace fields")).toBeInTheDocument();
     expect(
-      screen.queryByText("Values from your latest trace"),
+      screen.queryByRole("img", { name: "About Trace fields" }),
     ).not.toBeInTheDocument();
+    // With no trace to read, each part says what it is, in full.
     expect(options()).toEqual([
-      "Input",
-      "Output",
-      "Tool calls",
-      "User feedback comment",
-      "Labels",
-      "Metadata",
+      FIXED_ROW,
+      "InputThe input sent to the agent",
+      "OutputThe agent's output for the input",
+      "Tool callsThe tools called by the agent",
+      "User feedback commentThe user's feedback comment on the reply, if any",
+      "LabelsThe labels on the trace",
+      "MetadataA field in the trace's metadata",
     ]);
-    await user.click(screen.getByRole("option", { name: "Input" }));
+    expect(screen.getByText("The input sent to the agent")).not.toHaveClass(
+      "truncate",
+    );
+    await user.click(screen.getByRole("option", { name: /^Input/ }));
     await pick(user, source("language"), "Metadata");
     await user.type(keyInput("language"), " lang ");
     await user.click(button("Save"));
@@ -435,8 +457,8 @@ describe("testing on a trace", () => {
   it("shows what the evaluator gets from the chosen trace", async () => {
     answerPreview({
       values: [
-        { variable: "nurse_reply", source: chosen.nurse_reply, value: "Give ORS" },
-        { variable: "language", source: chosen.language, value: "Hindi" },
+        { variable: "nurse_reply", source: chosen.nurse_reply, value: "Give honey" },
+        { variable: "language", source: chosen.language, value: "Tamil" },
       ],
     });
     const { user } = setup({ evaluators: [evaluator(chosen)] });
@@ -454,18 +476,20 @@ describe("testing on a trace", () => {
     ).not.toBeInTheDocument();
     expect(mockPreview).toHaveBeenCalledTimes(1);
 
+    // The latest trace was already read, so it is not asked for again.
     await pick(user, button("Select a trace"), "Input My child has loose motions");
-    expect(await screen.findByText("Give ORS")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Give ORS after every stool"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Hindi")).toBeInTheDocument();
-    expect(mockPreview).toHaveBeenCalledWith("tok", "agent-1", "t1", chosen);
+    expect(mockPreview).toHaveBeenCalledTimes(1);
     expect(button("Select a trace")).toHaveTextContent(
       "InputMy child has loose motions2 min ago",
     );
 
     await pick(user, button("Select a trace"), "Input Can I give honey");
-    await waitFor(() =>
-      expect(mockPreview).toHaveBeenLastCalledWith("tok", "agent-1", "t2", chosen),
-    );
+    expect(await screen.findByText("Give honey")).toBeInTheDocument();
+    expect(mockPreview).toHaveBeenLastCalledWith("tok", "agent-1", "t2", chosen);
     expect(button("Select a trace")).toHaveTextContent("Yesterday");
   });
 
@@ -481,7 +505,7 @@ describe("testing on a trace", () => {
     });
     await loaded();
     await user.click(button("Next"));
-    await pick(user, button("Select a trace"), "Input My child has loose motions");
+    await pick(user, button("Select a trace"), "Input Can I give honey");
 
     expect(
       await screen.findByText("This trace has no labels"),
@@ -627,6 +651,7 @@ it("reads from and tests on the trace it was opened from", async () => {
   await waitFor(() => expect(mockFetchTrace).toHaveBeenCalledWith("tok", "t2"));
 
   await user.click(source("nurse_reply"));
+  await user.hover(screen.getByRole("img", { name: "About Trace fields" }));
   expect(await screen.findByText("Values from this trace")).toBeInTheDocument();
   expect(options()).toContain("Tool callsNot in this trace");
   expect(screen.queryByText("Not in the latest trace")).not.toBeInTheDocument();
@@ -636,12 +661,163 @@ it("reads from and tests on the trace it was opened from", async () => {
   expect(
     screen.getByRole("button", { name: "Select a trace" }),
   ).toHaveTextContent("Can I give honey?Current trace");
-  await waitFor(() =>
-    expect(mockPreview).toHaveBeenCalledWith(
-      "tok",
-      "agent-1",
-      "t2",
-      { nurse_reply: "input", language: "labels" },
-    ),
-  );
+  // Its values were read when the dialog opened, so they are not asked again.
+  expect(await screen.findByText("pilot, hindi")).toBeInTheDocument();
+  expect(screen.getByText("My child has loose motions", { selector: "p" })).toBeInTheDocument();
+  expect(mockPreview).toHaveBeenCalledTimes(1);
+});
+
+describe("a fixed value", () => {
+  const withDefaults = (traceVariables?: Record<string, string> | null) =>
+    evaluator(traceVariables, {
+      live_version: {
+        variables: [
+          { name: "nurse_reply", default: "Give ORS" },
+          { name: "language", description: "The language the user spoke" },
+          { name: "district" },
+        ],
+      },
+    });
+  const fixedBox = (name: string) =>
+    document.getElementById(`fixed-value-${name}`) as HTMLTextAreaElement;
+
+  it("starts from the variable's default, or says what to type", async () => {
+    const { user } = setup({ evaluators: [withDefaults()] });
+    await loaded();
+
+    await pick(user, source("nurse_reply"), "Fixed value");
+    expect(source("nurse_reply")).toHaveTextContent("Fixed value");
+    expect(
+      screen.getByRole("textbox", { name: "Value used for every trace" }),
+    ).toBe(fixedBox("nurse_reply"));
+    expect(fixedBox("nurse_reply")).toHaveValue("Give ORS");
+
+    await pick(user, source("language"), "Fixed value");
+    expect(fixedBox("language")).toHaveValue("");
+    expect(fixedBox("language")).toHaveAttribute(
+      "placeholder",
+      "The language the user spoke",
+    );
+
+    await pick(user, source("district"), "Fixed value");
+    expect(fixedBox("district")).toHaveAttribute(
+      "placeholder",
+      "Type a value for {{district}}",
+    );
+  });
+
+  it("keeps Next and Save off while a box is blank, and saves the text exactly", async () => {
+    const { user, onSave } = setup({ evaluators: [withDefaults()] });
+    await loaded();
+    await pick(user, source("nurse_reply"), "Fixed value");
+    await pick(user, source("language"), "Fixed value");
+    await pick(user, source("district"), "Labels");
+    expect(button("Next")).toBeDisabled();
+
+    await user.type(fixedBox("language"), "   ");
+    expect(button("Next")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /Test on a trace/ }),
+    ).toBeDisabled();
+
+    await user.type(fixedBox("language"), "Hindi ");
+    expect(button("Next")).toBeEnabled();
+    await user.click(button("Next"));
+    await user.click(button("Save"));
+    expect(onSave).toHaveBeenCalledWith("ev-1", {
+      nurse_reply: "fixed:Give ORS",
+      language: "fixed:   Hindi ",
+      district: "labels",
+    });
+  });
+
+  it("is chosen again with its text when the dialog reopens", async () => {
+    setup({
+      evaluators: [
+        withDefaults({
+          nurse_reply: "fixed:Saved reply",
+          language: "labels",
+          district: "input",
+        }),
+      ],
+    });
+    await loaded();
+    expect(source("nurse_reply")).toHaveTextContent("Fixed value");
+    expect(fixedBox("nurse_reply")).toHaveValue("Saved reply");
+    expect(button("Next")).toBeEnabled();
+  });
+
+  it("keeps the typed text when another part is picked and then Fixed value again", async () => {
+    const { user } = setup({ evaluators: [withDefaults()] });
+    await loaded();
+    await pick(user, source("language"), "Fixed value");
+    await user.type(fixedBox("language"), "Tamil");
+    await pick(user, source("language"), "Labels");
+    expect(document.getElementById("fixed-value-language")).toBeNull();
+
+    await pick(user, source("language"), "Fixed value");
+    expect(fixedBox("language")).toHaveValue("Tamil");
+  });
+
+  it("adds nothing to what the code needs to send", async () => {
+    const { user } = setup({ evaluators: [withDefaults()] });
+    await loaded();
+    await pick(user, source("nurse_reply"), "Fixed value");
+    expect(code()).not.toHaveTextContent("metadata");
+    expect(highlighted()).toEqual([]);
+  });
+
+  it("is shown on the test step without asking the backend about the trace already read", async () => {
+    const { user } = setup({
+      evaluators: [
+        withDefaults({
+          nurse_reply: "fixed:Give ORS",
+          language: "metadata.language",
+          district: "labels",
+        }),
+      ],
+    });
+    await loaded();
+    await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(1));
+    await user.click(button("Next"));
+    await pick(user, button("Select a trace"), "Input My child has loose motions");
+
+    expect(await screen.findByText("Give ORS")).toBeInTheDocument();
+    expect(screen.getByText("Hindi")).toBeInTheDocument();
+    expect(screen.getByText("pilot, hindi")).toBeInTheDocument();
+    expect(mockPreview).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText(/This evaluator will not score traces like this one/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("is left out when another trace is asked about", async () => {
+    answerPreview({
+      values: [{ variable: "district", source: "labels", value: null }],
+    });
+    const { user } = setup({
+      evaluators: [
+        withDefaults({
+          nurse_reply: "fixed:Give ORS",
+          language: "fixed:Hindi",
+          district: "labels",
+        }),
+      ],
+    });
+    await loaded();
+    await user.click(button("Next"));
+    await pick(user, button("Select a trace"), "Input Can I give honey");
+
+    expect(await screen.findByText("This trace has no labels")).toBeInTheDocument();
+    expect(mockPreview).toHaveBeenLastCalledWith("tok", "agent-1", "t2", {
+      district: "labels",
+    });
+    expect(screen.getByText("Give ORS")).toBeInTheDocument();
+    // Only the missing labels are named, never a fixed value.
+    expect(
+      screen.getByText(/This evaluator will not score traces like this one/),
+    ).toHaveTextContent(
+      "This evaluator will not score traces like this one. Send the labels in each trace, or go back to the first step and choose a different value.",
+    );
+  });
 });

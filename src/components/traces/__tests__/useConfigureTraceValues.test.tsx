@@ -66,7 +66,7 @@ const source = () => screen.findByRole("button", { name: "Source for reply" });
 
 async function pick(user: ReturnType<typeof setupUser>, option: string) {
   await user.click(await source());
-  await user.click(screen.getByRole("option", { name: option }));
+  await user.click(screen.getByRole("option", { name: new RegExp(`^${option}(?! ID)`) }));
 }
 
 // With one evaluator the dialog does not name it, so the save says which it was.
@@ -126,8 +126,8 @@ it("hands the agent type to the dialog", async () => {
 
   await user.click(await source());
   const options = screen.getAllByRole("option").map((o) => o.textContent);
-  expect(options).toContain("Output");
-  expect(options).not.toContain("Agent reply");
+  expect(options.some((o) => o?.startsWith("Output"))).toBe(true);
+  expect(options.some((o) => o?.startsWith("Agent reply"))).toBe(false);
 });
 
 it("keeps the button on screen and busy while loading", async () => {
