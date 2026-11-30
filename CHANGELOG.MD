@@ -1,5 +1,6 @@
 ## November 2026
 
+- Long tool names now stay inside their box in the trace, test run and benchmark windows, and Input and Output always sit side by side with more room ([#932](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/932))
 - Tool call evaluators now keep their variables when you create or edit them, so a trace can fill them with details such as a diagnosis sent along with it ([#929](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/929))
 - You can now add a Knowledge base tab to an agent you built and type in the information, such as program details and FAQs, that the agent should answer from ([#925](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/925))
 - Pages now load faster because two fonts that were never shown are no longer downloaded, and the hint text in the provider key boxes and the Monitoring API key box now matches the rest of the app ([#920](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/920))
