@@ -6,30 +6,29 @@ import { SingleSelectPicker } from "@/components/SingleSelectPicker";
 import { DialogStepper, type DialogStep } from "@/components/ui/DialogStepper";
 import { Tooltip } from "@/components/Tooltip";
 import { MAX_KEY_LENGTH } from "@/components/human-labelling/MetadataFieldsEditor";
-import {
-  CloseIcon,
-  InfoIcon,
-  SpinnerIcon,
-  WarningTriangleIcon,
-} from "@/components/icons";
+import { CloseIcon, InfoIcon, SpinnerIcon } from "@/components/icons";
 import {
   CodeTabsBox,
   snippetBackendUrl,
 } from "@/components/traces/CodeTabsBox";
 import { KEY_PLACEHOLDER } from "@/components/traces/TraceIngestSnippet";
-import { MissingText } from "@/components/traces/TraceVariableValues";
+import { TraceVariableValues } from "@/components/traces/TraceVariableValues";
 import { WarningBox } from "@/components/traces/WarningBox";
 import {
   buildSnippet,
   type SnippetLanguage,
 } from "@/components/traces/ingestSnippets";
+import { Button } from "@/components/ui";
 import { ErrorNote } from "@/components/ui/ErrorNote";
 import { useAccessToken } from "@/hooks";
-import type { EvaluatorData } from "@/lib/evaluatorApi";
+import type { EvaluatorData, EvaluatorVariableDef } from "@/lib/evaluatorApi";
 import { parseBackendErrorMessage } from "@/lib/parseBackendError";
 import { formatRelativeTime } from "@/lib/relativeTime";
 import { reportError } from "@/lib/reportError";
 import {
+  FIXED_SOURCE,
+  fixedValue,
+  isFixedSource,
   isMetadataSource,
   isMissingTraceValue,
   METADATA_SOURCE,
@@ -71,19 +70,24 @@ const OTHER_KEY = "\u0000other";
 
 const PILL =
   "flex-shrink-0 px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[11px] font-medium";
-const BACK_BUTTON =
-  "h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-border bg-background dark:bg-muted hover:bg-muted/50 dark:hover:bg-accent transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
-const MAIN_BUTTON =
-  "h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
 const STEPS: DialogStep[] = [
   { n: 1, label: "Choose values" },
   { n: 2, label: "Test on a trace" },
 ];
 
-// Every part of a trace but metadata, whose keys differ from trace to trace.
-const FIXED_SOURCES = traceSources("conversation")
-  .map((s) => s.value)
-  .filter((s) => s !== METADATA_SOURCE);
+const FIXED_OPTION = {
+  value: FIXED_SOURCE,
+  label: "Fixed value",
+  about: "Type a value that is the same for every trace",
+};
+
+/** The fixed values already saved, so switching back to one finds its text. */
+const savedFixedValues = (evaluator: EvaluatorData) =>
+  Object.fromEntries(
+    Object.entries(evaluator.trace_variables ?? {})
+      .filter(([, source]) => isFixedSource(source))
+      .map(([name, source]) => [name, fixedValue(source)]),
+  );
 
 const chip = (name: string) => `{{${name}}}`;
 const upperFirst = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -112,8 +116,11 @@ function OptionRow({
   muted,
   fromTrace,
   hint,
+  about,
 }: {
   name: string;
+  /** What the option is, shown in full when there is no value to show. */
+  about?: string;
   /** What the option holds, shown on hovering an (i) after its name. */
   hint?: string | null;
   /** Undefined draws no second line; null says the trace lacks it. */
@@ -143,11 +150,13 @@ function OptionRow({
         <span className="block truncate text-xs italic text-muted-foreground/60">
           {fromTrace ? "Not in this trace" : "Not in the latest trace"}
         </span>
+      ) : detail !== undefined ? (
+        <span className="block truncate text-xs text-muted-foreground">
+          {detail}
+        </span>
       ) : (
-        detail !== undefined && (
-          <span className="block truncate text-xs text-muted-foreground">
-            {detail}
-          </span>
+        about && (
+          <span className="block text-xs text-muted-foreground">{about}</span>
         )
       )}
     </span>
@@ -202,12 +211,17 @@ export function TraceVariablesDialog({
   // Whether a Metadata row types its key rather than picking it from the
   // latest trace. Unset means a saved key the latest trace lacks is typed.
   const [typed, setTyped] = useState<Record<string, boolean>>({});
+  // The text in each Fixed value box, kept while another part is picked.
+  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
+    savedFixedValues(saved[index]),
+  );
   const [step, setStep] = useState<1 | 2>(1);
   const [traces, setTraces] = useState<TraceSummary[] | null>(null);
   // What the trace the menus read from holds at each part, keyed by part.
-  const [latest, setLatest] = useState<Record<string, string | null> | null>(
-    null,
-  );
+  const [latest, setLatest] = useState<{
+    traceId: string;
+    values: Record<string, string | null>;
+  } | null>(null);
   const [metaKeys, setMetaKeys] = useState<string[]>([]);
   const [traceUuid, setTraceUuid] = useState(fromTrace?.uuid ?? "");
   const [preview, setPreview] = useState<{
@@ -231,16 +245,31 @@ export function TraceVariablesDialog({
   );
 
   const sources = traceSources(agentNature);
-  const orderedSources = [
-    ...sources.filter((s) => s.value !== METADATA_SOURCE),
-    ...sources.filter((s) => s.value === METADATA_SOURCE),
-  ];
   const latestValue = (source: string) =>
-    latest ? (latest[source] ?? null) : undefined;
+    latest ? (latest.values[source] ?? null) : undefined;
+  const valuesFrom = fromTrace
+    ? "Values from this trace"
+    : "Values from your latest trace";
   const valuesHeading = () => (
-    <p className="text-xs text-muted-foreground">
-      {fromTrace ? "Values from this trace" : "Values from your latest trace"}
-    </p>
+    <p className="text-xs text-muted-foreground">{valuesFrom}</p>
+  );
+  // Heads the parts of the trace in the Comes from list; the (i) says where
+  // the line under each part came from, so it shows only when there is one.
+  const traceFieldsHeading = (
+    <div className="flex items-center gap-1 px-3 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">
+      Trace fields
+      {latest && (
+        <Tooltip content={valuesFrom} position="top">
+          <span
+            role="img"
+            aria-label="About Trace fields"
+            className="inline-flex"
+          >
+            <InfoIcon className="w-3.5 h-3.5" />
+          </span>
+        </Tooltip>
+      )}
+    </div>
   );
 
   useEffect(() => {
@@ -263,12 +292,15 @@ export function TraceVariablesDialog({
         if (!readFrom) return;
         const detail = await fetchTrace(accessToken, readFrom);
         if (!live) return;
-        const keys = [...new Set((detail.metadata ?? []).map((m) => m.key))];
-        setMetaKeys(keys);
-        // Each part is sent as its own variable, so one call reads them all.
+        const metadata = detail.metadata ?? [];
+        setMetaKeys([...new Set(metadata.map((m) => m.key))]);
+        // Each part, and each metadata key, is sent as its own variable, so
+        // one call reads them all.
         const parts = [
-          ...FIXED_SOURCES,
-          ...keys.map((k) => METADATA_SOURCE + k),
+          ...traceSources(agentNature)
+            .map((s) => s.value)
+            .filter((s) => s !== METADATA_SOURCE),
+          ...metadata.map((m) => METADATA_SOURCE + m.key),
         ];
         const { values } = await previewTraceVariables(
           accessToken,
@@ -277,7 +309,10 @@ export function TraceVariablesDialog({
           Object.fromEntries(parts.map((part) => [part, part])),
         );
         if (live)
-          setLatest(Object.fromEntries(values.map((v) => [v.source, v.value])));
+          setLatest({
+            traceId: readFrom,
+            values: Object.fromEntries(values.map((v) => [v.source, v.value])),
+          });
       } catch (err) {
         // With no traces to read, the dialog still saves in one step.
         reportError("Error fetching traces:", err);
@@ -287,11 +322,29 @@ export function TraceVariablesDialog({
     return () => {
       live = false;
     };
-  }, [accessToken, agentUuid, fromTrace]);
+  }, [accessToken, agentUuid, agentNature, fromTrace]);
 
+  // Only a trace other than the one already read is asked about, and only for
+  // the parts of it: a fixed value is the same whatever the trace.
+  const fromTraceParts = Object.fromEntries(
+    Object.entries(choices).filter(([, source]) => !isFixedSource(source)),
+  );
+  const askBackend =
+    latest?.traceId !== traceUuid && Object.keys(fromTraceParts).length > 0;
   const requestKey =
-    step === 2 && traceUuid ? JSON.stringify([traceUuid, choices]) : null;
-  const answer = preview?.key === requestKey ? preview : null;
+    step === 2 && traceUuid && askBackend
+      ? JSON.stringify([traceUuid, fromTraceParts])
+      : null;
+  const fetched = preview?.key === requestKey ? preview : null;
+  const ready = step === 2 && !!traceUuid && (!askBackend || !!fetched);
+  const givenValue = (name: string): string | null => {
+    // Nothing chosen yet, for a moment while the next evaluator opens.
+    const source = choices[name] ?? "";
+    if (!source) return null;
+    if (isFixedSource(source)) return fixedValue(source);
+    if (!askBackend) return latest?.values[source] ?? null;
+    return fetched?.values.find((v) => v.variable === name)?.value ?? null;
+  };
 
   useEffect(() => {
     if (!accessToken || !requestKey) return;
@@ -321,6 +374,11 @@ export function TraceVariablesDialog({
     setTyped((prev) => ({ ...prev, [name]: !!typing }));
   };
 
+  const setFixed = (name: string, text: string) => {
+    setValue(name, FIXED_SOURCE + text);
+    setDrafts((prev) => ({ ...prev, [name]: text }));
+  };
+
   const handleClose = () => {
     if (!saving) onClose();
   };
@@ -345,6 +403,7 @@ export function TraceVariablesDialog({
       setIndex(nextIndex);
       setValues(next[nextIndex].trace_variables ?? {});
       setTyped({});
+      setDrafts(savedFixedValues(next[nextIndex]));
       setTraceUuid(fromTrace?.uuid ?? "");
       setStep(1);
     } catch (err) {
@@ -386,9 +445,14 @@ export function TraceVariablesDialog({
       ? -1
       : lines.findIndex((l, i) => i > metaStart && l.trim() === "]");
 
-  const sourceRow = (name: string) => {
+  const sourceRow = ({
+    name,
+    description,
+    default: preset,
+  }: EvaluatorVariableDef) => {
     const value = values[name] ?? "";
     const isMeta = isMetadataSource(value);
+    const isFixed = isFixedSource(value);
     const key = metadataKey(value);
     const typing =
       isMeta &&
@@ -400,89 +464,127 @@ export function TraceVariablesDialog({
     const offList =
       savedValue &&
       !isMetadataSource(savedValue) &&
+      !isFixedSource(savedValue) &&
       !sources.some((s) => s.value === savedValue)
-        ? [{ value: savedValue, label: traceSourceLabel(savedValue) }]
+        ? [
+            {
+              value: savedValue,
+              label: traceSourceLabel(savedValue),
+              about: "",
+            },
+          ]
         : [];
     return (
       <React.Fragment key={name}>
         <code className={VARIABLE_CHIP}>{chip(name)}</code>
-        <div className="flex gap-2">
-          <SingleSelectPicker
-            {...PICKER}
-            className="w-56"
-            ariaLabel={`Source for ${name}`}
-            items={[...orderedSources, ...offList]}
-            selectedId={isMeta ? METADATA_SOURCE : value}
-            getId={(source) => source.value}
-            placeholder="Not set"
-            disabled={saving}
-            renderHeader={latest ? valuesHeading : undefined}
-            renderTrigger={(source) =>
-              source?.value === METADATA_SOURCE
-                ? "Metadata"
-                : traceSourceLabel(value, agentNature)
-            }
-            renderOption={(source) => (
-              <OptionRow
-                fromTrace={!!fromTrace}
-                name={source.label}
-                hint={traceSourceHint(source.value)}
-                detail={
-                  !latest
-                    ? undefined
-                    : source.value === METADATA_SOURCE
-                      ? metaKeys.join(", ") || null
-                      : latestValue(source.value)
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <SingleSelectPicker
+              {...PICKER}
+              className="w-56"
+              ariaLabel={`Source for ${name}`}
+              items={[FIXED_OPTION, ...sources, ...offList]}
+              selectedId={
+                isMeta ? METADATA_SOURCE : isFixed ? FIXED_SOURCE : value
+              }
+              getId={(source) => source.value}
+              placeholder="Not set"
+              disabled={saving}
+              isItemSeparated={(source) => source === sources[0]}
+              renderHeadingAbove={(source) =>
+                source === sources[0] && traceFieldsHeading
+              }
+              renderTrigger={(source) =>
+                source?.value === METADATA_SOURCE
+                  ? "Metadata"
+                  : traceSourceLabel(value, agentNature)
+              }
+              renderOption={(source) => (
+                <OptionRow
+                  fromTrace={!!fromTrace}
+                  name={source.label}
+                  hint={traceSourceHint(source.value)}
+                  about={source.about}
+                  detail={
+                    !latest || source === FIXED_OPTION
+                      ? undefined
+                      : source.value === METADATA_SOURCE
+                        ? metaKeys.join(", ") || null
+                        : latestValue(source.value)
+                  }
+                />
+              )}
+              onSelect={({ value: next }) => {
+                if (next === FIXED_SOURCE) {
+                  if (!isFixed) setFixed(name, drafts[name] ?? preset ?? "");
+                } else if (!(next === METADATA_SOURCE && isMeta)) {
+                  setValue(name, next);
+                }
+              }}
+            />
+            {isMeta && metaKeys.length > 0 && (
+              <SingleSelectPicker
+                {...PICKER}
+                ariaLabel={`Metadata key list for ${name}`}
+                items={[...metaKeys, OTHER_KEY]}
+                selectedId={typing ? OTHER_KEY : key}
+                getId={(k) => k}
+                placeholder="Choose a key"
+                disabled={saving}
+                renderHeader={valuesHeading}
+                isItemSeparated={(k) => k === OTHER_KEY}
+                renderTrigger={(k) => (k === OTHER_KEY ? "Other key" : k)}
+                renderOption={(k) =>
+                  k === OTHER_KEY ? (
+                    <OptionRow name="Other key" muted />
+                  ) : (
+                    <OptionRow
+                      fromTrace={!!fromTrace}
+                      name={k}
+                      detail={latestValue(METADATA_SOURCE + k)}
+                    />
+                  )
+                }
+                onSelect={(next) =>
+                  next === OTHER_KEY
+                    ? setValue(name, METADATA_SOURCE, true)
+                    : setValue(name, METADATA_SOURCE + next)
                 }
               />
             )}
-            onSelect={({ value: next }) => {
-              if (!(next === METADATA_SOURCE && isMeta)) setValue(name, next);
-            }}
-          />
-          {isMeta && metaKeys.length > 0 && (
-            <SingleSelectPicker
-              {...PICKER}
-              ariaLabel={`Metadata key list for ${name}`}
-              items={[...metaKeys, OTHER_KEY]}
-              selectedId={typing ? OTHER_KEY : key}
-              getId={(k) => k}
-              placeholder="Choose a key"
-              disabled={saving}
-              renderHeader={valuesHeading}
-              isItemSeparated={(k) => k === OTHER_KEY}
-              renderTrigger={(k) => (k === OTHER_KEY ? "Other key" : k)}
-              renderOption={(k) =>
-                k === OTHER_KEY ? (
-                  <OptionRow name="Other key" muted />
-                ) : (
-                  <OptionRow
-                    fromTrace={!!fromTrace}
-                    name={k}
-                    detail={latestValue(METADATA_SOURCE + k)}
-                  />
-                )
-              }
-              onSelect={(next) =>
-                next === OTHER_KEY
-                  ? setValue(name, METADATA_SOURCE, true)
-                  : setValue(name, METADATA_SOURCE + next)
-              }
-            />
-          )}
-          {typing && (
-            <input
-              type="text"
-              aria-label={`Metadata key for ${name}`}
-              value={value.slice(METADATA_SOURCE.length)}
-              onChange={(e) =>
-                setValue(name, METADATA_SOURCE + e.target.value, true)
-              }
-              disabled={saving}
-              maxLength={MAX_KEY_LENGTH}
-              placeholder="Type a metadata key"
-              className="w-40 h-10 px-3 rounded-md text-sm border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-            />
+            {typing && (
+              <input
+                type="text"
+                aria-label={`Metadata key for ${name}`}
+                value={value.slice(METADATA_SOURCE.length)}
+                onChange={(e) =>
+                  setValue(name, METADATA_SOURCE + e.target.value, true)
+                }
+                disabled={saving}
+                maxLength={MAX_KEY_LENGTH}
+                placeholder="Type a metadata key"
+                className="w-40 h-10 px-3 rounded-md text-sm border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+            )}
+          </div>
+          {isFixed && (
+            <div className="space-y-1.5 w-[400px] max-w-full">
+              <label
+                htmlFor={`fixed-value-${name}`}
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                Value used for every trace
+              </label>
+              <textarea
+                id={`fixed-value-${name}`}
+                rows={5}
+                value={fixedValue(value)}
+                onChange={(e) => setFixed(name, e.target.value)}
+                disabled={saving}
+                placeholder={description || `Type a value for ${chip(name)}`}
+                className="w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+              />
+            </div>
           )}
         </div>
       </React.Fragment>
@@ -499,7 +601,7 @@ export function TraceVariablesDialog({
           <span className="text-xs font-medium text-muted-foreground">
             Comes from
           </span>
-          {variables.map(({ name }) => sourceRow(name))}
+          {variables.map(sourceRow)}
         </div>
       </div>
       <div className="flex-1 border-t lg:border-t-0 lg:border-l border-border p-4 md:p-6 space-y-2 min-w-0 lg:max-h-[60vh] lg:overflow-y-auto">
@@ -528,11 +630,15 @@ export function TraceVariablesDialog({
     </div>
   );
 
-  const missing = [
-    ...new Set(
-      answer?.values.filter((v) => v.value === null).map((v) => v.source) ?? [],
-    ),
-  ];
+  const missing = ready
+    ? [
+        ...new Set(
+          variables
+            .filter(({ name }) => choices[name] && givenValue(name) === null)
+            .map(({ name }) => choices[name]),
+        ),
+      ]
+    : [];
   const selectedTrace = traces?.find((t) => t.uuid === traceUuid);
 
   const testStep = (
@@ -577,41 +683,24 @@ export function TraceVariablesDialog({
           <p className="text-sm font-medium text-foreground">
             What the evaluator will be given from this trace
           </p>
-          <div className="border border-border rounded-md divide-y divide-border">
-            {variables.map(({ name }) => {
-              const source = choices[name];
-              const value = answer?.values.find((v) => v.variable === name);
-              return (
-                <div key={name} className="p-4 flex flex-col gap-2">
-                  <code className={VARIABLE_CHIP}>{chip(name)}</code>
-                  {!answer ? (
-                    <Waiting />
-                  ) : value?.value === null ? (
-                    <WarningBox
-                      icon={
-                        <WarningTriangleIcon className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-700 dark:text-amber-300" />
-                      }
-                    >
-                      <MissingText
-                        source={source}
-                        agentNature={agentNature}
-                        sentence
-                      />
-                    </WarningBox>
-                  ) : (
-                    value && (
-                      <p className="text-sm text-foreground whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
-                        {value.value}
-                      </p>
-                    )
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <TraceVariableValues
+            agentNature={agentNature}
+            loading={!ready}
+            rows={variables.map(({ name }) => ({
+              variable: name,
+              source: choices[name] ?? "",
+              perTrace: [
+                {
+                  traceId: selectedTrace.uuid,
+                  label: selectedTrace.input_preview ?? "",
+                  value: givenValue(name),
+                },
+              ],
+            }))}
+          />
         </div>
       )}
-      {answer?.error && <ErrorNote>{answer.error}</ErrorNote>}
+      {fetched?.error && <ErrorNote>{fetched.error}</ErrorNote>}
       {missing.length > 0 && (
         <WarningBox>
           This evaluator will not score traces like this one. Send{" "}
@@ -638,13 +727,14 @@ export function TraceVariablesDialog({
   );
 
   const saveButton = (
-    <button
+    <Button
       onClick={handleSave}
-      disabled={saving || !complete}
-      className={MAIN_BUTTON}
+      disabled={!complete}
+      isLoading={saving}
+      loadingText="Saving..."
     >
-      {saving ? "Saving..." : othersMissing ? "Save and next" : "Save"}
-    </button>
+      {othersMissing ? "Save and next" : "Save"}
+    </Button>
   );
 
   return (
@@ -677,8 +767,8 @@ export function TraceVariablesDialog({
                   ))}
               </h2>
               <p className="text-xs md:text-sm text-muted-foreground mt-1.5">
-                This evaluator has variables. Map each one to a part of the
-                trace so it can run on traces.
+                This evaluator has variables. For each one, choose a part of the
+                trace or type a fixed value, so it can run on traces.
               </p>
             </div>
             <button
@@ -754,22 +844,18 @@ export function TraceVariablesDialog({
             (!hasTraces ? (
               saveButton
             ) : step === 1 ? (
-              <button
-                onClick={() => setStep(2)}
-                disabled={!complete}
-                className={MAIN_BUTTON}
-              >
+              <Button onClick={() => setStep(2)} disabled={!complete}>
                 Next
-              </button>
+              </Button>
             ) : (
               <>
-                <button
+                <Button
+                  variant="secondary"
                   onClick={() => setStep(1)}
                   disabled={saving}
-                  className={BACK_BUTTON}
                 >
                   Back
-                </button>
+                </Button>
                 {saveButton}
               </>
             ))}

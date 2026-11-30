@@ -2180,7 +2180,7 @@ describe("TracesTabContent", () => {
       await user.click(
         screen.getByRole("button", { name: "Source for reply" }),
       );
-      await user.click(screen.getByRole("option", { name: "Conversation" }));
+      await user.click(screen.getByRole("option", { name: /^Conversation(?! ID)/ }));
       await user.click(screen.getByRole("button", { name: "Save and next" }));
       await waitFor(() =>
         expect(saveEvaluatorTraceVariables).toHaveBeenCalledWith(
@@ -3983,7 +3983,7 @@ describe("TracesTabContent", () => {
 
     saveEvaluatorTraceVariables.mockResolvedValue(undefined);
     await user.click(screen.getByRole("button", { name: "Source for reply" }));
-    await user.click(screen.getByRole("option", { name: "Conversation" }));
+    await user.click(screen.getByRole("option", { name: /^Conversation(?! ID)/ }));
     // Opened from a trace, so the dialog has a test step before Save.
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(await screen.findByRole("button", { name: "Save" }));
