@@ -346,8 +346,9 @@ export async function deleteEvaluatorVersion(
 
 /**
  * Whether an evaluator of this type can carry `{{variable}}` placeholders in
- * its judge prompt. Only the two LLM-judged types can: the STT/TTS/conversation
- * judges have no per-test place to fill values in. This is the ONE place the
+ * its judge prompt. The LLM-judged types and the tool call judge can, since a
+ * test or a trace can fill each value in; the STT/TTS/conversation judges have
+ * no per-test place to fill values in. This is the ONE place the
  * rule lives. The create flow and the new-version form on the evaluator detail
  * page both call it, so they cannot drift apart. They did: edit used to accept
  * `llm` only, which hid the variable fields on an `llm-general` evaluator and
@@ -357,7 +358,7 @@ export async function deleteEvaluatorVersion(
 export function supportsEvaluatorVariables(
   type: EvaluatorType | undefined | null,
 ): boolean {
-  return type === "llm" || type === "llm-general";
+  return type === "llm" || type === "llm-general" || type === "tool-call";
 }
 
 /**

@@ -540,6 +540,40 @@ describe("CreateEvaluatorFlow", () => {
       });
     });
 
+    it("keeps a tool call evaluator's variables, so a trace can fill them", async () => {
+      const user = setupUser();
+      const onCreated = jest.fn();
+      const toolCallSource: EvaluatorDetail = {
+        ...source,
+        evaluator_type: "tool-call",
+        versions: [
+          {
+            ...source.versions![0],
+            system_prompt: "Is {{gt_diagnosis}} in the top 5?",
+            variables: [{ name: "gt_diagnosis", description: "The doctor's diagnosis" }],
+          },
+        ],
+      };
+
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={onCreated}
+          duplicateOf={toolCallSource}
+        />,
+      );
+
+      await user.click(await screen.findByText("Submit create"));
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(postBody().evaluator_type).toBe("tool-call");
+      expect(postBody().version.variables).toEqual([
+        { name: "gt_diagnosis", description: "The doctor's diagnosis" },
+      ]);
+    });
+
     it("carries a rating source's scale rows into the copy", async () => {
       const user = setupUser();
       const onCreated = jest.fn();
