@@ -213,13 +213,10 @@ it("hands back the picked evaluators", async () => {
   await user.click(screen.getByRole("checkbox", { name: /My Judge/ }));
   await user.click(screen.getByRole("button", { name: "Continue" }));
 
-  expect(onChosen).toHaveBeenCalledWith(
-    [
-      { uuid: "ev-default", name: "Correctness" },
-      { uuid: "ev-custom", name: "My Judge" },
-    ],
-    {},
-  );
+  expect(onChosen).toHaveBeenCalledWith([
+    { uuid: "ev-default", name: "Correctness" },
+    { uuid: "ev-custom", name: "My Judge" },
+  ]);
   expect(mockValues).not.toHaveBeenCalled();
 });
 
@@ -349,7 +346,7 @@ describe("an evaluator with variables", () => {
     expect(mockValues).not.toHaveBeenCalled();
   });
 
-  it("hands back each trace's values", async () => {
+  it("reads the values before carrying on when every trace has them", async () => {
     const user = setupUser();
     mockFetchEvals.mockResolvedValue([
       { ...VARS, trace_variables: undefined },
@@ -364,17 +361,13 @@ describe("an evaluator with variables", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     await waitFor(() =>
-      expect(onChosen).toHaveBeenCalledWith(
-        [{ uuid: "ev-vars", name: "Topic judge" }],
-        {
-          "tr-1": { "ev-vars": { topic: "order" } },
-          "tr-2": { "ev-vars": { topic: "cancel" } },
-        },
-      ),
+      expect(onChosen).toHaveBeenCalledWith([
+        { uuid: "ev-vars", name: "Topic judge" },
+      ]),
     );
   });
 
-  it("asks first when a trace has no value, then leaves it blank", async () => {
+  it("asks first when a trace has no value, then carries on", async () => {
     const user = setupUser();
     mockFetchEvals.mockResolvedValue([VARS]);
     mockFetchAgentEvals.mockResolvedValue([
@@ -400,13 +393,9 @@ describe("an evaluator with variables", () => {
     await user.click(
       await screen.findByRole("button", { name: "Add with them blank" }),
     );
-    expect(onChosen).toHaveBeenCalledWith(
-      [{ uuid: "ev-vars", name: "Topic judge" }],
-      {
-        "tr-1": { "ev-vars": { topic: "order" } },
-        "tr-2": { "ev-vars": { topic: "" } },
-      },
-    );
+    expect(onChosen).toHaveBeenCalledWith([
+      { uuid: "ev-vars", name: "Topic judge" },
+    ]);
   });
 
   it("says so when the values cannot be read", async () => {

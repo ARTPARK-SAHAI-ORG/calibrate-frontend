@@ -1,6 +1,4 @@
 import type { MetadataEntry } from "@/components/ui";
-import type { TraceLabellingItem } from "@/components/human-labelling/AddRunToLabellingTaskDialog";
-import { MAX_METADATA_ENTRIES } from "@/components/human-labelling/MetadataFieldsEditor";
 import { apiGet, apiPost, apiPut, getBackendUrl, Paginated } from "./api";
 
 /** One turn of stored conversation history, OpenAI chat format. Extra keys
@@ -155,45 +153,6 @@ export type TraceDetail = {
   source?: TraceSource;
   feedback?: TraceFeedback | null;
 };
-
-/** What a trace adds to a labelling item's metadata: its own entries, then its
- * conversation id, message id and labels. A labelling item holds as many
- * entries as a trace, so the last three are dropped when the trace is full. */
-export function traceLabellingMetadata(trace: TraceDetail): MetadataEntry[] {
-  const entries = [...(trace.metadata ?? [])];
-  if (trace.conversation_id) {
-    entries.push({ key: "conversation_id", value: trace.conversation_id });
-  }
-  if (trace.message_id) {
-    entries.push({ key: "message_id", value: trace.message_id });
-  }
-  if (trace.labels?.length) {
-    entries.push({ key: "labels", value: trace.labels.join(", ") });
-  }
-  return entries.slice(0, MAX_METADATA_ENTRIES);
-}
-
-/** One trace as an item for a labelling task. */
-export function traceToLabellingItem(
-  trace: TraceDetail,
-  evaluatorVariables?: Record<string, Record<string, string>>,
-): TraceLabellingItem {
-  return {
-    // Names are unique within a task, so the trace's own id names it.
-    // Anything drawn from the conversation repeats across calls that
-    // open the same way, which the backend rejects for the whole batch.
-    name: trace.uuid,
-    // The agent's own instructions are not part of the conversation the
-    // annotators read, so they are never stored with the item.
-    input:
-      typeof trace.input === "string"
-        ? trace.input
-        : (trace.input ?? []).filter((turn) => turn.role !== "system"),
-    output: trace.output,
-    metadata: traceLabellingMetadata(trace),
-    evaluatorVariables,
-  };
-}
 
 /**
  * The stored input as turns, whichever shape it arrived in. A general agent's

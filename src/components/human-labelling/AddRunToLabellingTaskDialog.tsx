@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@/lib/nav";
 import { apiClient, unwrapList } from "@/lib/api";
 import { reportError } from "@/lib/reportError";
-import { isToolCallOutput, type TraceOutputFacts } from "@/lib/traceScoring";
+import type { TraceOutputFacts } from "@/lib/traceScoring";
 import { useAccessToken } from "@/hooks/useAccessToken";
 import type { TestCaseResult } from "@/components/TestRunnerDialog";
 import type { BenchmarkModelResult } from "@/components/eval-details";
@@ -76,21 +76,6 @@ export type ConversationLabellingResult = {
   }>;
 };
 
-/**
- * One trace, pre-mapped by the Monitoring tab. Deliberately not imported
- * from the traces module so this dialog stays independent of it (as with the stt / tts
- * / simulation rows): the caller maps its own rows into this shape.
- */
-export type TraceLabellingItem = {
-  name: string;
-  /** Turns for a conversational agent, plain text for a general one. */
-  input: unknown[] | string;
-  output: { response?: string | null; tool_calls?: unknown[] | null };
-  metadata?: { key: string; value: string }[];
-  /** What each evaluator's variables read from this trace, by evaluator. */
-  evaluatorVariables?: Record<string, Record<string, string>>;
-};
-
 export type AddRunToLabellingTaskSource =
   | {
       type: "test_run";
@@ -130,7 +115,8 @@ export type AddRunToLabellingTaskSource =
   | {
       type: "traces";
       agentUuid: string;
-      traces: TraceLabellingItem[];
+      /** The backend reads these traces and builds the items itself. */
+      traceIds: string[];
       evaluators?: SourceEvaluatorRef[];
       /** A general agent answers one input at a time, so its traces are
        * labelled as an input and the output it produced, not as a
@@ -184,25 +170,6 @@ export function isLabellableOutput({
   hasToolCalls,
 }: TraceOutputFacts): boolean {
   return hasResponse || hasToolCalls;
-}
-
-/** The two facts, read off a trace this dialog has already fetched. */
-export function traceOutputFacts(t: TraceLabellingItem): TraceOutputFacts {
-  return {
-    hasResponse:
-      typeof t.output?.response === "string" &&
-      t.output.response.trim().length > 0,
-    hasToolCalls:
-      Array.isArray(t.output?.tool_calls) && t.output.tool_calls.length > 0,
-  };
-}
-
-export function isToolCallTrace(t: TraceLabellingItem): boolean {
-  return isToolCallOutput(traceOutputFacts(t));
-}
-
-export function isLabellableTrace(t: TraceLabellingItem): boolean {
-  return isLabellableOutput(traceOutputFacts(t));
 }
 
 /** Singular / plural noun for the items being submitted, per source kind. */
@@ -293,6 +260,8 @@ type TransformResult = {
 type ApiErrorDetail = {
   code?: string;
   message?: string;
+  /** Set instead of `message` by some routes, such as missing traces. */
+  error?: string;
   conflicting_names?: string[];
 };
 
@@ -313,7 +282,7 @@ function extractApiErrorDetail(err: unknown): ApiErrorDetail | null {
 
 function parseApiError(err: unknown, fallback: string): string {
   const detail = extractApiErrorDetail(err);
-  if (detail?.message) return detail.message;
+  if (detail?.message || detail?.error) return detail.message || detail.error!;
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 }
@@ -720,106 +689,7 @@ export function buildItemsFromSource(
       };
     }
     case "traces": {
-      // A general agent's trace is one input and the output it produced, which
-      // is what an Agent Response task holds. Nothing is judged yet, so there is
-      // no reasoning or score to carry over.
-      if (source.agentNature === "general") {
-        for (const t of source.traces) {
-          const input = typeof t.input === "string" ? t.input : "";
-          if (!input.trim() || !isLabellableTrace(t)) {
-            skippedCount += 1;
-            continue;
-          }
-          // A trace that only called a tool becomes a tool-call item here too,
-          // holding the call beside the input that produced it. There is no
-          // expected call to compare against, so a person judges it on its own.
-          if (isToolCallTrace(t)) {
-            items.push({
-              ...buildToolCallItem({
-                test_case: {
-                  name: t.name,
-                  input,
-                  evaluation: { type: "tool_call", tool_calls: [] },
-                },
-                output: t.output as { tool_calls?: ToolCallOutput[] },
-              }),
-              metadata: t.metadata,
-            });
-            continue;
-          }
-          items.push({
-            payload: {
-              name: t.name,
-              input,
-              output: t.output?.response ?? "",
-              evaluator_variables: t.evaluatorVariables ?? {},
-            },
-            metadata: t.metadata,
-          });
-        }
-        for (const ev of source.evaluators ?? []) {
-          if (ev?.uuid) evaluatorUuids.add(ev.uuid);
-        }
-        return {
-          items,
-          skippedCount,
-          evaluatorUuids,
-          toolCallEvaluatorUuids,
-        };
-      }
-      // Conversational traces all go to an `llm` task: a trace that replied
-      // becomes a response item, a trace that only called a tool becomes a
-      // tool-call item. A trace has no expected calls, so that side stays
-      // empty and a person judges the call on its own.
-      for (const t of source.traces) {
-        if (!isLabellableTrace(t)) {
-          skippedCount += 1;
-          continue;
-        }
-        if (isToolCallTrace(t)) {
-          items.push({
-            ...buildToolCallItem({
-              test_case: {
-                name: t.name,
-                history: t.input as TestCaseHistory[],
-                evaluation: { type: "tool_call", tool_calls: [] },
-              },
-              output: t.output as { tool_calls?: ToolCallOutput[] },
-            }),
-            metadata: t.metadata,
-          });
-          continue;
-        }
-        const built = buildOneItem({
-          test_case: {
-            name: t.name,
-            history: t.input as TestCaseHistory[],
-            // Required: buildOneItem drops anything whose evaluation type is
-            // not "response", so without this every trace is silently skipped.
-            evaluation: { type: "response" },
-          },
-          output: t.output as {
-            response?: string;
-            tool_calls?: ToolCallOutput[];
-          },
-        });
-        if (!built) {
-          skippedCount += 1;
-          continue;
-        }
-        items.push({
-          ...built.item,
-          payload: {
-            ...built.item.payload,
-            evaluator_variables: t.evaluatorVariables ?? {},
-          },
-          metadata: t.metadata,
-        });
-      }
-      // A trace has no run and therefore no judge results. Its variable values
-      // come from the trace itself, read before this dialog opened, and the
-      // evaluators come wholesale from the source (the caller asks the user to
-      // pick them).
+      // The backend builds trace items itself from `traceIds`.
       for (const ev of source.evaluators ?? []) {
         if (ev?.uuid) evaluatorUuids.add(ev.uuid);
       }
@@ -869,6 +739,8 @@ export function AddRunToLabellingTaskDialog({
     taskName: string;
     itemsCreated: number;
     itemsSkipped: number;
+    /** Traces the backend found nothing to label in. */
+    itemsUnlabellable: number;
   } | null>(null);
   const onAddedFiredRef = useRef(false);
 
@@ -929,6 +801,9 @@ export function AddRunToLabellingTaskDialog({
   const transform = useMemo(() => buildItemsFromSource(source), [source]);
   const { items, skippedCount, evaluatorUuids, toolCallEvaluatorUuids } =
     transform;
+  // Traces are sent as ids and named by them; every other source sends items.
+  const traceIds = source.type === "traces" ? source.traceIds : null;
+  const submitCount = traceIds ? traceIds.length : items.length;
 
   // First relevance gate: the task must be of the type this source targets.
   const typeMatchedTasks = useMemo(
@@ -980,7 +855,7 @@ export function AddRunToLabellingTaskDialog({
 
   const canSubmit = (() => {
     if (submitting || success) return false;
-    if (items.length === 0) return false;
+    if (submitCount === 0) return false;
     if (effectiveMode === "existing") return !!selectedTaskUuid;
     return newName.trim().length > 0;
   })();
@@ -1031,13 +906,23 @@ export function AddRunToLabellingTaskDialog({
       // tests conflicts. The backend reports the exact `conflicting_names`;
       // drop those and retry with the rest so partial re-adds still go
       // through instead of failing the whole batch.
-      let toPost = items;
+      const names = traceIds ?? items.map((i) => i.payload.name);
+      const post = (skip: Set<string>) =>
+        apiClient<{ count?: number; skipped_trace_ids?: string[] }>(
+          `/annotation-tasks/${taskUuid}/items`,
+          accessToken,
+          {
+            method: "POST",
+            body: traceIds
+              ? { trace_ids: traceIds.filter((id) => !skip.has(id)) }
+              : { items: items.filter((i) => !skip.has(i.payload.name)) },
+          },
+        );
+      let posted = submitCount;
       let itemsSkipped = 0;
+      let res;
       try {
-        await apiClient(`/annotation-tasks/${taskUuid}/items`, accessToken, {
-          method: "POST",
-          body: { items: toPost },
-        });
+        res = await post(new Set());
       } catch (err) {
         const detail = extractApiErrorDetail(err);
         if (
@@ -1047,34 +932,33 @@ export function AddRunToLabellingTaskDialog({
           throw err;
         }
         const conflicting = new Set(detail.conflicting_names);
-        toPost = items.filter((i) => !conflicting.has(i.payload.name));
-        itemsSkipped = items.length - toPost.length;
-        if (toPost.length === 0) {
+        posted = names.filter((n) => !conflicting.has(n)).length;
+        itemsSkipped = submitCount - posted;
+        if (posted === 0) {
           if (!mountedRef.current) return;
           setSubmitError(
-            items.length === 1
+            submitCount === 1
               ? `This ${noun.one} is already in the task`
-              : `All ${items.length} ${noun.many} are already in the task`,
+              : `All ${submitCount} ${noun.many} are already in the task`,
           );
           setSubmitting(false);
           return;
         }
-        await apiClient(`/annotation-tasks/${taskUuid}/items`, accessToken, {
-          method: "POST",
-          body: { items: toPost },
-        });
+        res = await post(conflicting);
       }
+      const itemsCreated = traceIds ? (res?.count ?? posted) : posted;
 
       if (!mountedRef.current) return;
       setSuccess({
         taskUuid,
         taskName,
-        itemsCreated: toPost.length,
+        itemsCreated,
         itemsSkipped,
+        itemsUnlabellable: res?.skipped_trace_ids?.length ?? 0,
       });
       if (onAdded && !onAddedFiredRef.current) {
         onAddedFiredRef.current = true;
-        onAdded(taskUuid, toPost.length);
+        onAdded(taskUuid, itemsCreated);
       }
     } catch (err) {
       reportError(
@@ -1149,8 +1033,8 @@ export function AddRunToLabellingTaskDialog({
           <h2 className="text-base md:text-lg font-semibold text-foreground">
             {success
               ? "Submitted for labelling"
-              : `Submit ${items.length} ${
-                  items.length === 1 ? noun.one : noun.many
+              : `Submit ${submitCount} ${
+                  submitCount === 1 ? noun.one : noun.many
                 } for labelling`}
           </h2>
           <button
@@ -1189,6 +1073,11 @@ export function AddRunToLabellingTaskDialog({
                   } already in the task ${
                     success.itemsSkipped === 1 ? "was" : "were"
                   } skipped`
+                : ""}
+              {success.itemsUnlabellable > 0
+                ? `. ${success.itemsUnlabellable} ${
+                    success.itemsUnlabellable === 1 ? noun.one : noun.many
+                  } could not be added for labelling`
                 : ""}
             </p>
             <div className="flex items-center justify-end gap-2 md:gap-3">

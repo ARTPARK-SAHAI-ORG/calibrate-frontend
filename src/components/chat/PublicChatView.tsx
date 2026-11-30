@@ -17,17 +17,10 @@ import {
   AddRunToLabellingTaskDialog,
   isLabellableOutput,
   type SourceEvaluatorRef,
-  type TraceLabellingItem,
 } from "@/components/human-labelling/AddRunToLabellingTaskDialog";
-import { toast } from "sonner";
 import { setActiveOrgUuid } from "@/lib/orgs";
-import { reportError } from "@/lib/reportError";
 import { isToolCallOutput } from "@/lib/traceScoring";
-import {
-  fetchTrace,
-  traceToLabellingItem,
-  type ConvertTestType,
-} from "@/lib/tracesApi";
+import { type ConvertTestType } from "@/lib/tracesApi";
 import {
   ChatIcon,
   InfoIcon,
@@ -156,10 +149,9 @@ export function PublicChatView({ token }: { token: string }) {
     traceUuid: string;
     userMessage: string | null;
   } | null>(null);
-  // The reply being loaded in full before the task window opens.
-  const [labellingLoad, setLabellingLoad] = useState<string | null>(null);
+  // The reply and evaluators the task window sends for labelling.
   const [labellingSource, setLabellingSource] = useState<{
-    traces: TraceLabellingItem[];
+    traceUuid: string;
     evaluators: SourceEvaluatorRef[];
   } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -380,28 +372,12 @@ export function PublicChatView({ token }: { token: string }) {
         }
       : undefined;
 
-  const loadForLabelling = async (
+  const openLabellingTask = (
     traceUuid: string,
     evaluators: SourceEvaluatorRef[],
-    variables: Record<string, Record<string, string>> | undefined,
   ) => {
     setLabelling(null);
-    setLabellingLoad(traceUuid);
-    const run = chatRun.current;
-    try {
-      const trace = await fetchTrace(accessToken!, traceUuid);
-      // A new chat was started while it loaded, so the reply is gone.
-      if (run !== chatRun.current) return;
-      setLabellingSource({
-        traces: [traceToLabellingItem(trace, variables)],
-        evaluators,
-      });
-    } catch (error) {
-      reportError("Error loading the reply for labelling:", error);
-      toast.error("This reply could not be loaded. Try again.");
-    } finally {
-      setLabellingLoad(null);
-    }
+    setLabellingSource({ traceUuid, evaluators });
   };
 
   const submitForLabelling =
@@ -412,7 +388,7 @@ export function PublicChatView({ token }: { token: string }) {
           // A tool call has no text reply to pick evaluators for, the same
           // as on the Monitoring tab.
           if (isToolCallOnly(turn)) {
-            await loadForLabelling(turn.traceUuid!, [], undefined);
+            openLabellingTask(turn.traceUuid!, []);
           } else {
             setLabelling({ traceUuid: turn.traceUuid!, userMessage });
           }
@@ -520,8 +496,6 @@ export function PublicChatView({ token }: { token: string }) {
                   ? () => void submitForLabelling(turn, i)
                   : undefined
               }
-              labellingBusy={labellingLoad !== null}
-              loadingForLabelling={labellingLoad === turn.traceUuid}
             />
           ),
         )}
@@ -677,12 +651,8 @@ export function PublicChatView({ token }: { token: string }) {
               label: labelling.userMessage ?? labelling.traceUuid,
             },
           ]}
-          onChosen={(evaluators, variables) =>
-            void loadForLabelling(
-              labelling.traceUuid,
-              evaluators,
-              variables[labelling.traceUuid],
-            )
+          onChosen={(evaluators) =>
+            openLabellingTask(labelling.traceUuid, evaluators)
           }
         />
       )}
@@ -694,7 +664,7 @@ export function PublicChatView({ token }: { token: string }) {
           source={{
             type: "traces",
             agentUuid: agentId,
-            traces: labellingSource.traces,
+            traceIds: [labellingSource.traceUuid],
             evaluators: labellingSource.evaluators,
             agentNature: agent.interaction_type,
           }}
@@ -728,8 +698,6 @@ function AgentTurn({
   onSave,
   onAddToTests,
   onSubmitForLabelling,
-  labellingBusy,
-  loadingForLabelling,
 }: {
   turn: Extract<Turn, { role: "agent" }>;
   feedback: Feedback;
@@ -746,10 +714,6 @@ function AgentTurn({
   onAddToTests?: () => void;
   /** Set only for a signed-in member of the agent's workspace. */
   onSubmitForLabelling?: () => void;
-  /** A reply is being loaded for labelling, so neither button can be used. */
-  labellingBusy?: boolean;
-  /** This reply is the one being loaded. */
-  loadingForLabelling?: boolean;
 }) {
   const picked = feedback.isCorrect;
   // The comment box opens under the reply; bring it into view, clear of the
@@ -857,7 +821,7 @@ function AgentTurn({
             <button
               type="button"
               onClick={onAddToTests}
-              disabled={feedback.saving || labellingBusy}
+              disabled={feedback.saving}
               className="ml-2 h-8 px-3 inline-flex items-center gap-1.5 rounded-md text-sm font-medium border cursor-pointer transition-colors bg-emerald-500/12 border-emerald-500/45 text-emerald-950 dark:text-emerald-100 hover:bg-emerald-500/22 dark:hover:bg-emerald-500/18 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <PlusIcon className="w-4 h-4" />
@@ -868,10 +832,10 @@ function AgentTurn({
             <button
               type="button"
               onClick={onSubmitForLabelling}
-              disabled={feedback.saving || labellingBusy}
+              disabled={feedback.saving}
               className={`${SUBMIT_FOR_LABELLING_CLASS} disabled:opacity-50 disabled:cursor-not-allowed`}
             >
-              {loadingForLabelling ? "Loading..." : "Submit for labelling"}
+              Submit for labelling
             </button>
           )}
           {feedback.failed && (

@@ -15,10 +15,7 @@ import { TraceDetailDialog } from "@/components/traces/TraceDetailDialog";
 import { TracesEmptyState } from "@/components/traces/TracesEmptyState";
 import { AddedToTestsDialog } from "@/components/traces/AddedToTestsDialog";
 import { ConvertTracesToTestsDialog } from "@/components/traces/ConvertTracesToTestsDialog";
-import {
-  TraceLabellingEvaluatorsDialog,
-  type TraceEvaluatorVariables,
-} from "@/components/traces/TraceLabellingEvaluatorsDialog";
+import { TraceLabellingEvaluatorsDialog } from "@/components/traces/TraceLabellingEvaluatorsDialog";
 import { TraceIngestCodeDialog } from "@/components/traces/TraceIngestCodeDialog";
 import {
   EvaluatorsTabLink,
@@ -31,7 +28,6 @@ import {
   AddRunToLabellingTaskDialog,
   isLabellableOutput,
   type SourceEvaluatorRef,
-  type TraceLabellingItem,
 } from "@/components/human-labelling/AddRunToLabellingTaskDialog";
 import { AgentDefaultsPromptDialog } from "@/components/agent-tabs/AgentDefaultsPromptDialog";
 import {
@@ -82,14 +78,11 @@ import { evaluatorFitsItem } from "@/lib/labellingItem";
 import { EvaluatorScoreCards } from "@/components/human-labelling/EvaluatorScoreCards";
 import { formatEvaluatorResultStat } from "@/lib/evaluatorResultStat";
 import {
-  fetchTrace,
   fetchHasTrace,
   fetchTraceUsage,
   fetchTraces,
   traceFilterKey,
   type TraceUsage,
-  type TraceDetail,
-  traceToLabellingItem,
   type TraceSummary,
 } from "@/lib/tracesApi";
 import { reportError } from "@/lib/reportError";
@@ -305,76 +298,20 @@ export function TracesTabContent({
   );
 
   // Send selected traces for labelling. Step one asks which evaluators the
-  // annotators score against; step two needs the full traces, which the list
-  // rows only preview, so they are fetched before the task dialog opens.
+  // annotators score against; the task window then sends the trace ids and
+  // the backend builds the items.
   const [evaluatorStepOpen, setEvaluatorStepOpen] = useState(false);
-  const [isPreparingLabelling, setIsPreparingLabelling] = useState(false);
   const [labellingEvaluators, setLabellingEvaluators] = useState<
     SourceEvaluatorRef[]
   >([]);
-  const [labellingTraces, setLabellingTraces] = useState<
-    TraceLabellingItem[] | null
-  >(null);
+  const [labellingTraceIds, setLabellingTraceIds] = useState<string[] | null>(
+    null,
+  );
 
-  // The ticks can change while the traces are loading, so the set the submit
-  // started from is what the check afterwards compares against.
-  const labellableRef = useRef(labellableUuids);
-  labellableRef.current = labellableUuids;
-
-  const prepareLabelling = async (
-    chosen: SourceEvaluatorRef[],
-    variables: TraceEvaluatorVariables,
-  ) => {
+  const prepareLabelling = (chosen: SourceEvaluatorRef[]) => {
     setEvaluatorStepOpen(false);
-    if (!accessToken) return;
-    const uuids = labellableRef.current;
-    setIsPreparingLabelling(true);
-    try {
-      const settled = await Promise.allSettled(
-        uuids.map((uuid) => fetchTrace(accessToken, uuid)),
-      );
-      // The ticks changed while the traces were loading, so opening the task
-      // now would work on rows the reader no longer picked.
-      const now = new Set(labellableRef.current);
-      if (uuids.length !== now.size || uuids.some((uuid) => !now.has(uuid))) {
-        toast.error(
-          "The selected traces changed while they were loading, so nothing was submitted. Try again.",
-        );
-        return;
-      }
-      const loaded = settled
-        .filter(
-          (result): result is PromiseFulfilledResult<TraceDetail> =>
-            result.status === "fulfilled",
-        )
-        .map((result) => result.value);
-      const failed = settled.length - loaded.length;
-      if (failed > 0) {
-        const firstError = settled.find(
-          (result): result is PromiseRejectedResult =>
-            result.status === "rejected",
-        );
-        reportError("Error loading traces for labelling:", firstError?.reason);
-      }
-      // Nothing loaded, so there is nothing to label.
-      if (loaded.length === 0) {
-        toast.error("Could not load the selected traces. Please try again.");
-        return;
-      }
-      if (failed > 0) {
-        toast.error(
-          `${failed} trace${failed === 1 ? "" : "s"} could not be loaded and ${failed === 1 ? "was" : "were"} left out.`,
-        );
-      }
-      setLabellingEvaluators(chosen);
-      setLabellingTraces(
-        loaded.map((trace) =>
-          traceToLabellingItem(trace, variables[trace.uuid]),
-        ),
-      );
-    } finally {
-      setIsPreparingLabelling(false);
-    }
+    setLabellingEvaluators(chosen);
+    setLabellingTraceIds(labellableUuids);
   };
 
   // Evaluators picked in either flow that the agent does not have yet: the
@@ -1204,30 +1141,23 @@ export function TracesTabContent({
       ) : (
         <div className="space-y-3">
           {/* Above the no-match message too: rows ticked before the search was
-              typed are still ticked, and the wait while traces load for
-              labelling must not disappear either. */}
-          {(selected.size > 0 || isPreparingLabelling) && (
+              typed are still ticked. */}
+          {selected.size > 0 && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 rounded-md border border-border bg-muted/30 px-3 py-2">
               {/* The count and the offer to take the whole list belong
                   together on the left; only the actions go to the right. */}
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <span className="text-sm text-muted-foreground">
-                  {isPreparingLabelling ? (
-                    "Loading traces..."
-                  ) : (
-                    <>
-                      <span className="font-medium text-foreground">
-                        {selectionCount}
-                      </span>{" "}
-                      {selectionCount === 1 ? "trace" : "traces"} selected
-                      {everyTraceMatching && search.trim() ? (
-                        <span className="opacity-80">
-                          {" "}
-                          matching &ldquo;{search.trim()}&rdquo;
-                        </span>
-                      ) : null}
-                    </>
-                  )}
+                  <span className="font-medium text-foreground">
+                    {selectionCount}
+                  </span>{" "}
+                  {selectionCount === 1 ? "trace" : "traces"} selected
+                  {everyTraceMatching && search.trim() ? (
+                    <span className="opacity-80">
+                      {" "}
+                      matching &ldquo;{search.trim()}&rdquo;
+                    </span>
+                  ) : null}
                 </span>
                 {canSelectEveryTrace && (
                   <button
@@ -1273,22 +1203,20 @@ export function TracesTabContent({
                   >
                     Add to tests ({selectionCount})
                   </Button>
-                  {!isPreparingLabelling && (
-                    <SubmitForLabellingButton
-                      count={everyTraceMatching ? 0 : labellableUuids.length}
-                      emptyMessage={
-                        everyTraceMatching
-                          ? "Labelling works on the traces you tick. Untick the whole list and pick the ones to send."
-                          : "Select at least one trace to submit for labelling."
-                      }
-                      onOpen={() =>
-                        labellingIsToolCallOnly
-                          ? prepareLabelling([], {})
-                          : setEvaluatorStepOpen(true)
-                      }
-                      className={SUBMIT_FOR_LABELLING_CLASS}
-                    />
-                  )}
+                  <SubmitForLabellingButton
+                    count={everyTraceMatching ? 0 : labellableUuids.length}
+                    emptyMessage={
+                      everyTraceMatching
+                        ? "Labelling works on the traces you tick. Untick the whole list and pick the ones to send."
+                        : "Select at least one trace to submit for labelling."
+                    }
+                    onOpen={() =>
+                      labellingIsToolCallOnly
+                        ? prepareLabelling([])
+                        : setEvaluatorStepOpen(true)
+                    }
+                    className={SUBMIT_FOR_LABELLING_CLASS}
+                  />
                   <Button
                     size="sm"
                     variant="secondary"
@@ -1525,14 +1453,14 @@ export function TracesTabContent({
         />
       )}
 
-      {labellingTraces && (
+      {labellingTraceIds && (
         <AddRunToLabellingTaskDialog
           isOpen
-          onClose={() => setLabellingTraces(null)}
+          onClose={() => setLabellingTraceIds(null)}
           source={{
             type: "traces",
             agentUuid,
-            traces: labellingTraces,
+            traceIds: labellingTraceIds,
             evaluators: labellingEvaluators,
             agentNature,
           }}
