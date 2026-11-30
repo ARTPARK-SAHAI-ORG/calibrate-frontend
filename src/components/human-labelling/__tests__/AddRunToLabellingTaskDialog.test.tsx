@@ -1112,6 +1112,47 @@ describe("AddRunToLabellingTaskDialog", () => {
     );
   });
 
+  it("does not offer a task with no evaluator, which would refuse the items", async () => {
+    const tasks = [
+      { uuid: "empty", name: "Empty task", type: "llm", evaluators: [] },
+      {
+        uuid: "judged",
+        name: "Judged task",
+        type: "llm",
+        evaluators: [{ uuid: "ev-1" }],
+      },
+    ];
+    apiClientMock.mockResolvedValue({ items: tasks });
+    unwrapListMock.mockReturnValue(tasks);
+    render(
+      <AddRunToLabellingTaskDialog
+        isOpen
+        onClose={jest.fn()}
+        source={{
+          type: "traces",
+          agentUuid: "agent-uuid-1",
+          traces: [
+            {
+              name: "trace-1",
+              input: [{ role: "user", content: "check order 123" }],
+              output: {
+                response: null,
+                tool_calls: [{ tool: "lookup_order", arguments: {} }],
+              },
+            },
+          ],
+          evaluators: [],
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole("option", { name: /Judged task/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: /Empty task/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("switches between existing and new task modes", async () => {
     const user = setupUser();
     apiClientMock.mockResolvedValue({
@@ -1184,6 +1225,80 @@ describe("AddRunToLabellingTaskDialog", () => {
       screen.getByRole("button", { name: /Create task & add/ }),
     ).toBeDisabled();
   });
+
+  it.each([
+    ["with Tool call correctness", true, ["tc-1"]],
+    ["with no evaluator when the workspace has none", false, undefined],
+  ])(
+    "creates a task for tool calls alone %s",
+    async (_name, hasToolCallEvaluator, expectedIds) => {
+      const user = setupUser();
+      apiClientMock.mockImplementation(
+        (path: string, _token: string, opts?: { method?: string }) => {
+          if (path === "/annotation-tasks" && !opts?.method)
+            return Promise.resolve({ items: [] });
+          if (path === "/evaluators?include_defaults=true")
+            return Promise.resolve([
+              {
+                uuid: "next-reply",
+                source_default_slug: "default-llm-next-reply",
+              },
+              ...(hasToolCallEvaluator
+                ? [
+                    {
+                      uuid: "tc-1",
+                      source_default_slug: "default-tool-call-correctness",
+                    },
+                  ]
+                : []),
+            ]);
+          if (path === "/annotation-tasks" && opts?.method === "POST")
+            return Promise.resolve({ uuid: "new-task-uuid" });
+          if (path === "/annotation-tasks/new-task-uuid/items")
+            return Promise.resolve({});
+          return Promise.reject(new Error(`unexpected call ${path}`));
+        },
+      );
+      unwrapListMock.mockImplementation((d: unknown) =>
+        Array.isArray(d) ? d : [],
+      );
+
+      render(
+        <AddRunToLabellingTaskDialog
+          isOpen
+          onClose={jest.fn()}
+          source={{
+            type: "traces",
+            agentUuid: "agent-uuid-1",
+            traces: [
+              {
+                name: "trace-1",
+                input: [{ role: "user", content: "check order 123" }],
+                output: {
+                  response: null,
+                  tool_calls: [{ tool: "lookup_order", arguments: {} }],
+                },
+              },
+            ],
+            evaluators: [],
+          }}
+        />,
+      );
+      await user.type(
+        await screen.findByPlaceholderText(/e.g. Maternal health helpline/),
+        "Tool calls",
+      );
+      await user.click(
+        screen.getByRole("button", { name: /Create task & add/ }),
+      );
+
+      await screen.findByRole("link", { name: "View task" });
+      const post = apiClientMock.mock.calls.find(
+        (c) => c[0] === "/annotation-tasks" && c[2]?.method === "POST",
+      );
+      expect(post?.[2].body.evaluator_ids).toEqual(expectedIds);
+    },
+  );
 
   it("opens View task in a new tab when openTaskInNewTab is set", async () => {
     const user = setupUser();
@@ -1277,9 +1392,9 @@ describe("AddRunToLabellingTaskDialog", () => {
       "href",
       "/human-alignment/tasks/new-task-uuid",
     );
-    expect(
-      screen.getByRole("link", { name: "View task" }),
-    ).not.toHaveAttribute("target");
+    expect(screen.getByRole("link", { name: "View task" })).not.toHaveAttribute(
+      "target",
+    );
 
     const postCall = apiClientMock.mock.calls.find(
       (c) => c[0] === "/annotation-tasks" && c[2]?.method === "POST",
