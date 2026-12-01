@@ -483,11 +483,12 @@ function ReadVerdictPill({
   );
 }
 
+const OPTION_BTN =
+  "rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
 // Shared classes for an option button that carries a rubric underneath.
 // Left-aligned so the description has room to wrap, and full width of its grid
 // cell so every option is the same size, even one alone on the last row.
-const DESCRIBED_OPTION_BTN =
-  "w-full text-left rounded-md border px-3 py-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+const DESCRIBED_OPTION_BTN = `${OPTION_BTN} w-full text-left px-3 py-2`;
 // Two equal columns, or one when the column is too narrow for two. Answer
 // buttons never pick up the browser's own blue outline when clicked.
 const DESCRIBED_OPTIONS_GRID = "grid grid-cols-1 @xs:grid-cols-2 gap-2";
@@ -573,7 +574,7 @@ function WriteControls({
     const described = !!(trueText || falseText);
     const baseBtn = described
       ? `${DESCRIBED_OPTION_BTN} text-sm font-medium`
-      : "h-9 px-4 rounded-md text-sm font-medium border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+      : `${OPTION_BTN} h-9 px-4 text-sm font-medium`;
     // The tooltip wrapper is the grid item now, so it carries the stretch.
     const wrapClass = "flex";
     return (
@@ -705,10 +706,10 @@ function WriteControls({
                   described
                     ? DESCRIBED_OPTION_BTN
                     : namesOnly
-                      ? "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 h-9 px-4 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      ? `${OPTION_BTN} min-h-9 h-auto py-1.5 px-4`
                       : hasLabels
-                        ? "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 min-w-[3.25rem] px-2.5 h-auto py-1.5 flex flex-col items-center gap-0.5 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                        : "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 w-9 h-9 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        ? `${OPTION_BTN} min-w-[3.25rem] px-2.5 h-auto py-1.5 flex flex-col items-center gap-0.5`
+                        : `${OPTION_BTN} w-9 h-9`
                 } text-sm font-medium ${
                   active
                     ? activeClass

@@ -845,7 +845,7 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     for (const name of ["Not an emergency", "Unclear", "Emergency"]) {
       const button = screen.getByRole("button", { name });
       expect(button).toHaveTextContent(name);
-      expect(button).toHaveClass("h-9", "px-4", "text-sm", "font-medium");
+      expect(button).toHaveClass("min-h-9", "h-auto", "px-4", "text-sm", "font-medium");
       expect(button.querySelector(".text-\\[10px\\]")).toBeNull();
     }
     for (const button of screen.getAllByRole("button")) {
