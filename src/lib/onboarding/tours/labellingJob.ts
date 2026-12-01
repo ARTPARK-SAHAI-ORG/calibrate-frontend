@@ -31,8 +31,6 @@ export type LabellingTourQuestion = {
   falseLabel?: string;
   scaleMin?: number;
   scaleMax?: number;
-  /** True when the question was set to show no numbers and every rating
-   * option has a name, so the options show their names alone. */
   hideOptionNumbers?: boolean;
 };
 

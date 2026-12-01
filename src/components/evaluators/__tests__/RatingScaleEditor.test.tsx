@@ -339,7 +339,7 @@ describe("RatingScaleEditor score direction", () => {
       });
       expect(box).toBeChecked();
       expect(
-        screen.getByText("When off, reviewers see only the option names"),
+        screen.getByText("When off, annotators see only the option names"),
       ).toBeInTheDocument();
       await user.click(box);
       expect(onShowOptionNumbersChange).toHaveBeenCalledWith(false);

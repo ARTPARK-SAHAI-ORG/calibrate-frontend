@@ -26,7 +26,11 @@ import {
 import { UseCasePickerDialog } from "@/components/evaluators/UseCasePickerDialog";
 import type { TextKind } from "@/components/evaluators/EvaluatorTypeQuestions";
 import { EVALUATOR_USE_CASE_OPTIONS } from "@/components/evaluators/evaluatorUseCases";
-import { defaultBinaryLabel } from "@/lib/binaryLabels";
+import {
+  defaultBinaryLabel,
+  optionNumbersSetting,
+  showsOptionNumbers,
+} from "@/lib/binaryLabels";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
 import {
   defaultEvaluatorName,
@@ -199,7 +203,7 @@ export function CreateEvaluatorFlow({
             })),
           );
           setNewEvaluatorShowOptionNumbers(
-            live?.output_config?.show_option_numbers !== false,
+            showsOptionNumbers(live?.output_config),
           );
         } else if (outputType === "binary" && scale) {
           const rows = scale.map((row) => ({
@@ -400,9 +404,7 @@ export function CreateEvaluatorFlow({
                         ? { description: row.description.trim() }
                         : {}),
                     })),
-                    ...(newEvaluatorShowOptionNumbers
-                      ? {}
-                      : { show_option_numbers: false }),
+                    ...optionNumbersSetting(newEvaluatorShowOptionNumbers),
                   },
                 }
               : buildBinaryOutputConfig(newEvaluatorBinaryScale)),

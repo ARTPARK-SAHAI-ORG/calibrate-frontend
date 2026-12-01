@@ -46,7 +46,12 @@ import {
   defaultBinaryScale,
   type BinaryScaleRow,
 } from "@/components/evaluators/BinaryScaleEditor";
-import { coerceBinaryValue, defaultBinaryLabel } from "@/lib/binaryLabels";
+import {
+  coerceBinaryValue,
+  defaultBinaryLabel,
+  optionNumbersSetting,
+  showsOptionNumbers,
+} from "@/lib/binaryLabels";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
 import { VersionCard } from "@/components/evaluators/VersionCard";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
@@ -542,9 +547,7 @@ function EvaluatorDetailPageInner() {
             { value: 3, name: "", description: "" },
           ];
       setNewVersionScale(seeded);
-      setNewVersionShowOptionNumbers(
-        live?.output_config?.show_option_numbers !== false,
-      );
+      setNewVersionShowOptionNumbers(showsOptionNumbers(live?.output_config));
     } else {
       setNewVersionScale([]);
     }
@@ -642,7 +645,7 @@ function EvaluatorDetailPageInner() {
               ? { description: row.description.trim() }
               : {}),
           })),
-          ...(newVersionShowOptionNumbers ? {} : { show_option_numbers: false }),
+          ...optionNumbersSetting(newVersionShowOptionNumbers),
         };
       } else if (evaluator.output_type === "binary") {
         const hasAnyOverride = newVersionBinaryScale.some(

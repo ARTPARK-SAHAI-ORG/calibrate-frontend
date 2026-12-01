@@ -23,7 +23,8 @@ import { JobItemColumns } from "./JobItemColumns";
 import {
   getBinaryDescription,
   getBinaryLabel,
-  ratingOptionsAllNamed,
+  ratingShowsNamesOnly,
+  showsOptionNumbers,
   toRatingScale,
 } from "@/lib/binaryLabels";
 import { LlmItemPane } from "./item-panes/LlmItemPane";
@@ -120,8 +121,6 @@ type Evaluator = {
       description?: string | null;
       color?: string | null;
     }[];
-    // Rating only: false means the question shows its options by name,
-    // with no numbers. Missing or anything else shows the numbers.
     show_option_numbers?: boolean | null;
   } | null;
 };
@@ -1155,13 +1154,12 @@ function AnnotateView({
                   ),
                   scaleMin: ev.scale_min ?? undefined,
                   scaleMax: ev.scale_max ?? undefined,
-                  hideOptionNumbers:
-                    ev.output_config?.show_option_numbers === false &&
-                    ratingOptionsAllNamed(
-                      toRatingScale(ev.output_config?.scale ?? null),
-                      ev.scale_min ?? undefined,
-                      ev.scale_max ?? undefined,
-                    ),
+                  hideOptionNumbers: ratingShowsNamesOnly(
+                    showsOptionNumbers(ev.output_config),
+                    toRatingScale(ev.output_config?.scale ?? null),
+                    ev.scale_min ?? undefined,
+                    ev.scale_max ?? undefined,
+                  ),
                 },
               ]
             : [];
@@ -1920,9 +1918,7 @@ function EvaluatorsPane({
               trueDescription={trueDescription}
               falseDescription={falseDescription}
               ratingScale={ratingScale}
-              showOptionNumbers={
-                ev.output_config?.show_option_numbers !== false
-              }
+              showOptionNumbers={showsOptionNumbers(ev.output_config)}
             />
           </div>
         );

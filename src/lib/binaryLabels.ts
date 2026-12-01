@@ -92,9 +92,23 @@ export function toRatingScale(
     }));
 }
 
-// True when every option from scaleMin to scaleMax has a name, so a rating
-// question can show its options by name alone.
-export function ratingOptionsAllNamed(
+type OptionNumbersConfig = { show_option_numbers?: boolean | null } | null;
+
+export function showsOptionNumbers(
+  outputConfig: OptionNumbersConfig | undefined,
+): boolean {
+  return outputConfig?.show_option_numbers !== false;
+}
+
+export function optionNumbersSetting(show: boolean): {
+  show_option_numbers?: false;
+} {
+  return show ? {} : { show_option_numbers: false };
+}
+
+// Names alone need a name on every option, or one would become a blank button.
+export function ratingShowsNamesOnly(
+  showOptionNumbers: boolean,
   ratingScale:
     | readonly { value: number; name?: string | null }[]
     | null
@@ -103,6 +117,7 @@ export function ratingOptionsAllNamed(
   scaleMax: number | undefined,
 ): boolean {
   if (
+    showOptionNumbers ||
     !ratingScale ||
     typeof scaleMin !== "number" ||
     typeof scaleMax !== "number" ||
