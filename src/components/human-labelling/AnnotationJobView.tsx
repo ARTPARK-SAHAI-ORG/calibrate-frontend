@@ -516,7 +516,7 @@ export function AnnotationJobView({
   }, [visibleItems, onVisibleItemsChange]);
 
   const wrapperClass = fillViewport
-    ? "h-screen bg-background text-foreground flex flex-col overflow-hidden"
+    ? "h-dvh bg-background text-foreground flex flex-col overflow-hidden"
     : "flex flex-col flex-1 min-h-0";
 
   if (state.status === "loading") {
@@ -1174,7 +1174,7 @@ function AnnotateView({
   });
 
   const wrapperClass = fillViewport
-    ? "h-screen bg-background text-foreground flex flex-col overflow-hidden"
+    ? "h-dvh bg-background text-foreground flex flex-col overflow-hidden"
     : "flex flex-col flex-1 min-h-0";
 
   const currentItemName = (() => {
@@ -1244,118 +1244,145 @@ function AnnotateView({
             className="h-1 shrink-0"
           />
         )}
-        <header className="border-b border-border px-4 md:px-6 py-3 flex flex-col gap-3 md:grid md:grid-cols-3 md:items-center md:gap-4">
-          <div className="min-w-0 flex items-center gap-3">
+        <header
+          className={
+            isAdmin
+              ? "border-b border-border px-4 md:px-6 py-3 flex flex-col gap-3 md:grid md:grid-cols-3 md:items-center md:gap-4"
+              : "contents md:grid md:grid-cols-3 md:items-center md:gap-4 md:border-b md:border-border md:px-6 md:py-3"
+          }
+        >
+          <div
+            className={`min-w-0 flex items-center gap-3 ${
+              isAdmin
+                ? ""
+                : "px-4 py-3 border-b border-border md:p-0 md:border-0"
+            }`}
+          >
             {currentItem && (
               <h2 className="text-sm font-semibold truncate">
                 {currentItemName || "Case"}
               </h2>
             )}
           </div>
-          <div className="flex items-center justify-center gap-2 flex-wrap">
-            <button
-              onClick={() => navigateTo(Math.max(0, currentIndex - 1))}
-              disabled={currentIndex === 0}
-              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Previous
-            </button>
-            <span className="text-sm text-muted-foreground tabular-nums px-2">
-              Case {Math.min(currentIndex + 1, total)} of {total}
-            </span>
-            <button
-              onClick={() => navigateTo(Math.min(total - 1, currentIndex + 1))}
-              disabled={currentIndex >= total - 1}
-              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Next
-            </button>
-          </div>
-          <div className="flex justify-stretch md:justify-end [&>button]:w-full md:[&>button]:w-auto">
-            {!isAdmin &&
-              (() => {
-                const currentItemSaved = currentItem
-                  ? itemCompleted(currentItem.uuid)
-                  : false;
-                const currentHasSaved =
-                  !!currentItem &&
-                  evaluatorsFor(currentItem.uuid).some((ev) =>
-                    isSaved(currentItem.uuid, ev),
+          {/* On a phone the labeller's buttons sit at the bottom of the
+              screen, where scrolling the case does not move them. */}
+          <div
+            className={
+              isAdmin
+                ? "contents"
+                : "order-last border-t border-border px-4 py-3 flex flex-col gap-3 md:contents"
+            }
+          >
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <button
+                onClick={() => navigateTo(Math.max(0, currentIndex - 1))}
+                disabled={currentIndex === 0}
+                className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <span className="text-sm text-muted-foreground tabular-nums px-2">
+                Case {Math.min(currentIndex + 1, total)} of {total}
+              </span>
+              <button
+                onClick={() =>
+                  navigateTo(Math.min(total - 1, currentIndex + 1))
+                }
+                disabled={currentIndex >= total - 1}
+                className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+            <div className="flex justify-stretch md:justify-end [&>button]:w-full md:[&>button]:w-auto">
+              {!isAdmin &&
+                (() => {
+                  const currentItemSaved = currentItem
+                    ? itemCompleted(currentItem.uuid)
+                    : false;
+                  const currentHasSaved =
+                    !!currentItem &&
+                    evaluatorsFor(currentItem.uuid).some((ev) =>
+                      isSaved(currentItem.uuid, ev),
+                    );
+                  const canSave =
+                    !!currentItem && canSaveItem(currentItem.uuid);
+                  const unsavedCount = items.reduce(
+                    (n, it) =>
+                      statusByItem.get(it.uuid) === "completed" ? n : n + 1,
+                    0,
                   );
-                const canSave = !!currentItem && canSaveItem(currentItem.uuid);
-                const unsavedCount = items.reduce(
-                  (n, it) =>
-                    statusByItem.get(it.uuid) === "completed" ? n : n + 1,
-                  0,
-                );
-                // Finished before this edit: changing an answer on it
-                // updates it, it does not finish the job.
-                const wasFinished =
-                  !!currentItem &&
-                  currentHasSaved &&
-                  requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
-                    isSaved(currentItem.uuid, ev),
+                  // Finished before this edit: changing an answer on it
+                  // updates it, it does not finish the job.
+                  const wasFinished =
+                    !!currentItem &&
+                    currentHasSaved &&
+                    requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
+                      isSaved(currentItem.uuid, ev),
+                    );
+                  const isLastUnsaved =
+                    !!currentItem &&
+                    !currentItemSaved &&
+                    !wasFinished &&
+                    unsavedCount === 1;
+                  const allEvaluatorsAnswered =
+                    !!currentItem &&
+                    evaluatorsFor(currentItem.uuid).length > 0 &&
+                    requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
+                      evaluatorAnswered(currentItem.uuid, ev),
+                    );
+                  // Answers left to give send the labeller to them. With
+                  // nothing to answer and nothing to save, pressing it would do
+                  // nothing, so it says so instead.
+                  const nothingToDo =
+                    !!currentItem &&
+                    !allEvaluatorsAnswered &&
+                    !canSave &&
+                    !firstUnansweredRequired(currentItem.uuid);
+                  const disabled = submitting || total === 0 || nothingToDo;
+                  const label = submitting
+                    ? "Saving..."
+                    : // Saving a removed required answer does not finish the job.
+                      isLastUnsaved &&
+                        (allEvaluatorsAnswered || !currentHasSaved)
+                      ? "Mark as complete"
+                      : currentHasSaved
+                        ? "Update"
+                        : "Submit & Next";
+                  return (
+                    <button
+                      data-tutorial="job-save"
+                      onClick={() => {
+                        // Nothing to save yet: take the labeller to what is left.
+                        const next =
+                          currentItem &&
+                          !allEvaluatorsAnswered &&
+                          !canSave &&
+                          firstUnansweredRequired(currentItem.uuid);
+                        if (!next) {
+                          handleSubmitItem();
+                          return;
+                        }
+                        setMissingAnswerKeys(
+                          new Set(
+                            requiredEvaluatorsFor(currentItem.uuid)
+                              .filter(
+                                (ev) =>
+                                  !evaluatorAnswered(currentItem.uuid, ev),
+                              )
+                              .map((ev) => fieldKey(currentItem.uuid, ev.uuid)),
+                          ),
+                        );
+                        scrollToQuestion(next, "smooth");
+                      }}
+                      disabled={disabled}
+                      className="h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {label}
+                    </button>
                   );
-                const isLastUnsaved =
-                  !!currentItem &&
-                  !currentItemSaved &&
-                  !wasFinished &&
-                  unsavedCount === 1;
-                const allEvaluatorsAnswered =
-                  !!currentItem &&
-                  evaluatorsFor(currentItem.uuid).length > 0 &&
-                  requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
-                    evaluatorAnswered(currentItem.uuid, ev),
-                  );
-                // Answers left to give send the labeller to them. With
-                // nothing to answer and nothing to save, pressing it would do
-                // nothing, so it says so instead.
-                const nothingToDo =
-                  !!currentItem &&
-                  !allEvaluatorsAnswered &&
-                  !canSave &&
-                  !firstUnansweredRequired(currentItem.uuid);
-                const disabled = submitting || total === 0 || nothingToDo;
-                const label = submitting
-                  ? "Saving..."
-                  : // Saving a removed required answer does not finish the job.
-                    isLastUnsaved && (allEvaluatorsAnswered || !currentHasSaved)
-                    ? "Mark as complete"
-                    : currentHasSaved
-                      ? "Update"
-                      : "Submit & Next";
-                return (
-                  <button
-                    data-tutorial="job-save"
-                    onClick={() => {
-                      // Nothing to save yet: take the labeller to what is left.
-                      const next =
-                        currentItem &&
-                        !allEvaluatorsAnswered &&
-                        !canSave &&
-                        firstUnansweredRequired(currentItem.uuid);
-                      if (!next) {
-                        handleSubmitItem();
-                        return;
-                      }
-                      setMissingAnswerKeys(
-                        new Set(
-                          requiredEvaluatorsFor(currentItem.uuid)
-                            .filter(
-                              (ev) => !evaluatorAnswered(currentItem.uuid, ev),
-                            )
-                            .map((ev) => fieldKey(currentItem.uuid, ev.uuid)),
-                        ),
-                      );
-                      scrollToQuestion(next, "smooth");
-                    }}
-                    disabled={disabled}
-                    className="h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {label}
-                  </button>
-                );
-              })()}
+                })()}
+            </div>
           </div>
         </header>
 
