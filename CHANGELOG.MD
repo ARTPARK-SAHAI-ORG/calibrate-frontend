@@ -1,5 +1,6 @@
 ## December 2026
 
+- Each labelling job in a task's Jobs tab and on an annotator's page now has a button to open it in a new tab, next to its copy button ([#950](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/950))
 - New chat on an agent's chat page can now be opened in a new tab with a right-click, while a normal click still starts a new chat in place ([#946](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/946))
 
 ## November 2026
