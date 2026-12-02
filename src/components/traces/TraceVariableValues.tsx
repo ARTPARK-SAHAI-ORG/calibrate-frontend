@@ -1,6 +1,9 @@
 import { Tooltip } from "@/components/Tooltip";
 import { SpinnerIcon, WarningTriangleIcon } from "@/components/icons";
+import { InfoNote } from "@/components/ui";
 import {
+  fixedValue,
+  isFixedSource,
   isMetadataSource,
   metadataKey,
   traceSourceHint,
@@ -44,11 +47,14 @@ type TraceVariableRow = {
   perTrace: { traceId: string; label: string; value: string | null }[];
 };
 
+const VALUE_TEXT =
+  "text-sm text-foreground whitespace-pre-wrap [overflow-wrap:anywhere] max-h-40 overflow-y-auto";
+
 const SMALL_HEADING =
   "text-[11px] uppercase tracking-wide text-muted-foreground font-medium";
 
-/** `{{name}}` from <part of the trace>, with what that part is on hover, or
- *  Not set when no part is chosen yet. */
+/** `{{name}}` from <part of the trace>, with what that part is on hover,
+ *  `{{name}}` is Fixed value, or Not set when nothing is chosen yet. */
 export function VariableFromSource({
   variable,
   source,
@@ -68,15 +74,15 @@ export function VariableFromSource({
   const hint = traceSourceHint(source);
   const chip = (
     <span className="bg-muted text-muted-foreground text-xs font-medium rounded px-2 py-0.5">
-      {isMetadataSource(source)
-        ? `Metadata: ${metadataKey(source)}`
-        : traceSourceLabel(source, agentNature)}
+      {traceSourceLabel(source, agentNature)}
     </span>
   );
   return (
     <div className="flex flex-wrap items-center gap-2">
       <code className={VARIABLE_CHIP}>{`{{${variable}}}`}</code>
-      <span className="text-sm text-muted-foreground">from</span>
+      <span className="text-sm text-muted-foreground">
+        {isFixedSource(source) ? "is" : "from"}
+      </span>
       {hint ? (
         <Tooltip content={hint} position="top">
           {chip}
@@ -88,7 +94,8 @@ export function VariableFromSource({
   );
 }
 
-/** What each of an evaluator's variables reads from the traces picked. */
+/** What each of an evaluator's variables reads from the traces picked. With no
+ *  `outcome`, a missing value is said without what then happens to it. */
 export function TraceVariableValues({
   rows,
   outcome,
@@ -96,7 +103,7 @@ export function TraceVariableValues({
   loading = false,
 }: {
   rows: TraceVariableRow[];
-  outcome: TraceVariableOutcome;
+  outcome?: TraceVariableOutcome;
   agentNature?: AgentNature;
   loading?: boolean;
 }) {
@@ -109,7 +116,7 @@ export function TraceVariableValues({
             source={row.source}
             agentNature={agentNature}
           />
-          {loading ? (
+          {loading && !isFixedSource(row.source) ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <SpinnerIcon className="w-4 h-4 animate-spin" />
               Loading
@@ -129,20 +136,30 @@ function Values({
   agentNature,
 }: {
   row: TraceVariableRow;
-  outcome: TraceVariableOutcome;
+  outcome?: TraceVariableOutcome;
   agentNature?: AgentNature;
 }) {
+  // The same text for every trace, so it is shown once.
+  if (isFixedSource(row.source)) {
+    const count = row.perTrace.length;
+    return (
+      <>
+        <p className={VALUE_TEXT}>{fixedValue(row.source)}</p>
+        {count > 1 && (
+          <InfoNote>
+            The same value is used for all {count} traces picked
+          </InfoNote>
+        )}
+      </>
+    );
+  }
   // No traces named, such as every trace the list matches: only where each
   // value comes from can be said.
   if (row.perTrace.length === 0) return null;
   if (row.perTrace.length === 1) {
     const { value } = row.perTrace[0];
     if (value !== null) {
-      return (
-        <p className="text-sm text-foreground whitespace-pre-wrap [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
-          {value}
-        </p>
-      );
+      return <p className={VALUE_TEXT}>{value}</p>;
     }
     return (
       <WarningBox
@@ -153,7 +170,9 @@ function Values({
         <MissingText source={row.source} agentNature={agentNature} sentence />
         {outcome === "tests"
           ? ", so the test will be added without this evaluator"
-          : ", so this item will have it left blank"}
+          : outcome === "labelling"
+            ? ", so this item will have it left blank"
+            : null}
       </WarningBox>
     );
   }

@@ -5,6 +5,8 @@ import {
   isToolCallTraceRow,
   isTraceScoringInProgress,
   declaresVariables,
+  fixedValue,
+  isFixedSource,
   missingTraceValues,
   needsTraceValues,
   nothingCanScoreCopy,
@@ -177,19 +179,37 @@ describe("naming a part of a trace", () => {
       "Agent reply",
       "Tool calls",
       "User feedback comment",
-      "Metadata",
       "Labels",
       "Conversation ID",
       "Message ID",
+      "Metadata",
     ]);
     expect(traceSources("general").map((s) => s.label)).toEqual([
       "Input",
       "Output",
       "Tool calls",
       "User feedback comment",
-      "Metadata",
       "Labels",
+      "Metadata",
     ]);
+  });
+
+  it("says in one line what each part of a trace holds", () => {
+    for (const nature of ["conversation", "general"] as const) {
+      for (const source of traceSources(nature)) {
+        expect(source.about).toBeTruthy();
+      }
+    }
+    expect(
+      traceSources("conversation").find((s) => s.value === "output.response")
+        ?.about,
+    ).toBe("The agent's reply to the conversation");
+  });
+
+  it("names a fixed value and a metadata field with its key", () => {
+    expect(traceSourceLabel("fixed:Visit a health centre")).toBe("Fixed value");
+    expect(traceSourceLabel("metadata.district")).toBe("Metadata: district");
+    expect(traceSourceLabel("metadata.")).toBe("Metadata");
   });
 
   it("names the input and reply by agent type, neutrally when it is not known", () => {
@@ -232,6 +252,20 @@ describe("traceChoices", () => {
         e: "metadata.  ",
       }),
     ).toEqual({ a: "input", c: "metadata.k" });
+  });
+
+  it("keeps a fixed value exactly as typed and drops a blank one", () => {
+    expect(
+      traceChoices({ a: "fixed:  Visit a centre ", b: "fixed:", c: "fixed:  " }),
+    ).toEqual({ a: "fixed:  Visit a centre " });
+  });
+});
+
+describe("fixed values", () => {
+  it("reads the value back out of the saved choice", () => {
+    expect(isFixedSource("fixed:x")).toBe(true);
+    expect(isFixedSource("metadata.fixed:x")).toBe(false);
+    expect(fixedValue("fixed:Visit a centre")).toBe("Visit a centre");
   });
 });
 

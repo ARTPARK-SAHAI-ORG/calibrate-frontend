@@ -10,25 +10,57 @@ import type {
 
 export const METADATA_SOURCE = "metadata.";
 
+export const FIXED_SOURCE = "fixed:";
+
+// Metadata is last: the list below it asks for a key, and the rest do not.
 const CONVERSATION_SOURCES = [
-  { value: "input", label: "Conversation" },
-  { value: "output.response", label: "Agent reply" },
-  { value: "output.tool_calls", label: "Tool calls" },
-  { value: "feedback.comment", label: "User feedback comment" },
-  { value: METADATA_SOURCE, label: "Metadata" },
-  { value: "labels", label: "Labels" },
-  { value: "conversation_id", label: "Conversation ID" },
-  { value: "message_id", label: "Message ID" },
+  {
+    value: "input",
+    label: "Conversation",
+    about: "The conversation so far sent as input to the agent",
+  },
+  {
+    value: "output.response",
+    label: "Agent reply",
+    about: "The agent's reply to the conversation",
+  },
+  {
+    value: "output.tool_calls",
+    label: "Tool calls",
+    about: "The tools called by the agent",
+  },
+  {
+    value: "feedback.comment",
+    label: "User feedback comment",
+    about: "The user's feedback comment on the reply, if any",
+  },
+  { value: "labels", label: "Labels", about: "The labels on the trace" },
+  {
+    value: "conversation_id",
+    label: "Conversation ID",
+    about: "The ID of the conversation",
+  },
+  { value: "message_id", label: "Message ID", about: "The ID of the message" },
+  {
+    value: METADATA_SOURCE,
+    label: "Metadata",
+    about: "A field in the trace's metadata",
+  },
 ];
 
 // A general agent has no conversation, so nothing to identify one by.
 const GENERAL_SOURCES = [
-  { value: "input", label: "Input" },
-  { value: "output.response", label: "Output" },
-  { value: "output.tool_calls", label: "Tool calls" },
-  { value: "feedback.comment", label: "User feedback comment" },
-  { value: METADATA_SOURCE, label: "Metadata" },
-  { value: "labels", label: "Labels" },
+  { value: "input", label: "Input", about: "The input sent to the agent" },
+  {
+    value: "output.response",
+    label: "Output",
+    about: "The agent's output for the input",
+  },
+  ...CONVERSATION_SOURCES.filter((s) =>
+    ["output.tool_calls", "feedback.comment", "labels", METADATA_SOURCE].includes(
+      s.value,
+    ),
+  ),
 ];
 
 /** What a part of a trace holds, for the ones whose name does not say. */
@@ -46,6 +78,10 @@ export const isMetadataSource = (source: string) =>
   source.startsWith(METADATA_SOURCE);
 export const metadataKey = (source: string) =>
   source.slice(METADATA_SOURCE.length).trim();
+
+/** A value typed in once and used unchanged for every trace. */
+export const isFixedSource = (source: string) => source.startsWith(FIXED_SOURCE);
+export const fixedValue = (source: string) => source.slice(FIXED_SOURCE.length);
 
 /** The parts of a trace a variable can read from, for this kind of agent. */
 export function traceSources(agentNature: AgentNature) {
@@ -67,6 +103,10 @@ export function traceSourceLabel(
       : agentNature
         ? []
         : [{ value: "input", label: "Input" }];
+  if (isFixedSource(source)) return "Fixed value";
+  if (isMetadataSource(source) && metadataKey(source)) {
+    return `Metadata: ${metadataKey(source)}`;
+  }
   return (
     [...first, ...CONVERSATION_SOURCES].find((s) => s.value === source)?.label ??
     source
@@ -85,8 +125,9 @@ export function traceSourceName(
 }
 
 /**
- * The rows that say where a variable reads from. Rows left as Not set, and
- * Metadata rows with no key yet, say nothing and are left out.
+ * The rows that say where a variable reads from. Rows left as Not set, Metadata
+ * rows with no key yet, and fixed values left blank say nothing and are left
+ * out. A fixed value is kept exactly as typed.
  */
 export function traceChoices(
   values: Record<string, string>,
@@ -96,6 +137,7 @@ export function traceChoices(
     const source = isMetadataSource(value)
       ? METADATA_SOURCE + metadataKey(value)
       : value;
+    if (isFixedSource(source) && !fixedValue(source).trim()) continue;
     if (source && source !== METADATA_SOURCE) choices[name] = source;
   }
   return choices;

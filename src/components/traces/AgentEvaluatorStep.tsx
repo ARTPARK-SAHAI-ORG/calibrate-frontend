@@ -193,8 +193,8 @@ export function AgentEvaluatorStep({
       return (
         <div className="space-y-2">
           <InfoNote>
-            Press Set up variables to choose which part of the trace fills each
-            variable
+            Press Set up variables to choose a part of the trace or a fixed
+            value for each variable
           </InfoNote>
           <TraceVariableValues
             outcome={outcome}
