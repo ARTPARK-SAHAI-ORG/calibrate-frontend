@@ -92,6 +92,7 @@ import { ServerPaginatedListBar } from "@/components/ui/ServerPaginatedListBar";
 import {
   Breadcrumbs,
   CopyLinkButton,
+  OpenLinkButton,
   type Crumb,
   type MetadataEntry,
 } from "@/components/ui";
@@ -815,6 +816,7 @@ function JobsList({
                   </span>,
                 )}
                 <CopyLinkButton value={url} />
+                <OpenLinkButton href={url} />
               </div>
             )}
             {cell(
