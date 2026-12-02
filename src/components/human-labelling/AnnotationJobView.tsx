@@ -1345,10 +1345,13 @@ function AnnotateView({
           }
         >
           <div
-            className={`min-w-0 flex items-center gap-3 ${
+            className={`min-w-0 items-center gap-3 ${
               isAdmin
-                ? ""
-                : "px-4 py-3 border-b border-border md:p-0 md:border-0"
+                ? "flex"
+                : // With no case to name, a phone draws no empty row.
+                  `px-4 py-3 border-b border-border md:p-0 md:border-0 ${
+                    currentItem ? "flex" : "hidden md:flex"
+                  }`
             }`}
           >
             {currentItem && (
@@ -1620,7 +1623,7 @@ function AnnotateView({
                     reasonsStillNeeded={reasonsStillNeeded}
                     missingReasoningKeys={
                       new Set(
-                        reasoningMissingFor(currentItem.uuid).filter((k) =>
+                        [...reasonsStillNeeded].filter((k) =>
                           missingReasoningKeys.has(k),
                         ),
                       )

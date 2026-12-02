@@ -2439,6 +2439,9 @@ describe("AnnotationJobView message versions", () => {
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
       await screen.findByLabelText("Question 1 of 2");
+      expect(
+        aboveQuestions().getByText("Answer the questions below"),
+      ).toBeInTheDocument();
       expect(aboveQuestions().queryByText("0/2")).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Correct" }));
       expect(aboveQuestions().getByText("1/2")).toBeInTheDocument();
@@ -2462,8 +2465,19 @@ describe("AnnotationJobView message versions", () => {
       expect(
         aboveQuestions().getByText("All questions answered"),
       ).toBeInTheDocument();
-      expect(phoneBar().getByText("All questions answered")).toBeInTheDocument();
     });
+
+      it("counts the answers in the bar at the bottom of a phone, then says when every question is answered", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await user.click(await screen.findByRole("button", { name: "Correct" }));
+        expect(phoneBar().getByText("1/2")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "3" }));
+        expect(
+          phoneBar().getByText("All questions answered"),
+        ).toBeInTheDocument();
+      });
 
     describe("the bar at the bottom of a phone", () => {
       // Hands the test the page's watcher, so it can say a question came fully
@@ -2529,18 +2543,6 @@ describe("AnnotationJobView message versions", () => {
         watch(0.5);
         expect(
           phoneBar().getByText("Answer the questions below"),
-        ).toBeInTheDocument();
-      });
-
-      it("counts the answers, then says when every question is answered", async () => {
-        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
-        const user = setupUser();
-        render(<AnnotationJobView token="tok" mode="public" />);
-        await user.click(await screen.findByRole("button", { name: "Correct" }));
-        expect(phoneBar().getByText("1/2")).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "3" }));
-        expect(
-          phoneBar().getByText("All questions answered"),
         ).toBeInTheDocument();
       });
 
