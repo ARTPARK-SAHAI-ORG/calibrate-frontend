@@ -112,6 +112,15 @@ function jobResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// The progress bar is drawn twice: above the questions, and at the bottom of
+// the screen on a phone. jsdom has no screen width, so both are on the page.
+const progressBox = (tutorialId: string) =>
+  within(
+    document.querySelector(`[data-tutorial="${tutorialId}"]`) as HTMLElement,
+  );
+const aboveQuestions = () => progressBox("job-progress");
+const phoneBar = () => progressBox("job-progress-phone");
+
 describe("jobStatusPillClass / jobStatusLabel", () => {
   it("maps every status to a pill class and label", () => {
     expect(jobStatusLabel("pending")).toBe("Pending");
@@ -2374,17 +2383,19 @@ describe("AnnotationJobView message versions", () => {
       fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
-      await screen.findByText("Answer the questions below");
+      await screen.findByLabelText("Question 1 of 2");
       expect(
-        screen.queryByRole("progressbar", { name: "Questions answered" }),
+        aboveQuestions().queryByRole("progressbar", {
+          name: "Questions answered",
+        }),
       ).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Correct" }));
-      const bar = screen.getByRole("progressbar", {
+      const bar = aboveQuestions().getByRole("progressbar", {
         name: "Questions answered",
       });
       expect(bar).toHaveAttribute("aria-valuenow", "1");
       expect(bar.firstElementChild).toHaveStyle({ width: "50%" });
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      expect(aboveQuestions().getByText("1/2")).toBeInTheDocument();
     });
 
     it("keeps the question number and its button agreeing while a required reason is missing", async () => {
@@ -2427,16 +2438,18 @@ describe("AnnotationJobView message versions", () => {
       fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
-      await screen.findByText("Answer the questions below");
-      expect(screen.queryByText("0/2")).not.toBeInTheDocument();
+      await screen.findByLabelText("Question 1 of 2");
+      expect(aboveQuestions().queryByText("0/2")).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Correct" }));
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      expect(aboveQuestions().getByText("1/2")).toBeInTheDocument();
       expect(
-        screen.queryByText("Answer the questions below"),
+        aboveQuestions().queryByText("Answer the questions below"),
       ).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "3" }));
-      expect(screen.getByText("All questions answered")).toBeInTheDocument();
-      expect(screen.queryByText("2/2")).not.toBeInTheDocument();
+      expect(
+        aboveQuestions().getByText("All questions answered"),
+      ).toBeInTheDocument();
+      expect(aboveQuestions().queryByText("2/2")).not.toBeInTheDocument();
     });
 
     it("says the same when the item has one question", async () => {
@@ -2446,7 +2459,101 @@ describe("AnnotationJobView message versions", () => {
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
       await user.click(await screen.findByRole("button", { name: "Correct" }));
-      expect(screen.getByText("All questions answered")).toBeInTheDocument();
+      expect(
+        aboveQuestions().getByText("All questions answered"),
+      ).toBeInTheDocument();
+      expect(phoneBar().getByText("All questions answered")).toBeInTheDocument();
+    });
+
+    describe("the bar at the bottom of a phone", () => {
+      // Hands the test the page's watcher, so it can say a question came fully
+      // on screen or left it.
+      let watch: (ratio: number) => void;
+      beforeEach(() => {
+        window.IntersectionObserver = jest.fn(
+          (callback: IntersectionObserverCallback) => {
+            const watched: Element[] = [];
+            watch = (ratio) =>
+              act(() =>
+                callback(
+                  watched.map(
+                    (target) =>
+                      ({ target, intersectionRatio: ratio }) as IntersectionObserverEntry,
+                  ),
+                  {} as IntersectionObserver,
+                ),
+              );
+            return {
+              observe: (el: Element) => watched.push(el),
+              disconnect: jest.fn(),
+            } as unknown as IntersectionObserver;
+          },
+        ) as unknown as typeof IntersectionObserver;
+      });
+      afterEach(() => {
+        delete (window as { IntersectionObserver?: unknown })
+          .IntersectionObserver;
+      });
+
+      it("points down to the questions, and goes to the first one when tapped", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await screen.findByLabelText("Question 1 of 2");
+        const scroll = jest.spyOn(
+          document.getElementById("question-ev-1") as HTMLElement,
+          "scrollIntoView",
+        );
+        await user.click(
+          phoneBar().getByRole("button", { name: "Answer the questions below" }),
+        );
+        expect(scroll).toHaveBeenCalledWith({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+
+      it("swaps the pointer for an empty bar while a question is fully on screen", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await screen.findByLabelText("Question 1 of 2");
+        watch(1);
+        expect(
+          phoneBar().queryByText("Answer the questions below"),
+        ).not.toBeInTheDocument();
+        expect(phoneBar().getByText("0/2")).toBeInTheDocument();
+        expect(
+          phoneBar().getByRole("progressbar", { name: "Questions answered" }),
+        ).toHaveAttribute("aria-valuenow", "0");
+
+        watch(0.5);
+        expect(
+          phoneBar().getByText("Answer the questions below"),
+        ).toBeInTheDocument();
+      });
+
+      it("counts the answers, then says when every question is answered", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await user.click(await screen.findByRole("button", { name: "Correct" }));
+        expect(phoneBar().getByText("1/2")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "3" }));
+        expect(
+          phoneBar().getByText("All questions answered"),
+        ).toBeInTheDocument();
+      });
+
+      it("is not drawn on the read-only view", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        render(
+          <AnnotationJobView token="tok" mode="admin" fillViewport={false} />,
+        );
+        await screen.findByText("Case 1 of 2");
+        expect(
+          document.querySelector('[data-tutorial="job-progress-phone"]'),
+        ).toBeNull();
+      });
     });
 
     it("steps through the items with the up and down arrows, but not while typing", async () => {
@@ -2944,7 +3051,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
       "true",
     );
     expect(
-      screen.getByRole("progressbar", { name: "Questions answered" }),
+      aboveQuestions().getByRole("progressbar", { name: "Questions answered" }),
     ).toHaveAttribute("aria-valuenow", "1");
 
     act(() => step?.leave?.());

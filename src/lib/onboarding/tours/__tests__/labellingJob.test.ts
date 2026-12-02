@@ -145,6 +145,24 @@ describe("buildLabellingJobTour", () => {
     expect(onPreviewAnswer).toHaveBeenLastCalledWith(null);
   });
 
+  it("points at the bars at the bottom of a phone, with no numbers to click", () => {
+    window.matchMedia = jest.fn(() => ({ matches: true })) as never;
+    try {
+      const steps = build({ questions: [binary, rating] });
+      const progress = steps.find((s) => s.title === "Check your progress");
+      expect(progress).toMatchObject({
+        anchor: '[data-tutorial="job-progress-phone"]',
+        side: "top",
+        description: "This bar fills as you answer",
+      });
+      expect(
+        steps.find((s) => s.anchor === '[data-tutorial="job-save"]')?.side,
+      ).toBe("top");
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+
   it("leaves reasons out when every question hides them", () => {
     expect(titles(build())).not.toContain("Add a reason");
   });
