@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAuth } from "@/hooks";
 import { DotsIcon } from "@/components/icons";
 import { useDismissOnOutside } from "@/hooks/useDismissOnOutside";
+import { openInPlace } from "@/lib/openInPlace";
 
 const ACTION_CLASS =
   "h-8 px-3 rounded-md text-sm font-medium border border-border bg-background text-foreground hover:bg-accent transition-colors cursor-pointer";
@@ -13,7 +14,12 @@ const MENU_ITEM_CLASS =
 
 /** A button the page adds to the top bar: in the bar on a wide screen, and in
  *  the ⋯ menu on a phone. */
-export type PublicPageAction = { label: string; onClick: () => void };
+export type PublicPageAction = {
+  label: string;
+  onClick: () => void;
+  /** Makes it a link, so right-click offers Open in new tab. */
+  href?: string;
+};
 
 interface PublicPageLayoutProps {
   children: React.ReactNode;
@@ -120,16 +126,27 @@ export function PublicPageLayout({
           <div className="flex items-center gap-2 shrink-0">
             {/* Wide screen: the page's buttons and the theme toggle in the bar */}
             <div className="hidden md:flex items-center gap-2">
-              {actions.map((action) => (
-                <button
-                  key={action.label}
-                  type="button"
-                  onClick={action.onClick}
-                  className={ACTION_CLASS}
-                >
-                  {action.label}
-                </button>
-              ))}
+              {actions.map((action) =>
+                action.href ? (
+                  <a
+                    key={action.label}
+                    href={action.href}
+                    onClick={(e) => openInPlace(e, action.onClick)}
+                    className={`${ACTION_CLASS} inline-flex items-center`}
+                  >
+                    {action.label}
+                  </a>
+                ) : (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={action.onClick}
+                    className={ACTION_CLASS}
+                  >
+                    {action.label}
+                  </button>
+                ),
+              )}
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -174,20 +191,37 @@ export function PublicPageLayout({
                   role="menu"
                   className="absolute right-0 top-10 min-w-44 bg-background border border-border rounded-xl shadow-lg z-50 overflow-hidden p-1"
                 >
-                  {actions.map((action) => (
-                    <button
-                      key={action.label}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        action.onClick();
-                      }}
-                      className={MENU_ITEM_CLASS}
-                    >
-                      {action.label}
-                    </button>
-                  ))}
+                  {actions.map((action) =>
+                    action.href ? (
+                      <a
+                        key={action.label}
+                        href={action.href}
+                        role="menuitem"
+                        onClick={(e) =>
+                          openInPlace(e, () => {
+                            setMenuOpen(false);
+                            action.onClick();
+                          })
+                        }
+                        className={MENU_ITEM_CLASS}
+                      >
+                        {action.label}
+                      </a>
+                    ) : (
+                      <button
+                        key={action.label}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          action.onClick();
+                        }}
+                        className={MENU_ITEM_CLASS}
+                      >
+                        {action.label}
+                      </button>
+                    ),
+                  )}
                   <button
                     type="button"
                     role="menuitem"
