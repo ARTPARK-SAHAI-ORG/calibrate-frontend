@@ -1,5 +1,6 @@
 ## December 2026
 
+- On a phone, the Previous, Next and Submit & Next buttons on a labelling job now stay at the bottom of the screen while you scroll through a case ([#948](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/948))
 - Each labelling job in a task's Jobs tab and on an annotator's page now has a button to open it in a new tab, next to its copy button ([#950](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/950))
 - New chat on an agent's chat page can now be opened in a new tab with a right-click, while a normal click still starts a new chat in place ([#946](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/946))
 
