@@ -241,6 +241,61 @@ function drawableOutputType(ev: Evaluator): "binary" | "rating" | null {
     : null;
 }
 
+/** The questions on an item and how many look answered, for the progress bar
+ *  above the questions and the one at the bottom of a phone. */
+function questionProgress(
+  evaluators: Evaluator[],
+  item: Item,
+  fields: Record<FieldKey, FieldValue>,
+  reasonsStillNeeded: Set<FieldKey>,
+  previewAnswerUuid: string | null,
+) {
+  // An evaluator of a type this page cannot draw has nothing to answer, so it
+  // gets no number and does not count towards the total.
+  const questions = evaluatorsForItem(evaluators, item).filter(
+    drawableOutputType,
+  );
+  // An answer the save would refuse for having no reason is not finished yet.
+  // The walkthrough can show one question as answered: drawn, never stored.
+  const looksAnswered = (ev: Evaluator) => {
+    const k = fieldKey(item.uuid, ev.uuid);
+    return (
+      (hasFieldValue(fields[k]) && !reasonsStillNeeded.has(k)) ||
+      previewAnswerUuid === ev.uuid
+    );
+  };
+  return {
+    questions,
+    looksAnswered,
+    answeredCount: questions.filter(looksAnswered).length,
+  };
+}
+
+function AllQuestionsAnswered() {
+  return (
+    <span className="shrink-0 inline-flex items-center gap-1.5 text-sm font-medium text-green-700 dark:text-green-400">
+      <svg
+        className="w-4 h-4"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth={2.5}
+        aria-hidden
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M4.5 12.75l6 6 9-13.5"
+        />
+      </svg>
+      All questions answered
+    </span>
+  );
+}
+
+const ANSWER_BELOW_CLASS =
+  "shrink-0 inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-full text-sm font-semibold border border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300";
+
 function readSavedComment(v: unknown): string {
   if (v && typeof v === "object") {
     const obj = v as Record<string, unknown>;
@@ -516,7 +571,7 @@ export function AnnotationJobView({
   }, [visibleItems, onVisibleItemsChange]);
 
   const wrapperClass = fillViewport
-    ? "h-screen bg-background text-foreground flex flex-col overflow-hidden"
+    ? "h-dvh bg-background text-foreground flex flex-col overflow-hidden"
     : "flex flex-col flex-1 min-h-0";
 
   if (state.status === "loading") {
@@ -1173,8 +1228,46 @@ function AnnotateView({
     },
   });
 
+  const reasonsStillNeeded = new Set(
+    currentItem ? reasoningMissingFor(currentItem.uuid) : [],
+  );
+  const progress = currentItem
+    ? questionProgress(
+        evaluators,
+        currentItem,
+        fields,
+        reasonsStillNeeded,
+        previewAnswerUuid,
+      )
+    : null;
+
+  // On a phone the bottom bar points down to the questions until one of them
+  // is fully on screen.
+  const [questionOnScreen, setQuestionOnScreen] = useState(false);
+  const questionIds = progress?.questions.map((ev) => ev.uuid).join(",") ?? "";
+  useEffect(() => {
+    setQuestionOnScreen(false);
+    if (!questionIds || typeof IntersectionObserver === "undefined") return;
+    const onScreen = new Set<Element>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.intersectionRatio >= 0.99) onScreen.add(e.target);
+          else onScreen.delete(e.target);
+        }
+        setQuestionOnScreen(onScreen.size > 0);
+      },
+      { threshold: 1 },
+    );
+    for (const id of questionIds.split(",")) {
+      const el = document.getElementById(`question-${id}`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [questionIds, currentItem?.uuid]);
+
   const wrapperClass = fillViewport
-    ? "h-screen bg-background text-foreground flex flex-col overflow-hidden"
+    ? "h-dvh bg-background text-foreground flex flex-col overflow-hidden"
     : "flex flex-col flex-1 min-h-0";
 
   const currentItemName = (() => {
@@ -1244,118 +1337,180 @@ function AnnotateView({
             className="h-1 shrink-0"
           />
         )}
-        <header className="border-b border-border px-4 md:px-6 py-3 flex flex-col gap-3 md:grid md:grid-cols-3 md:items-center md:gap-4">
-          <div className="min-w-0 flex items-center gap-3">
+        <header
+          className={
+            isAdmin
+              ? "border-b border-border px-4 md:px-6 py-3 flex flex-col gap-3 md:grid md:grid-cols-3 md:items-center md:gap-4"
+              : "contents md:grid md:grid-cols-3 md:items-center md:gap-4 md:border-b md:border-border md:px-6 md:py-3"
+          }
+        >
+          <div
+            className={`min-w-0 items-center gap-3 ${
+              isAdmin
+                ? "flex"
+                : // With no case to name, a phone draws no empty row.
+                  `px-4 py-3 border-b border-border md:p-0 md:border-0 ${
+                    currentItem ? "flex" : "hidden md:flex"
+                  }`
+            }`}
+          >
             {currentItem && (
               <h2 className="text-sm font-semibold truncate">
                 {currentItemName || "Case"}
               </h2>
             )}
           </div>
-          <div className="flex items-center justify-center gap-2 flex-wrap">
-            <button
-              onClick={() => navigateTo(Math.max(0, currentIndex - 1))}
-              disabled={currentIndex === 0}
-              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Previous
-            </button>
-            <span className="text-sm text-muted-foreground tabular-nums px-2">
-              Case {Math.min(currentIndex + 1, total)} of {total}
-            </span>
-            <button
-              onClick={() => navigateTo(Math.min(total - 1, currentIndex + 1))}
-              disabled={currentIndex >= total - 1}
-              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Next
-            </button>
-          </div>
-          <div className="flex justify-stretch md:justify-end [&>button]:w-full md:[&>button]:w-auto">
-            {!isAdmin &&
-              (() => {
-                const currentItemSaved = currentItem
-                  ? itemCompleted(currentItem.uuid)
-                  : false;
-                const currentHasSaved =
-                  !!currentItem &&
-                  evaluatorsFor(currentItem.uuid).some((ev) =>
-                    isSaved(currentItem.uuid, ev),
-                  );
-                const canSave = !!currentItem && canSaveItem(currentItem.uuid);
-                const unsavedCount = items.reduce(
-                  (n, it) =>
-                    statusByItem.get(it.uuid) === "completed" ? n : n + 1,
-                  0,
-                );
-                // Finished before this edit: changing an answer on it
-                // updates it, it does not finish the job.
-                const wasFinished =
-                  !!currentItem &&
-                  currentHasSaved &&
-                  requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
-                    isSaved(currentItem.uuid, ev),
-                  );
-                const isLastUnsaved =
-                  !!currentItem &&
-                  !currentItemSaved &&
-                  !wasFinished &&
-                  unsavedCount === 1;
-                const allEvaluatorsAnswered =
-                  !!currentItem &&
-                  evaluatorsFor(currentItem.uuid).length > 0 &&
-                  requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
-                    evaluatorAnswered(currentItem.uuid, ev),
-                  );
-                // Answers left to give send the labeller to them. With
-                // nothing to answer and nothing to save, pressing it would do
-                // nothing, so it says so instead.
-                const nothingToDo =
-                  !!currentItem &&
-                  !allEvaluatorsAnswered &&
-                  !canSave &&
-                  !firstUnansweredRequired(currentItem.uuid);
-                const disabled = submitting || total === 0 || nothingToDo;
-                const label = submitting
-                  ? "Saving..."
-                  : // Saving a removed required answer does not finish the job.
-                    isLastUnsaved && (allEvaluatorsAnswered || !currentHasSaved)
-                    ? "Mark as complete"
-                    : currentHasSaved
-                      ? "Update"
-                      : "Submit & Next";
-                return (
+          {/* On a phone the labeller's buttons sit at the bottom of the
+              screen, where scrolling the case does not move them. */}
+          <div
+            className={
+              isAdmin
+                ? "contents"
+                : "order-last border-t border-border px-4 py-3 flex flex-col gap-3 md:contents"
+            }
+          >
+            {!isAdmin && progress && progress.questions.length > 0 && (
+              <div data-tutorial="job-progress-phone" className="md:hidden">
+                {progress.answeredCount === 0 && !questionOnScreen ? (
                   <button
-                    data-tutorial="job-save"
-                    onClick={() => {
-                      // Nothing to save yet: take the labeller to what is left.
-                      const next =
-                        currentItem &&
-                        !allEvaluatorsAnswered &&
-                        !canSave &&
-                        firstUnansweredRequired(currentItem.uuid);
-                      if (!next) {
-                        handleSubmitItem();
-                        return;
-                      }
-                      setMissingAnswerKeys(
-                        new Set(
-                          requiredEvaluatorsFor(currentItem.uuid)
-                            .filter(
-                              (ev) => !evaluatorAnswered(currentItem.uuid, ev),
-                            )
-                            .map((ev) => fieldKey(currentItem.uuid, ev.uuid)),
-                        ),
-                      );
-                      scrollToQuestion(next, "smooth");
-                    }}
-                    disabled={disabled}
-                    className="h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    type="button"
+                    onClick={() =>
+                      scrollToQuestion(progress.questions[0], "smooth")
+                    }
+                    className={`${ANSWER_BELOW_CLASS} w-full cursor-pointer`}
                   >
-                    {label}
+                    Answer the questions below
+                    <ArrowDownIcon className="w-4 h-4 motion-safe:animate-bounce" />
                   </button>
-                );
-              })()}
+                ) : (
+                  <div className="flex items-center gap-3 h-6">
+                    <GreenBar
+                      label="Questions answered"
+                      done={progress.answeredCount}
+                      total={progress.questions.length}
+                      className="flex-1 h-2 rounded-full overflow-hidden"
+                    />
+                    {progress.answeredCount === progress.questions.length ? (
+                      <AllQuestionsAnswered />
+                    ) : (
+                      <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
+                        {progress.answeredCount}/{progress.questions.length}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <button
+                onClick={() => navigateTo(Math.max(0, currentIndex - 1))}
+                disabled={currentIndex === 0}
+                className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <span className="text-sm text-muted-foreground tabular-nums px-2">
+                Case {Math.min(currentIndex + 1, total)} of {total}
+              </span>
+              <button
+                onClick={() =>
+                  navigateTo(Math.min(total - 1, currentIndex + 1))
+                }
+                disabled={currentIndex >= total - 1}
+                className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+            <div className="flex justify-stretch md:justify-end [&>button]:w-full md:[&>button]:w-auto">
+              {!isAdmin &&
+                (() => {
+                  const currentItemSaved = currentItem
+                    ? itemCompleted(currentItem.uuid)
+                    : false;
+                  const currentHasSaved =
+                    !!currentItem &&
+                    evaluatorsFor(currentItem.uuid).some((ev) =>
+                      isSaved(currentItem.uuid, ev),
+                    );
+                  const canSave =
+                    !!currentItem && canSaveItem(currentItem.uuid);
+                  const unsavedCount = items.reduce(
+                    (n, it) =>
+                      statusByItem.get(it.uuid) === "completed" ? n : n + 1,
+                    0,
+                  );
+                  // Finished before this edit: changing an answer on it
+                  // updates it, it does not finish the job.
+                  const wasFinished =
+                    !!currentItem &&
+                    currentHasSaved &&
+                    requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
+                      isSaved(currentItem.uuid, ev),
+                    );
+                  const isLastUnsaved =
+                    !!currentItem &&
+                    !currentItemSaved &&
+                    !wasFinished &&
+                    unsavedCount === 1;
+                  const allEvaluatorsAnswered =
+                    !!currentItem &&
+                    evaluatorsFor(currentItem.uuid).length > 0 &&
+                    requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
+                      evaluatorAnswered(currentItem.uuid, ev),
+                    );
+                  // Answers left to give send the labeller to them. With
+                  // nothing to answer and nothing to save, pressing it would do
+                  // nothing, so it says so instead.
+                  const nothingToDo =
+                    !!currentItem &&
+                    !allEvaluatorsAnswered &&
+                    !canSave &&
+                    !firstUnansweredRequired(currentItem.uuid);
+                  const disabled = submitting || total === 0 || nothingToDo;
+                  const label = submitting
+                    ? "Saving..."
+                    : // Saving a removed required answer does not finish the job.
+                      isLastUnsaved &&
+                        (allEvaluatorsAnswered || !currentHasSaved)
+                      ? "Mark as complete"
+                      : currentHasSaved
+                        ? "Update"
+                        : "Submit & Next";
+                  return (
+                    <button
+                      data-tutorial="job-save"
+                      onClick={() => {
+                        // Nothing to save yet: take the labeller to what is left.
+                        const next =
+                          currentItem &&
+                          !allEvaluatorsAnswered &&
+                          !canSave &&
+                          firstUnansweredRequired(currentItem.uuid);
+                        if (!next) {
+                          handleSubmitItem();
+                          return;
+                        }
+                        setMissingAnswerKeys(
+                          new Set(
+                            requiredEvaluatorsFor(currentItem.uuid)
+                              .filter(
+                                (ev) =>
+                                  !evaluatorAnswered(currentItem.uuid, ev),
+                              )
+                              .map((ev) => fieldKey(currentItem.uuid, ev.uuid)),
+                          ),
+                        );
+                        scrollToQuestion(next, "smooth");
+                      }}
+                      disabled={disabled}
+                      className="h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {label}
+                    </button>
+                  );
+                })()}
+            </div>
           </div>
         </header>
 
@@ -1465,12 +1620,10 @@ function AnnotateView({
                     commentsEnabled={commentsEnabled}
                     missingAnswerKeys={missingAnswerKeys}
                     previewAnswerUuid={previewAnswerUuid}
-                    reasonsStillNeeded={
-                      new Set(reasoningMissingFor(currentItem.uuid))
-                    }
+                    reasonsStillNeeded={reasonsStillNeeded}
                     missingReasoningKeys={
                       new Set(
-                        reasoningMissingFor(currentItem.uuid).filter((k) =>
+                        [...reasonsStillNeeded].filter((k) =>
                           missingReasoningKeys.has(k),
                         ),
                       )
@@ -1690,18 +1843,13 @@ function EvaluatorsPane({
   })();
 
   const forItem = evaluatorsForItem(evaluators, item);
-  // An evaluator of a type this page cannot draw has nothing to answer, so it
-  // gets no number and does not count towards the total.
-  const questions = forItem.filter(drawableOutputType);
-  // An answer the save would refuse for having no reason is not finished yet.
-  const isUnanswered = (ev: Evaluator) => {
-    const k = fieldKey(item.uuid, ev.uuid);
-    return !hasFieldValue(fields[k]) || reasonsStillNeeded.has(k);
-  };
-  // The walkthrough can show one question as answered: drawn, never stored.
-  const looksAnswered = (ev: Evaluator) =>
-    !isUnanswered(ev) || previewAnswerUuid === ev.uuid;
-  const answeredCount = questions.filter(looksAnswered).length;
+  const { questions, looksAnswered, answeredCount } = questionProgress(
+    evaluators,
+    item,
+    fields,
+    reasonsStillNeeded,
+    previewAnswerUuid,
+  );
   const showGuidance = !readOnly && questions.length > 0;
   // The outline on the first question left is what says where to answer.
   const nextQuestion = questions.find((ev) => !looksAnswered(ev));
@@ -1711,7 +1859,8 @@ function EvaluatorsPane({
       {showGuidance && (
         <div
           data-tutorial="job-progress"
-          className="sticky top-0 md:-top-6 z-10 -mt-4 md:-mt-6 -mx-4 md:-mx-6 px-4 md:px-6 py-3 bg-background border-b border-border space-y-2"
+          // A phone shows this at the bottom of the screen instead.
+          className="hidden md:block sticky top-0 md:-top-6 z-10 -mt-4 md:-mt-6 -mx-4 md:-mx-6 px-4 md:px-6 py-3 bg-background border-b border-border space-y-2"
         >
           <span className="sr-only">
             {answeredCount} of {questions.length} answered
@@ -1756,25 +1905,9 @@ function EvaluatorsPane({
                 })}
             </div>
             {answeredCount === questions.length ? (
-              <span className="shrink-0 inline-flex items-center gap-1.5 text-sm font-medium text-green-700 dark:text-green-400">
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2.5}
-                  aria-hidden
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M4.5 12.75l6 6 9-13.5"
-                  />
-                </svg>
-                All questions answered
-              </span>
+              <AllQuestionsAnswered />
             ) : answeredCount === 0 ? (
-              <span className="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-semibold border border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
+              <span className={ANSWER_BELOW_CLASS}>
                 Answer the questions below
                 <ArrowDownIcon className="w-4 h-4 motion-safe:animate-bounce" />
               </span>

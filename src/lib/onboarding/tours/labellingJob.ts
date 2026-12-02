@@ -94,6 +94,11 @@ export function buildLabellingJobTour({
   commentsEnabled: boolean;
 }): Tour {
   const anchorOf = (q: LabellingTourQuestion) => `#question-${q.uuid}`;
+  // A phone shows the progress bar and the save button at the bottom of the
+  // screen, with no number per question.
+  const onPhone =
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(max-width: 767px)").matches === true;
   const firstChoice = questions.find((q) => q.outputType === "binary");
   const firstRating = questions.find((q) => q.outputType === "rating");
   const reason = reasonDescription(questions);
@@ -152,11 +157,13 @@ export function buildLabellingJobTour({
     });
   if (questions.length > 0)
     steps.push({
-      anchor: '[data-tutorial="job-progress"]',
-      side: "bottom",
+      anchor: onPhone
+        ? '[data-tutorial="job-progress-phone"]'
+        : '[data-tutorial="job-progress"]',
+      side: onPhone ? "top" : "bottom",
       title: "Check your progress",
       description:
-        questions.length > 1
+        questions.length > 1 && !onPhone
           ? "This bar fills as you answer. Click a number to go to that question."
           : "This bar fills as you answer",
       // A bar with something in it, whatever the labeller has answered so far.
@@ -165,7 +172,7 @@ export function buildLabellingJobTour({
     });
   steps.push({
     anchor: '[data-tutorial="job-save"]',
-    side: "bottom",
+    side: onPhone ? "top" : "bottom",
     align: "end",
     title: "Submit your answers",
     description: "Press this to submit your answers and go to the next case",
