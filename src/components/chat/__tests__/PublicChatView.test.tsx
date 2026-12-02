@@ -280,7 +280,7 @@ it("locks the box when the chat is too long until a new chat", async () => {
   ).toBeInTheDocument();
   expect(screen.getByLabelText("Message")).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  await user.click(screen.getAllByRole("button", { name: "New chat" })[0]);
+  await user.click(screen.getAllByRole("link", { name: "New chat" })[0]);
   expect(screen.getByLabelText("Message")).toBeEnabled();
   expect(screen.queryByText("Hi")).toBeNull();
 });
@@ -294,7 +294,7 @@ it("locks the box once the agent ends the conversation", async () => {
     await screen.findByText("The agent ended the conversation"),
   ).toBeInTheDocument();
   expect(screen.getByLabelText("Message")).toBeDisabled();
-  await user.click(screen.getAllByRole("button", { name: "New chat" })[0]);
+  await user.click(screen.getAllByRole("link", { name: "New chat" })[0]);
   expect(screen.getByLabelText("Message")).toBeEnabled();
   mockSend.mockResolvedValue(reply());
   await sendMessage(user);
@@ -489,7 +489,7 @@ it("starts a new chat from the ended note", async () => {
   mockSend.mockResolvedValue(reply({ ended: true }));
   await sendMessage(user);
   await screen.findByText("The agent ended the conversation");
-  const buttons = screen.getAllByRole("button", { name: "New chat" });
+  const buttons = screen.getAllByRole("link", { name: "New chat" });
   await user.click(buttons[buttons.length - 1]);
   expect(screen.queryByText("The agent ended the conversation")).toBeNull();
   expect(screen.getByLabelText("Message")).toBeEnabled();
@@ -514,7 +514,7 @@ it("says when the agent was stopped after too many tool calls", async () => {
 it("keeps New chat usable, and does nothing before a message is sent", async () => {
   const user = setupUser();
   await open();
-  const newChat = screen.getByRole("button", { name: "New chat" });
+  const newChat = screen.getByRole("link", { name: "New chat" });
   expect(newChat).toBeEnabled();
   await user.type(screen.getByLabelText("Message"), "Half typed");
   await user.click(newChat);
@@ -530,7 +530,7 @@ it("starts a new chat while a reply is on its way, and drops that reply", async 
   await sendMessage(user, "First chat");
   expect(screen.getByText("First chat")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.click(screen.getByRole("link", { name: "New chat" }));
   expect(screen.queryByText("First chat")).toBeNull();
   expect(screen.getByLabelText("Message")).toBeEnabled();
 

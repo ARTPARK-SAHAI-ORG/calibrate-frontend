@@ -19,6 +19,7 @@ import {
   type SourceEvaluatorRef,
 } from "@/components/human-labelling/AddRunToLabellingTaskDialog";
 import { setActiveOrgUuid } from "@/lib/orgs";
+import { openInPlace } from "@/lib/openInPlace";
 import { isToolCallOutput } from "@/lib/traceScoring";
 import { type ConvertTestType } from "@/lib/tracesApi";
 import {
@@ -416,7 +417,9 @@ export function PublicChatView({ token }: { token: string }) {
     <PublicPageLayout
       title={agent.agent_name}
       contentClassName="max-w-3xl flex flex-col"
-      actions={[{ label: "New chat", onClick: newChat }]}
+      actions={[
+        { label: "New chat", onClick: newChat, href: `/public/chat/${token}` },
+      ]}
     >
       <div className="flex-1 space-y-4 pb-6">
         {turns.length === 0 && (
@@ -532,9 +535,13 @@ export function PublicChatView({ token }: { token: string }) {
         {ended && (
           <InfoNote className="items-center">
             <span className="flex-1">The agent ended the conversation</span>
-            <button type="button" onClick={newChat} className={BUTTON_CLASS}>
+            <a
+              href={`/public/chat/${token}`}
+              onClick={(e) => openInPlace(e, newChat)}
+              className={`${BUTTON_CLASS} inline-flex items-center`}
+            >
               New chat
-            </button>
+            </a>
           </InfoNote>
         )}
       </div>
