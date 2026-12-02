@@ -1,3 +1,7 @@
+## December 2026
+
+- New chat on an agent's chat page can now be opened in a new tab with a right-click, while a normal click still starts a new chat in place ([#946](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/946))
+
 ## November 2026
 
 - Submitting traces for labelling is now quicker with no loading step, and a trace deleted after it was picked shows a clear message saying some traces were not found ([#937](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/937))
