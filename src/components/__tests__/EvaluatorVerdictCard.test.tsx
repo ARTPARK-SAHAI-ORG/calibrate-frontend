@@ -800,22 +800,79 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     }
   });
 
-  it("renders per-level labels beneath the numbers when ratingScale has names", () => {
+  it("renders per-level labels beneath the numbers when a level has no name", () => {
     render(
       <EvaluatorVerdictCard
         mode="write"
         name="Eval"
         outputType="rating"
         scaleMin={1}
-        scaleMax={2}
+        scaleMax={3}
         ratingScale={[
           { value: 1, name: "Bad" },
-          { value: 2, name: "Good" },
+          { value: 2, name: "  " },
+          { value: 3, name: "Good" },
         ]}
       />,
     );
-    expect(screen.getByText("Bad")).toBeInTheDocument();
-    expect(screen.getByText("Good")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 Bad" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3 Good" })).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("Bad")).toHaveClass("text-[10px]");
+    expect(screen.getByText("Good")).toHaveClass("text-[10px]");
+  });
+
+  it("shows only the names when the question hides its numbers and every level has one", async () => {
+    const user = setupUser();
+    const onValueChange = jest.fn();
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Unclear" },
+          { value: 3, name: "Emergency" },
+        ]}
+        showOptionNumbers={false}
+        onValueChange={onValueChange}
+      />,
+    );
+    for (const name of ["Not an emergency", "Unclear", "Emergency"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveTextContent(name);
+      expect(button).toHaveClass("min-h-9", "h-auto", "px-4", "text-sm", "font-medium");
+      expect(button.querySelector(".text-\\[10px\\]")).toBeNull();
+    }
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.textContent).not.toMatch(/[123]/);
+    }
+    await user.click(screen.getByRole("button", { name: "Emergency" }));
+    expect(onValueChange).toHaveBeenCalledWith(3);
+  });
+
+  it("keeps the numbers beside named levels unless the question hides them", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Unclear" },
+          { value: 3, name: "Emergency" },
+        ]}
+        onValueChange={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "1 Not an emergency" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3 Emergency" })).toBeInTheDocument();
   });
 });
 
@@ -892,6 +949,30 @@ describe("EvaluatorVerdictCard - per-option descriptions", () => {
     expect(screen.getByText("Answers it fully.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Answers it fully/ }));
     expect(onValueChange).toHaveBeenCalledWith(2);
+  });
+
+  it("titles each described level by its name alone when the question hides its numbers", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Wrong" },
+          { value: 2, name: "Partly" },
+          { value: 3, name: "Clear", description: "Answers it fully." },
+        ]}
+        showOptionNumbers={false}
+      />,
+    );
+    expect(screen.getByText("Clear")).toBeInTheDocument();
+    expect(screen.queryByText("3 · Clear")).not.toBeInTheDocument();
+    expect(screen.getByText("Answers it fully.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Clear/ })).toHaveClass(
+      "text-left",
+    );
   });
 
   it("never shows a level's rubric in read mode", () => {

@@ -91,3 +91,41 @@ export function toRatingScale(
       description: e.description?.trim() || null,
     }));
 }
+
+type OptionNumbersConfig = { show_option_numbers?: boolean | null } | null;
+
+export function showsOptionNumbers(
+  outputConfig: OptionNumbersConfig | undefined,
+): boolean {
+  return outputConfig?.show_option_numbers !== false;
+}
+
+export function optionNumbersSetting(show: boolean): {
+  show_option_numbers?: false;
+} {
+  return show ? {} : { show_option_numbers: false };
+}
+
+// Names alone need a name on every option, or one would become a blank button.
+export function ratingShowsNamesOnly(
+  showOptionNumbers: boolean,
+  ratingScale:
+    | readonly { value: number; name?: string | null }[]
+    | null
+    | undefined,
+  scaleMin: number | undefined,
+  scaleMax: number | undefined,
+): boolean {
+  if (
+    showOptionNumbers ||
+    !ratingScale ||
+    typeof scaleMin !== "number" ||
+    typeof scaleMax !== "number" ||
+    scaleMax < scaleMin
+  )
+    return false;
+  for (let n = scaleMin; n <= scaleMax; n++) {
+    if (!ratingScale.find((e) => e.value === n)?.name?.trim()) return false;
+  }
+  return true;
+}

@@ -29,6 +29,7 @@ import { useState, type ReactNode } from "react";
 import {
   DEFAULT_BINARY_FALSE_LABEL,
   DEFAULT_BINARY_TRUE_LABEL,
+  ratingShowsNamesOnly,
 } from "@/lib/binaryLabels";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { useIsNameClipped } from "@/hooks/useIsNameClipped";
@@ -121,6 +122,7 @@ type WriteProps = CommonProps & {
   /** Marks the reasoning box red, after a save was refused because it is
    * empty on a job that requires reasoning. */
   reasoningMissing?: boolean;
+  showOptionNumbers?: boolean;
 };
 
 export type EvaluatorVerdictCardProps = ReadProps | WriteProps;
@@ -327,6 +329,7 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
             trueDescription={props.trueDescription}
             falseDescription={props.falseDescription}
             ratingScale={props.ratingScale}
+            showOptionNumbers={props.showOptionNumbers}
           />
           {hasVariables && (
             <VariableValuesBlock values={props.variableValues!} />
@@ -480,11 +483,12 @@ function ReadVerdictPill({
   );
 }
 
+const OPTION_BTN =
+  "rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
 // Shared classes for an option button that carries a rubric underneath.
 // Left-aligned so the description has room to wrap, and full width of its grid
 // cell so every option is the same size, even one alone on the last row.
-const DESCRIBED_OPTION_BTN =
-  "w-full text-left rounded-md border px-3 py-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+const DESCRIBED_OPTION_BTN = `${OPTION_BTN} w-full text-left px-3 py-2`;
 // Two equal columns, or one when the column is too narrow for two. Answer
 // buttons never pick up the browser's own blue outline when clicked.
 const DESCRIBED_OPTIONS_GRID = "grid grid-cols-1 @xs:grid-cols-2 gap-2";
@@ -545,6 +549,7 @@ function WriteControls({
   trueDescription,
   falseDescription,
   ratingScale,
+  showOptionNumbers = true,
 }: {
   outputType: EvaluatorOutputType;
   scaleMin?: number;
@@ -559,6 +564,7 @@ function WriteControls({
   ratingScale?:
     | { value: number; name?: string | null; description?: string | null }[]
     | null;
+  showOptionNumbers?: boolean;
 }) {
   if (outputType === "binary") {
     const trueText = trueDescription?.trim() || null;
@@ -568,7 +574,7 @@ function WriteControls({
     const described = !!(trueText || falseText);
     const baseBtn = described
       ? `${DESCRIBED_OPTION_BTN} text-sm font-medium`
-      : "h-9 px-4 rounded-md text-sm font-medium border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+      : `${OPTION_BTN} h-9 px-4 text-sm font-medium`;
     // The tooltip wrapper is the grid item now, so it carries the stretch.
     const wrapClass = "flex";
     return (
@@ -657,6 +663,12 @@ function WriteControls({
     (_, i) => scaleMin + i,
   );
   const hasLabels = !!ratingScale?.some((e) => e.name?.trim());
+  const namesOnly = ratingShowsNamesOnly(
+    showOptionNumbers,
+    ratingScale,
+    scaleMin,
+    scaleMax,
+  );
   // Any level carrying a rubric switches the whole row to the wider,
   // left-aligned layout so every option lines up.
   const described = !!ratingScale?.some((e) => e.description?.trim());
@@ -693,16 +705,20 @@ function WriteControls({
                 className={`${
                   described
                     ? DESCRIBED_OPTION_BTN
-                    : hasLabels
-                      ? "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 min-w-[3.25rem] px-2.5 h-auto py-1.5 flex flex-col items-center gap-0.5 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                      : "outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 w-9 h-9 rounded-md border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                    : namesOnly
+                      ? `${OPTION_BTN} min-h-9 h-auto py-1.5 px-4`
+                      : hasLabels
+                        ? `${OPTION_BTN} min-w-[3.25rem] px-2.5 h-auto py-1.5 flex flex-col items-center gap-0.5`
+                        : `${OPTION_BTN} w-9 h-9`
                 } text-sm font-medium ${
                   active
                     ? activeClass
                     : "border-border bg-background hover:bg-muted/50"
                 }`}
               >
-                {described ? (
+                {namesOnly ? (
+                  <span>{label}</span>
+                ) : described ? (
                   <span>{label ? `${n} · ${label}` : n}</span>
                 ) : (
                   <span>{n}</span>
@@ -715,7 +731,7 @@ function WriteControls({
                         activeClass="text-white/80"
                       />
                     )
-                  : hasLabels && (
+                  : hasLabels && !namesOnly && (
                       <span
                         className={`text-[10px] font-normal leading-tight ${
                           active ? "text-white/80" : "text-muted-foreground"

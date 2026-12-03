@@ -26,7 +26,11 @@ import {
 import { UseCasePickerDialog } from "@/components/evaluators/UseCasePickerDialog";
 import type { TextKind } from "@/components/evaluators/EvaluatorTypeQuestions";
 import { EVALUATOR_USE_CASE_OPTIONS } from "@/components/evaluators/evaluatorUseCases";
-import { defaultBinaryLabel } from "@/lib/binaryLabels";
+import {
+  defaultBinaryLabel,
+  optionNumbersSetting,
+  showsOptionNumbers,
+} from "@/lib/binaryLabels";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
 import {
   defaultEvaluatorName,
@@ -134,6 +138,8 @@ export function CreateEvaluatorFlow({
     useState<{ value: number; name: string; description: string }[]>(
       initialScale(),
     );
+  const [newEvaluatorShowOptionNumbers, setNewEvaluatorShowOptionNumbers] =
+    useState(true);
   const [newEvaluatorBinaryScale, setNewEvaluatorBinaryScale] =
     useState<BinaryScaleRow[]>(defaultBinaryScale());
 
@@ -162,6 +168,7 @@ export function CreateEvaluatorFlow({
       setNewEvaluatorVariableDescriptions({});
       setNewEvaluatorOutputType("binary");
       setNewEvaluatorScale(initialScale());
+      setNewEvaluatorShowOptionNumbers(true);
       setNewEvaluatorBinaryScale(defaultBinaryScale());
       // Copying an evaluator: the form opens filled in from it, and the
       // reader changes what they like before pressing Create.
@@ -194,6 +201,9 @@ export function CreateEvaluatorFlow({
               name: row.name ?? "",
               description: row.description ?? "",
             })),
+          );
+          setNewEvaluatorShowOptionNumbers(
+            showsOptionNumbers(live?.output_config),
           );
         } else if (outputType === "binary" && scale) {
           const rows = scale.map((row) => ({
@@ -394,6 +404,7 @@ export function CreateEvaluatorFlow({
                         ? { description: row.description.trim() }
                         : {}),
                     })),
+                    ...optionNumbersSetting(newEvaluatorShowOptionNumbers),
                   },
                 }
               : buildBinaryOutputConfig(newEvaluatorBinaryScale)),
@@ -459,6 +470,7 @@ export function CreateEvaluatorFlow({
         evaluatorType={newEvaluatorType}
         evaluatorOutputType={newEvaluatorOutputType}
         evaluatorScale={newEvaluatorScale}
+        showOptionNumbers={newEvaluatorShowOptionNumbers}
         evaluatorBinaryScale={newEvaluatorBinaryScale}
         judgeModel={judgeModel}
         systemPrompt={newEvaluatorSystemPrompt}
@@ -478,6 +490,7 @@ export function CreateEvaluatorFlow({
         setEvaluatorDescription={setEvaluatorDescription}
         setEvaluatorOutputType={setNewEvaluatorOutputType}
         setEvaluatorScale={setNewEvaluatorScale}
+        setShowOptionNumbers={setNewEvaluatorShowOptionNumbers}
         setEvaluatorBinaryScale={setNewEvaluatorBinaryScale}
         setSystemPrompt={setNewEvaluatorSystemPrompt}
         setVariableDescriptions={setNewEvaluatorVariableDescriptions}

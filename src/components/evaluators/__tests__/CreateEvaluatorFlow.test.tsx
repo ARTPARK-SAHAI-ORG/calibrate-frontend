@@ -34,6 +34,8 @@ jest.mock("../CreateEvaluatorSidebar", () => ({
     createNameError,
     nameInputRef,
     judgeModel,
+    showOptionNumbers,
+    setShowOptionNumbers,
   }: {
     isOpen: boolean;
     onCreate: () => void;
@@ -44,11 +46,17 @@ jest.mock("../CreateEvaluatorSidebar", () => ({
     createNameError: string | null;
     nameInputRef?: React.RefObject<HTMLInputElement | null>;
     judgeModel: { id: string; name: string } | null;
+    showOptionNumbers?: boolean;
+    setShowOptionNumbers?: (value: boolean) => void;
   }) =>
     isOpen ? (
       <div data-testid="create-sidebar">
         <span data-testid="prompt-field">{systemPrompt}</span>
         <span data-testid="judge-model">{judgeModel?.name}</span>
+        <span data-testid="show-numbers">{String(showOptionNumbers)}</span>
+        <button type="button" onClick={() => setShowOptionNumbers?.(false)}>
+          Hide numbers
+        </button>
         <input
           aria-label="Name"
           ref={nameInputRef}
@@ -619,6 +627,65 @@ describe("CreateEvaluatorFlow", () => {
           },
         },
       });
+      expect(postBody().version.output_config.show_option_numbers).toBeUndefined();
+    });
+
+    const ratingCopy = (showOptionNumbers?: boolean): EvaluatorDetail => ({
+      ...source,
+      output_type: "rating",
+      versions: [
+        {
+          ...source.versions![0],
+          output_config: {
+            scale: [
+              { value: 1, name: "Not an emergency" },
+              { value: 2, name: "Emergency" },
+            ],
+            ...(showOptionNumbers === undefined
+              ? {}
+              : { show_option_numbers: showOptionNumbers }),
+          },
+        },
+      ],
+    });
+
+    it("keeps a rating source's choice to hide its option numbers", async () => {
+      const user = setupUser();
+      const onCreated = jest.fn();
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={onCreated}
+          duplicateOf={ratingCopy(false)}
+        />,
+      );
+
+      expect(await screen.findByTestId("show-numbers")).toHaveTextContent("false");
+      await user.click(screen.getByText("Submit create"));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(postBody().version.output_config.show_option_numbers).toBe(false);
+    });
+
+    it("saves the option numbers as hidden once the box is unticked", async () => {
+      const user = setupUser();
+      const onCreated = jest.fn();
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={onCreated}
+          duplicateOf={ratingCopy()}
+        />,
+      );
+
+      expect(await screen.findByTestId("show-numbers")).toHaveTextContent("true");
+      await user.click(screen.getByText("Hide numbers"));
+      await user.click(screen.getByText("Submit create"));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(postBody().version.output_config.show_option_numbers).toBe(false);
     });
   });
 });

@@ -221,6 +221,21 @@ describe("buildLabellingJobTour", () => {
     expect(rated({})).not.toContain("lowest");
   });
 
+  it("keeps which end is which unless the question hides its option numbers", () => {
+    const rated = (scale: Partial<LabellingTourQuestion>) =>
+      build({ questions: [{ ...rating, scaleMin: 1, scaleMax: 3, ...scale }] })[1]
+        .description;
+    expect(rated({ hideOptionNumbers: false })).toBe(
+      "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.",
+    );
+    expect(rated({})).toBe(
+      "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.",
+    );
+    expect(rated({ hideOptionNumbers: true })).toBe(
+      "Select the right rating. Click it again to unselect it.",
+    );
+  });
+
   it("does not offer progress on an item with no questions, and ends on saving", () => {
     const steps = build({ questions: [] });
     expect(titles(steps)).not.toContain("Check your progress");

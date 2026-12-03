@@ -7,6 +7,9 @@ import {
   getBinaryDescription,
   getBinaryLabel,
   toRatingScale,
+  ratingShowsNamesOnly,
+  showsOptionNumbers,
+  optionNumbersSetting,
 } from "../binaryLabels";
 
 describe("defaultBinaryLabel", () => {
@@ -162,5 +165,69 @@ describe("getBinaryDescription", () => {
     expect(getBinaryDescription([{ value: "yes", description: "Right." }], true)).toBe(
       "Right.",
     );
+  });
+});
+
+describe("ratingShowsNamesOnly", () => {
+  const named = [
+    { value: 1, name: "Not an emergency" },
+    { value: 2, name: "Unclear" },
+    { value: 3, name: "Emergency" },
+  ];
+
+  it("is true when the question hides its numbers and every option has a name", () => {
+    expect(ratingShowsNamesOnly(false, named, 1, 3)).toBe(true);
+  });
+
+  it("is false when any option is missing a name or is blank", () => {
+    expect(ratingShowsNamesOnly(false, named.slice(0, 2), 1, 3)).toBe(false);
+    expect(
+      ratingShowsNamesOnly(false, [...named.slice(0, 2), { value: 3, name: "  " }], 1, 3),
+    ).toBe(false);
+    expect(
+      ratingShowsNamesOnly(false, [...named.slice(0, 2), { value: 3, name: null }], 1, 3),
+    ).toBe(false);
+  });
+
+  it("is false without a scale or with bounds that make no sense", () => {
+    expect(ratingShowsNamesOnly(false, null, 1, 3)).toBe(false);
+    expect(ratingShowsNamesOnly(false, undefined, 1, 3)).toBe(false);
+    expect(ratingShowsNamesOnly(false, named, undefined, 3)).toBe(false);
+    expect(ratingShowsNamesOnly(false, named, 1, undefined)).toBe(false);
+    expect(ratingShowsNamesOnly(false, named, 3, 1)).toBe(false);
+  });
+});
+
+describe("ratingShowsNamesOnly with numbers on", () => {
+  it("is false while the question shows its numbers", () => {
+    expect(
+      ratingShowsNamesOnly(
+        true,
+        [
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Emergency" },
+        ],
+        1,
+        2,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("showsOptionNumbers", () => {
+  it("shows the numbers unless the question turned them off", () => {
+    expect(showsOptionNumbers(undefined)).toBe(true);
+    expect(showsOptionNumbers(null)).toBe(true);
+    expect(showsOptionNumbers({})).toBe(true);
+    expect(showsOptionNumbers({ show_option_numbers: null })).toBe(true);
+    expect(showsOptionNumbers({ show_option_numbers: true })).toBe(true);
+    expect(showsOptionNumbers({ show_option_numbers: false })).toBe(false);
+  });
+});
+
+describe("optionNumbersSetting", () => {
+  it("writes the setting only when the numbers are off", () => {
+    expect(optionNumbersSetting(true)).toEqual({});
+    expect(optionNumbersSetting(false)).toEqual({ show_option_numbers: false });
   });
 });
