@@ -733,11 +733,11 @@ describe("TestsTabContent — paging", () => {
     await screen.findAllByText("Paged test 1");
 
     await user.click(screen.getByLabelText("Select all"));
-    expect(screen.getByText(/tests selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 10 tests")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("Next page"));
     await screen.findAllByText("Paged test 11");
-    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
+    expect(screen.getByText("Run all tests")).toBeInTheDocument();
   });
 
   it("does not mention a connection check when there is nothing to verify", async () => {
@@ -960,10 +960,8 @@ describe("TestsTabContent — paging", () => {
     await user.click(screen.getByText("Select all 12 tests"));
     await user.click(screen.getAllByLabelText("Select test")[0]);
 
-    expect(screen.getByText(/tests selected/)).toHaveTextContent(
-      "9 tests selected",
-    );
-    expect(screen.queryByText("Select all 12 tests")).not.toBeInTheDocument();
+    expect(screen.getByText("Run 9 tests")).toBeInTheDocument();
+    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
   });
 
   it("asks the backend for the chosen type and keeps the count honest", async () => {
@@ -1106,14 +1104,15 @@ describe("TestsTabContent — populated table", () => {
   });
 
   it("selects all rows: the header Run button names the count, Delete selected appears, then clears", async () => {
+    // Every test fits on one page, so there is nothing more to offer and the
+    // strip above the table stays hidden.
     const user = setupUser();
     renderComponent();
     await screen.findAllByText("Greeting test");
     expect(screen.getByText("Run all tests")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("Select all"));
-    expect(screen.getByText("2")).toBeInTheDocument();
-    expect(screen.getByText(/tests selected/)).toBeInTheDocument();
+    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
     expect(screen.getByText("Run 2 tests")).toBeInTheDocument();
     expect(screen.queryByText("Run all tests")).not.toBeInTheDocument();
     expect(
@@ -1122,8 +1121,7 @@ describe("TestsTabContent — populated table", () => {
     // One removal action only: it deletes, it does not just detach.
     expect(screen.queryByText("Remove")).not.toBeInTheDocument();
 
-    await user.click(screen.getByText("Clear"));
-    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Select all"));
     expect(screen.getByText("Run all tests")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^Delete selected/ }),
@@ -1137,7 +1135,7 @@ describe("TestsTabContent — populated table", () => {
 
     const rowCheckboxes = screen.getAllByLabelText("Select test");
     await user.click(rowCheckboxes[0]);
-    expect(screen.getByText(/test selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 1 test")).toBeInTheDocument();
   });
 
   it("names each selection checkbox in the app's own hover text, not the browser's", async () => {
@@ -1164,7 +1162,7 @@ describe("TestsTabContent — populated table", () => {
     const checkboxes = screen.getAllByLabelText("Select test");
     expect(checkboxes.length).toBeGreaterThan(1);
     await user.click(checkboxes[checkboxes.length - 1]);
-    expect(screen.getByText(/test selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 1 test")).toBeInTheDocument();
   });
 
   it("opens the edit dialog when a row is clicked (fetches detail)", async () => {
@@ -2190,13 +2188,13 @@ describe("TestsTabContent — benchmark & past runs", () => {
     expect(screen.getByTestId("benchmark-test-count")).toHaveTextContent("1");
     // Closing the model picker without starting keeps the ticks.
     await user.click(screen.getByText("CloseBenchmark"));
-    expect(screen.getByText(/test selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 1 test")).toBeInTheDocument();
 
     // Starting a comparison clears them.
     await user.click(screen.getByTestId("compare-header"));
     await screen.findByTestId("benchmark-dialog");
     await user.click(screen.getByText("TriggerBenchmarkCreated"));
-    expect(screen.queryByText(/test selected/)).not.toBeInTheDocument();
+    expect(screen.getByText("Run all tests")).toBeInTheDocument();
   });
 
   it("tells the parent when the run window is closed", async () => {

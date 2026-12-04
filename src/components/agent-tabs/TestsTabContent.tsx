@@ -1725,6 +1725,14 @@ export function TestsTabContent({
     await openCompare(tests, allLinked);
   };
 
+  // Ticking every row on the page only covers this page, so offer the rest
+  // of the list when there is more of it.
+  const offerSelectAllMatching =
+    !selectAllMatching &&
+    agentTests.length > 0 &&
+    selectedTestUuids.size === agentTests.length &&
+    agentTestsTotal > agentTests.length;
+
   return (
     <div className="flex flex-col">
       {/* Header — only shown when the agent has at least one test
@@ -1734,8 +1742,16 @@ export function TestsTabContent({
           tests" actions (Add / Create / Bulk upload) on the right. */}
       {linkedTestsTotal > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 md:mb-6">
-          {/* Left group: act-on-the-tests buttons. */}
-          <div className="flex flex-wrap items-center gap-2 md:gap-3">
+          {/* Left group: act-on-the-tests buttons. Boxed while tests are
+              ticked, since these are the buttons that act on them. The
+              negative margin keeps the buttons in place when the box shows. */}
+          <div
+            className={`flex flex-wrap items-center gap-2 md:gap-3 -m-1.5 p-1.5 rounded-lg border transition-colors ${
+              hasSelection
+                ? "border-foreground/20 bg-muted/50"
+                : "border-transparent"
+            }`}
+          >
             {/* Run all tests — sky tint, "play" semantic. */}
             <div>
               <button
@@ -1944,10 +1960,11 @@ export function TestsTabContent({
               />
             </div>
 
-            {/* Selection strip above the table: the count, "select every
-                match", and Clear. The actions on the selection are the
-                header's Run / Compare / Delete selected. */}
-            {hasSelection && (
+            {/* Selection strip above the table, shown only when there is
+                more to pick than this page: the count, "select every match",
+                and Clear. The actions on the selection are the header's
+                Run / Compare / Delete selected. */}
+            {(offerSelectAllMatching || selectAllMatching) && (
               <div
                 className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 rounded-md border px-3 py-2 mb-3 md:mb-4 transition-colors ${
                   selectAllMatching
@@ -1972,12 +1989,7 @@ export function TestsTabContent({
                       </span>
                     ) : null}
                   </span>
-                  {/* Ticking every row on the page only covers this page, so
-                      offer the rest of the list when there is more of it. */}
-                  {!selectAllMatching &&
-                    agentTests.length > 0 &&
-                    selectedTestUuids.size === agentTests.length &&
-                    agentTestsTotal > agentTests.length && (
+                  {offerSelectAllMatching && (
                       <button
                         onClick={() => setSelectAllMatching(true)}
                         className="inline-flex items-center h-7 px-2.5 rounded-md text-xs font-medium border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 hover:border-amber-500/60 transition-colors cursor-pointer whitespace-nowrap"
