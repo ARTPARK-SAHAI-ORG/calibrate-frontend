@@ -56,9 +56,9 @@ describe("LandingFooter", () => {
     );
   });
 
-  it("names ARTPARK as the owner in the copyright line", () => {
+  it("renders the current year in the copyright line", () => {
     render(<LandingFooter />);
     const year = new Date().getFullYear().toString();
-    expect(screen.getByText(`© ${year} ARTPARK`)).toBeInTheDocument();
+    expect(screen.getByText(`© ${year}`)).toBeInTheDocument();
   });
 });

@@ -98,7 +98,7 @@ export function LandingFooter() {
 
         {/* Copyright */}
         <div className="mt-10 md:mt-16 text-right text-gray-400 text-sm">
-          © {new Date().getFullYear()} ARTPARK
+          © {new Date().getFullYear()}
         </div>
       </div>
     </footer>
