@@ -283,9 +283,8 @@ export function SimulationRunsTab({ simulationUuid }: SimulationRunsTabProps) {
 
       <div className="flex items-center justify-between gap-3 mb-3 min-h-9">
         <p className="text-sm text-muted-foreground">
-          {filtered
-            ? `${visibleRuns.length} of ${runs.length} runs`
-            : `${runs.length} ${runs.length === 1 ? "run" : "runs"}`}
+          {filtered && `${visibleRuns.length} of `}
+          {runs.length} {runs.length === 1 ? "run" : "runs"}
         </p>
         {selectedCount > 0 && (
           <button
