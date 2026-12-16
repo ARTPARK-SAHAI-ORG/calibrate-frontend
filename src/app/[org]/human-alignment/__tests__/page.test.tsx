@@ -96,6 +96,11 @@ jest.mock("../../../../lib/api", () => ({
     ),
 }));
 
+const mockToastSuccess = jest.fn();
+jest.mock("sonner", () => ({
+  toast: { success: (...args: unknown[]) => mockToastSuccess(...args) },
+}));
+
 import HumanLabellingPage from "../page";
 
 it("shows the overall numbers as neutral pill cards, the plain-words subtitle, and no chart", async () => {
@@ -147,8 +152,9 @@ describe("the Annotators tab", () => {
       .closest(".md\\:block") as HTMLElement;
   const row = (name: string) =>
     within(table()).getByText(name).closest(".grid") as HTMLElement;
+  // The first cell of every row is its select box.
   const cells = (el: HTMLElement) =>
-    [...el.children].map((c) => c as HTMLElement);
+    [...el.children].slice(1).map((c) => c as HTMLElement);
 
   it("has a column for agreement and one kappa column per kind of answer", async () => {
     render(<HumanLabellingPage />);
@@ -313,6 +319,7 @@ describe("deleting a task or removing an annotator", () => {
     );
     respondOnce(false);
     const win = confirmWindow("Delete labelling task");
+    expect(win).toHaveTextContent('Delete "Calls"? This cannot be undone.');
     await user.click(within(win).getByRole("button", { name: "Delete" }));
     expect(await within(win).findByRole("alert")).toHaveTextContent(GENERIC);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -393,5 +400,80 @@ describe("deleting a task or removing an annotator", () => {
     await waitFor(() =>
       expect(screen.queryByText("Asha")).not.toBeInTheDocument(),
     );
+  });
+
+  it("deletes the ticked tasks in one request and says so in a toast", async () => {
+    mockTab = "tasks";
+    mockTasks = [
+      { uuid: "t-1", name: "Calls", item_count: 2, evaluators: [] },
+      { uuid: "t-2", name: "Chats", item_count: 1, evaluators: [] },
+    ];
+    mockToastSuccess.mockReset();
+    const user = setupUser();
+    render(<HumanLabellingPage />);
+    await screen.findAllByRole("button", { name: "Delete Calls" });
+    expect(
+      screen.queryByRole("button", { name: /Delete selected/ }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Select all labelling tasks" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete selected (2)" }),
+    );
+    const win = confirmWindow("Delete labelling tasks");
+    expect(win).toHaveTextContent(
+      "Delete 2 labelling tasks? This cannot be undone.",
+    );
+    respondOnce(true);
+    await user.click(within(win).getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Calls")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Chats")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://backend.test/annotation-tasks/bulk-delete",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ task_uuids: ["t-1", "t-2"] }),
+      }),
+    );
+    expect(mockToastSuccess).toHaveBeenCalledWith("Deleted 2 labelling tasks");
+  });
+
+  it("removes only the annotators the search shows when all are ticked", async () => {
+    mockTab = "annotators";
+    mockToastSuccess.mockReset();
+    const user = setupUser();
+    render(<HumanLabellingPage />);
+    await screen.findAllByText("Asha");
+    await user.type(screen.getByPlaceholderText("Search annotators"), "Che");
+    expect(screen.getByText("1 annotator")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Select all annotators" }),
+    );
+    // The button sits beside Add annotator.
+    const removeSelected = screen.getByRole("button", {
+      name: "Remove selected (1)",
+    });
+    expect(removeSelected.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Add annotator" }),
+    );
+    await user.click(removeSelected);
+    const win = confirmWindow("Remove annotators");
+    expect(win).toHaveTextContent("Are you sure you want to remove 1 annotator?");
+    respondOnce(true);
+    await user.click(within(win).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Chen")).not.toBeInTheDocument(),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://backend.test/annotators/bulk-delete",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ annotator_uuids: ["a-3"] }),
+      }),
+    );
+    expect(mockToastSuccess).toHaveBeenCalledWith("Removed 1 annotator");
   });
 });
