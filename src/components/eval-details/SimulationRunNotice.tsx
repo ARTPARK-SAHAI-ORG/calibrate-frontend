@@ -1,13 +1,13 @@
 import React from "react";
 import { RunFailureBox } from "@/components/RunFailureBox";
-import { ErrorNote } from "@/components/ui";
+import { InfoNote } from "@/components/ui";
 
 /** What the backend records on a run someone stopped; not a failure reason. */
 const USER_ABORTED = "user_aborted";
 
 /**
  * The note above a simulation run's results: the red box with the backend's
- * reason when the run failed, or a line when the page could not check on it.
+ * reason when the run failed, or a note when the latest progress could not be fetched.
  */
 export function SimulationRunNotice({
   status,
@@ -36,7 +36,10 @@ export function SimulationRunNotice({
   }
   if (checkFailed) {
     return (
-      <ErrorNote>Could not check on this run. The page will keep trying.</ErrorNote>
+      <InfoNote>
+        The progress shown here may be a few seconds out of date. It will update
+        on its own.
+      </InfoNote>
     );
   }
   return null;

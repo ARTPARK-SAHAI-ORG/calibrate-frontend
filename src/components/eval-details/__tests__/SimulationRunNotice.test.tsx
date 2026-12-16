@@ -49,10 +49,12 @@ describe("SimulationRunNotice", () => {
     expect(screen.queryByText("Details")).not.toBeInTheDocument();
   });
 
-  it("says when the page could not check on a run", () => {
+  it("says the progress may be out of date when a check fails", () => {
     render(<SimulationRunNotice {...base} status="in_progress" checkFailed />);
     expect(
-      screen.getByText("Could not check on this run. The page will keep trying."),
+      screen.getByText(
+        "The progress shown here may be a few seconds out of date. It will update on its own.",
+      ),
     ).toBeInTheDocument();
   });
 
