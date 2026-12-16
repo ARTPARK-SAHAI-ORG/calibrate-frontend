@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen } from "../../../test-utils";
 import { SimulationRunNotice } from "../SimulationRunNotice";
 
-const base = { error: null, ran: 0, total: 8, checkFailed: false };
+const base = { error: null, ran: 0, total: 8 };
 
 describe("SimulationRunNotice", () => {
   it("shows the backend's reason on a failed run", () => {
@@ -47,15 +47,6 @@ describe("SimulationRunNotice", () => {
   it("shows no details when the backend recorded none", () => {
     render(<SimulationRunNotice {...base} status="failed" />);
     expect(screen.queryByText("Details")).not.toBeInTheDocument();
-  });
-
-  it("says the progress may be out of date when a check fails", () => {
-    render(<SimulationRunNotice {...base} status="in_progress" checkFailed />);
-    expect(
-      screen.getByText(
-        "The progress shown here may be a few seconds out of date. It will update on its own.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it("shows nothing for a run that is going fine", () => {

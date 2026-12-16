@@ -91,8 +91,6 @@ export default function SimulationRunPage() {
     useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // The last check on the run did not reach the server; polling keeps going.
-  const [checkFailed, setCheckFailed] = useState(false);
   const { errorCode, captureResponse } = usePageErrorState();
   const [transcriptDialogOpen, setTranscriptDialogOpen] = useState(false);
   const [addToTaskOpen, setAddToTaskOpen] = useState(false);
@@ -254,7 +252,6 @@ export default function SimulationRunPage() {
 
         const data: RunData = await response.json();
         setRunData(data);
-        setCheckFailed(false);
 
         // Stop polling once the run has ended
         const status = data.status.toLowerCase();
@@ -264,11 +261,9 @@ export default function SimulationRunPage() {
         }
       } catch (err) {
         reportError("Error fetching run data:", err);
+        // A missed check during polling is not a failed run: keep polling.
         if (isInitialLoad) {
           setError(err instanceof Error ? err.message : "Failed to load run");
-        } else {
-          // A missed check is not a failed run: say so and keep polling.
-          setCheckFailed(true);
         }
       } finally {
         if (isInitialLoad) {
@@ -632,7 +627,6 @@ export default function SimulationRunPage() {
               error={runData.error}
               ran={runData.simulation_results?.length ?? 0}
               total={runData.total_simulations}
-              checkFailed={checkFailed}
             />
 
             {/* Overall Metrics - only show when simulation is done */}
