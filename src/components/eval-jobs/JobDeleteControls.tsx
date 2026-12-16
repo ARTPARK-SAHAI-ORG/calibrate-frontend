@@ -19,15 +19,18 @@ export function JobBulkDeleteBar({
   count,
   selectedCount,
   onBulkDelete,
+  noun = ["evaluation", "evaluations"],
 }: {
   count: number;
   selectedCount: number;
   onBulkDelete: () => void;
+  /** The word counted, singular then plural. */
+  noun?: [string, string];
 }) {
   return (
     <div className="flex items-center justify-between gap-3 mb-3">
       <p className="text-sm text-muted-foreground">
-        {count} {count === 1 ? "evaluation" : "evaluations"}
+        {count} {count === 1 ? noun[0] : noun[1]}
       </p>
       {selectedCount > 0 && (
         <button

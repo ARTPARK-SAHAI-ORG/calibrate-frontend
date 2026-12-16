@@ -27,6 +27,7 @@ import { useBulkDeletion } from "@/hooks/useBulkDeletion";
 import { DeleteIconButton } from "@/components/ui";
 import { SelectCheckbox } from "@/components/ui/SelectCheckbox";
 import { toast } from "sonner";
+import { JobBulkDeleteBar } from "@/components/eval-jobs/JobDeleteControls";
 import { createAnnotator, renameAnnotator } from "@/lib/annotatorApi";
 import { apiClient, unwrapList } from "@/lib/api";
 import { useSidebarState } from "@/lib/sidebar";
@@ -518,20 +519,13 @@ function HumanLabellingPageInner() {
               }}
             />
           ) : (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3 min-h-9">
-                <p className="text-sm text-muted-foreground">
-                  {pluralCount(tasksCount, "task", "tasks")}
-                </p>
-                {taskDeletion.selectedUuids.size > 0 && (
-                  <button
-                    onClick={taskDeletion.openBulkDeleteDialog}
-                    className="h-9 px-4 rounded-md text-sm font-medium border border-red-500 text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    Delete selected ({taskDeletion.selectedUuids.size})
-                  </button>
-                )}
-              </div>
+            <div>
+              <JobBulkDeleteBar
+                count={tasksCount}
+                selectedCount={taskDeletion.selectedUuids.size}
+                onBulkDelete={taskDeletion.openBulkDeleteDialog}
+                noun={["task", "tasks"]}
+              />
 
               {/* Desktop table */}
               <div className="hidden md:block border border-border rounded-xl overflow-hidden">
