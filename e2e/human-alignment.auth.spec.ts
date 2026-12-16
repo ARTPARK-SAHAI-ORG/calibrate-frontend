@@ -1,13 +1,40 @@
 // Backend-backed CRUD for the Human alignment page (`/human-alignment`) and its
-// CreateLabellingTaskDialog. Two flows:
+// CreateLabellingTaskDialog. Four flows:
 //   1. Create a labelling task through the 3-step dialog (Details → Type →
 //      Evaluators), then delete it from the Tasks tab.
 //   2. Add an annotator, rename it, then remove it from the Annotators tab.
+//   3. Tick two tasks and delete them together.
+//   4. Search annotators, tick every one shown, and remove them together.
 // This page reads/writes under the active workspace (X-Org-UUID), so every
 // navigation is followed by waitForOrgReady. Import from ./fixtures for E2E
 // coverage. Run with `npm run test:e2e:integration` (needs a backend).
+import fs from "node:fs";
+import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { waitForOrgReady, workspacePath } from "./helpers";
+import { STORAGE_STATE } from "./storage-state";
+
+const BACKEND_URL =
+  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+
+/** One backend call as the signed-in user auth.setup.ts saved. */
+async function api<T>(
+  request: APIRequestContext,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const state = JSON.parse(fs.readFileSync(STORAGE_STATE, "utf8")) as {
+    cookies?: { name: string; value: string }[];
+  };
+  const token = state.cookies?.find((c) => c.name === "access_token")?.value;
+  const res = await request.fetch(`${BACKEND_URL}${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { data: body }),
+  });
+  expect(res.ok(), `${path} failed: ${await res.text()}`).toBeTruthy();
+  return (await res.json()) as T;
+}
 
 test.describe("Human alignment page (authenticated, real backend)", () => {
   test("creates a labelling task via the dialog, then deletes it", async ({
@@ -155,5 +182,77 @@ test.describe("Human alignment page (authenticated, real backend)", () => {
     await expect(
       page.getByRole("button", { name: `Remove ${editedName}` }),
     ).toHaveCount(0, { timeout: 15000 });
+  });
+
+  test("deletes several ticked tasks at once", async ({ page, request }) => {
+    const stamp = Date.now();
+    const evaluators = await api<{ items: { uuid: string; evaluator_type?: string }[] }>(
+      request,
+      "/evaluators?include_defaults=true",
+    );
+    const evaluator = evaluators.items.find((e) => e.evaluator_type === "llm");
+    const names = [`E2E bulk task ${stamp} A`, `E2E bulk task ${stamp} B`];
+    for (const name of names) {
+      await api(request, "/annotation-tasks", {
+        name,
+        type: "llm",
+        evaluator_ids: [evaluator!.uuid],
+      });
+    }
+
+    await page.goto("/human-alignment?tab=tasks");
+    await waitForOrgReady(page);
+    for (const name of names) {
+      await page
+        .locator(".grid", { has: page.getByRole("link", { name, exact: true }) })
+        .getByRole("button", { name: "Select task" })
+        .click({ timeout: 20000 });
+    }
+    await page.getByRole("button", { name: "Delete selected (2)" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Delete labelling tasks", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Delete 2 labelling tasks? This cannot be undone."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+    await expect(page.getByText("Deleted 2 labelling tasks")).toBeVisible({
+      timeout: 15000,
+    });
+    for (const name of names) {
+      await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
+  });
+
+  test("removes every annotator the search shows at once", async ({
+    page,
+    request,
+  }) => {
+    const stamp = Date.now();
+    const names = [`E2E bulk ann ${stamp} A`, `E2E bulk ann ${stamp} B`];
+    for (const name of names) {
+      await api(request, "/annotators", { name });
+    }
+
+    await page.goto("/human-alignment?tab=annotators");
+    await waitForOrgReady(page);
+    await page.getByPlaceholder("Search annotators").fill(String(stamp));
+    await expect(page.getByText("2 annotators", { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await page.getByRole("button", { name: "Select all annotators" }).click();
+    await page.getByRole("button", { name: "Remove selected (2)" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Remove annotators", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+
+    await expect(page.getByText("Removed 2 annotators")).toBeVisible({
+      timeout: 15000,
+    });
+    for (const name of names) {
+      await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
   });
 });
