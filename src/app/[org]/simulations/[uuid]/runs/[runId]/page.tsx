@@ -17,10 +17,10 @@ import {
   Breadcrumbs,
   NotFoundState,
   StopRunButton,
-  ErrorNote,
   type Crumb,
 } from "@/components/ui";
 import { formatStatus, getStatusBadgeClass } from "@/lib/status";
+import { SimulationRunNotice } from "@/components/eval-details/SimulationRunNotice";
 import { POLLING_INTERVAL_MS } from "@/constants/polling";
 import { useSidebarState } from "@/lib/sidebar";
 import { ShareButton } from "@/components/ShareButton";
@@ -91,6 +91,8 @@ export default function SimulationRunPage() {
     useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The last check on the run did not reach the server; polling keeps going.
+  const [checkFailed, setCheckFailed] = useState(false);
   const { errorCode, captureResponse } = usePageErrorState();
   const [transcriptDialogOpen, setTranscriptDialogOpen] = useState(false);
   const [addToTaskOpen, setAddToTaskOpen] = useState(false);
@@ -252,9 +254,11 @@ export default function SimulationRunPage() {
 
         const data: RunData = await response.json();
         setRunData(data);
+        setCheckFailed(false);
 
-        // Stop polling if status is "done"
-        if (data.status.toLowerCase() === "done" && pollInterval) {
+        // Stop polling once the run has ended
+        const status = data.status.toLowerCase();
+        if ((status === "done" || status === "failed") && pollInterval) {
           clearInterval(pollInterval);
           pollInterval = null;
         }
@@ -263,12 +267,8 @@ export default function SimulationRunPage() {
         if (isInitialLoad) {
           setError(err instanceof Error ? err.message : "Failed to load run");
         } else {
-          // Set status to failed and stop polling on fetch error during polling
-          setRunData((prev) => (prev ? { ...prev, status: "failed" } : prev));
-          if (pollInterval) {
-            clearInterval(pollInterval);
-            pollInterval = null;
-          }
+          // A missed check is not a failed run: say so and keep polling.
+          setCheckFailed(true);
         }
       } finally {
         if (isInitialLoad) {
@@ -627,29 +627,13 @@ export default function SimulationRunPage() {
               </div>
             </div>
 
-            {/* Error Message - show when simulation has failed */}
-            {runData.status.toLowerCase() === "failed" && (
-              <ErrorNote>
-                <div className="flex items-center gap-3">
-                  <svg
-                    className="w-5 h-5 text-red-500 flex-shrink-0"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-                    />
-                  </svg>
-                  <span className="font-medium">
-                    Simulation Failed
-                  </span>
-                </div>
-              </ErrorNote>
-            )}
+            <SimulationRunNotice
+              status={runData.status}
+              error={runData.error}
+              ran={runData.simulation_results?.length ?? 0}
+              total={runData.total_simulations}
+              checkFailed={checkFailed}
+            />
 
             {/* Overall Metrics - only show when simulation is done */}
             {isDone && (
