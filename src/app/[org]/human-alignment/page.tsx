@@ -24,7 +24,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
 import { useAccessToken } from "@/hooks";
 import { useBulkDeletion } from "@/hooks/useBulkDeletion";
-import { DeleteIconButton, ErrorNote } from "@/components/ui";
+import { DeleteIconButton } from "@/components/ui";
 import { createAnnotator, renameAnnotator } from "@/lib/annotatorApi";
 import { apiClient, unwrapList } from "@/lib/api";
 import { useSidebarState } from "@/lib/sidebar";
@@ -325,18 +325,12 @@ function HumanLabellingPageInner() {
     a.name.toLowerCase().includes(annotatorSearch.trim().toLowerCase()),
   );
 
-  // No backend endpoint deletes several at once yet, and nothing here opens
-  // the bulk dialog, so this is never called.
-  const noBulkDelete = (): never => {
-    throw new Error("Bulk delete is not available here");
-  };
   const taskDeletion = useBulkDeletion<LabellingTask>({
     items: sortedTasks,
     onDeleted: (uuids) =>
       setTasks((prev) => prev.filter((t) => !uuids.includes(t.uuid))),
     accessToken,
     selectLabel: "Select task",
-    buildBulkRequest: noBulkDelete,
     buildSingleRequest: (backendUrl, uuid) => ({
       url: `${backendUrl}/annotation-tasks/${uuid}`,
       method: "DELETE",
@@ -348,7 +342,6 @@ function HumanLabellingPageInner() {
       setAnnotators((prev) => prev.filter((a) => !uuids.includes(a.uuid))),
     accessToken,
     selectLabel: "Select annotator",
-    buildBulkRequest: noBulkDelete,
     buildSingleRequest: (backendUrl, uuid) => ({
       url: `${backendUrl}/annotators/${uuid}`,
       method: "DELETE",
@@ -1113,11 +1106,7 @@ function HumanLabellingPageInner() {
         }
         confirmText="Delete"
         isDeleting={taskDeletion.isDeleting}
-        extraContent={
-          taskDeletion.deleteError ? (
-            <ErrorNote>{taskDeletion.deleteError}</ErrorNote>
-          ) : undefined
-        }
+        error={taskDeletion.deleteError}
       />
 
       <DeleteConfirmationDialog
@@ -1132,11 +1121,7 @@ function HumanLabellingPageInner() {
         }
         confirmText="Remove"
         isDeleting={annotatorDeletion.isDeleting}
-        extraContent={
-          annotatorDeletion.deleteError ? (
-            <ErrorNote>{annotatorDeletion.deleteError}</ErrorNote>
-          ) : undefined
-        }
+        error={annotatorDeletion.deleteError}
       />
     </AppLayout>
   );
