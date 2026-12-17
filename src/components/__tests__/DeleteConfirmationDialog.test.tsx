@@ -72,4 +72,14 @@ describe("DeleteConfirmationDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
   });
+
+  it("shows the error in a box when there is one", () => {
+    renderDialog({ error: "Something went wrong" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
+  });
+
+  it("shows no error box when there is no error", () => {
+    renderDialog({ error: null });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
