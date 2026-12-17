@@ -164,4 +164,62 @@ describe("TraceVariableValues", () => {
       "[overflow-wrap:anywhere]",
     );
   });
+
+  describe("a fixed value", () => {
+    const fixed = (n: number) =>
+      row(
+        Array.from({ length: n }, (_, i) => ({
+          traceId: `t${i}`,
+          label: `Trace ${i}`,
+          value: "Pune",
+        })),
+        "fixed:Pune",
+      );
+
+    it("says the variable is a fixed value and shows it once, with a note for several traces", () => {
+      render(<TraceVariableValues rows={[fixed(3)]} outcome="tests" />);
+      expect(screen.getByText("is")).toBeInTheDocument();
+      expect(screen.queryByText("from")).not.toBeInTheDocument();
+      expect(screen.getByText("Fixed value")).toBeInTheDocument();
+      expect(screen.getAllByText("Pune")).toHaveLength(1);
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("The same value is used for all 3 traces picked"),
+      ).toBeInTheDocument();
+    });
+
+    it.each([1, 0])("shows no note with %i traces named", (n) => {
+      render(<TraceVariableValues rows={[fixed(n)]} outcome="tests" />);
+      expect(screen.getByText("Pune")).toBeInTheDocument();
+      expect(screen.queryByText(/The same value/)).not.toBeInTheDocument();
+    });
+
+    it("shows the value while the traces are still loading", () => {
+      render(<TraceVariableValues rows={[fixed(2)]} outcome="tests" loading />);
+      expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+      expect(screen.getByText("Pune")).toBeInTheDocument();
+    });
+  });
+
+  it("names a metadata field on its chip", () => {
+    render(
+      <TraceVariableValues rows={[row([], "metadata.city")]} outcome="tests" />,
+    );
+    expect(screen.getByText("Metadata: city")).toBeInTheDocument();
+  });
+
+  it("says only what is missing when it is not told what happens next", () => {
+    render(
+      <TraceVariableValues
+        rows={[row([{ traceId: "t1", label: "Hi", value: null }])]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === "P" &&
+          el.textContent === "This trace has no user feedback comment",
+      ),
+    ).toBeInTheDocument();
+  });
 });
