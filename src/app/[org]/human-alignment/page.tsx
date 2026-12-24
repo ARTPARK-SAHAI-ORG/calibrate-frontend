@@ -18,6 +18,7 @@ import { EvaluatorPillList } from "@/components/EvaluatorPillList";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { AddAnnotatorDialog } from "@/components/human-labelling/AddAnnotatorDialog";
 import { CreateLabellingTaskDialog } from "@/components/human-labelling/CreateLabellingTaskDialog";
+import { LabellingDefaultsSection } from "@/components/human-labelling/LabellingDefaultsSection";
 import { EmptyState } from "@/components/ui/LoadingState";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
@@ -46,7 +47,7 @@ import {
   type TaskAgreementResponse,
 } from "@/lib/taskOverviewData";
 
-type Tab = "overview" | "tasks" | "annotators";
+type Tab = "overview" | "tasks" | "annotators" | "settings";
 
 type Annotator = KappaByKindFields & {
   uuid: string;
@@ -108,7 +109,7 @@ const ALL_TASKS = "all";
 
 const taskHref = (uuid: string) => `/human-alignment/tasks/${uuid}`;
 
-const TABS: Tab[] = ["overview", "tasks", "annotators"];
+const TABS: Tab[] = ["overview", "tasks", "annotators", "settings"];
 
 const ANNOTATOR_GRID =
   "grid grid-cols-[minmax(0,1fr)_80px_170px_minmax(0,1fr)_minmax(0,1fr)_88px] gap-4 px-4";
@@ -442,12 +443,15 @@ function HumanLabellingPageInner() {
                   ? `Annotators (${annotatorsCount})`
                   : "Annotators",
             },
+            { id: "settings", label: "Settings" },
           ]}
           active={activeTab}
           onChange={handleTabChange}
         />
 
         {/* Tab Content */}
+        {activeTab === "settings" && <LabellingDefaultsSection />}
+
         {activeTab === "overview" && (
           <AgreementOverview
             agreement={agreement}

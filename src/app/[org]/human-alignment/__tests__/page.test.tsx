@@ -84,6 +84,8 @@ const ANNOTATORS = [
 
 jest.mock("../../../../lib/api", () => ({
   ...jest.requireActual("../../../../lib/api"),
+  // Only the workspaces are read through this one.
+  apiGet: () => Promise.resolve([{ uuid: "org-1", name: "Helpline" }]),
   apiClient: (endpoint: string) =>
     Promise.resolve(
       endpoint === "/annotation-agreement"
@@ -273,3 +275,16 @@ it("keeps evaluators of the same type together in the Overview table", async () 
   }
 });
 
+it("opens the Settings tab from its address", async () => {
+  mockTab = "settings";
+  localStorage.setItem("activeOrgUuid", "org-1");
+  try {
+    render(<HumanLabellingPage />);
+    expect(
+      await screen.findByText(/The default settings for a new labelling job/),
+    ).toBeInTheDocument();
+  } finally {
+    mockTab = "overview";
+    localStorage.clear();
+  }
+});

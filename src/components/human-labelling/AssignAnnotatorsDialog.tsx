@@ -6,9 +6,13 @@ import React, { useEffect, useState } from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
 import { ClippedText } from "@/components/ui/ClippedText";
 import { DuplicateIconButton } from "@/components/ui/DuplicateIconButton";
-import { CheckCircleIcon, GearIcon, UserIcon } from "@/components/icons";
+import {
+  CheckCircleIcon,
+  GearIcon,
+  InfoIcon,
+  UserIcon,
+} from "@/components/icons";
 import { SearchInput } from "@/components/ui/SearchInput";
-import { Select } from "@/components/ui/Select";
 import { apiClient } from "@/lib/api";
 import { evaluatorFitsItem } from "@/lib/labellingItem";
 import {
@@ -16,7 +20,16 @@ import {
   renameAnnotator,
   type NewAnnotator,
 } from "@/lib/annotatorApi";
+import type { LabellingDefaults, ReasoningMode } from "@/lib/orgs";
 import { AddAnnotatorDialog } from "./AddAnnotatorDialog";
+import {
+  COMMENTS_SETTING,
+  REASONING_SETTING,
+  ReasoningSelect,
+  SCORES_SETTING,
+  YesNo,
+  useLabellingDefaults,
+} from "./labellingSettings";
 
 type Annotator = {
   uuid: string;
@@ -54,23 +67,6 @@ function parseApiError(err: unknown, fallback: string): string {
   return err.message || fallback;
 }
 
-export type ReasoningMode = "optional" | "required" | "hidden";
-
-const REASONING_OPTIONS: { value: ReasoningMode; label: string }[] = [
-  { value: "optional", label: "Optional" },
-  { value: "required", label: "Required" },
-  { value: "hidden", label: "Do not show" },
-];
-
-const REASONING_TONES: Record<ReasoningMode, string> = {
-  required:
-    "bg-amber-500/10! border-amber-500/40! text-amber-800! dark:text-amber-300! focus:ring-amber-500/40!",
-  optional:
-    "bg-emerald-500/10! border-emerald-500/40! text-emerald-800! dark:text-emerald-300! focus:ring-emerald-500/40!",
-  hidden:
-    "bg-slate-500/10! border-slate-500/40! text-slate-800! dark:text-slate-300! focus:ring-slate-500/40!",
-};
-
 export type LabellingJobSettings = {
   comments_enabled: boolean;
   show_rating_scores: boolean;
@@ -101,50 +97,24 @@ function ColumnHeading({
   );
 }
 
-/**
- * One choice out of a short list, laid out like the checkbox rows above it.
- * The fieldset names the group for screen readers and disables every option
- * in it at once.
- */
-function SettingChoice<T extends string>({
+/** One setting of the job. The fieldset names it for screen readers and
+ * disables every option in it at once. */
+function SettingChoice({
   label,
   help,
-  name,
-  value,
-  options,
   disabled,
-  onChange,
+  children,
 }: {
   label: string;
   help: string;
-  name: string;
-  value: T;
-  options: { value: T; label: string }[];
   disabled: boolean;
-  onChange: (value: T) => void;
+  children: React.ReactNode;
 }) {
   return (
     <fieldset className="space-y-1" disabled={disabled}>
       <legend className="text-sm font-medium">{label}</legend>
       <p className="text-xs text-foreground/80">{help}</p>
-      <div className="pt-1">
-        {options.map((option) => (
-          <label
-            key={option.value}
-            className="flex items-center gap-3 py-1 cursor-pointer select-none"
-          >
-            <input
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={value === option.value}
-              onChange={() => onChange(option.value)}
-              className="w-4 h-4 cursor-pointer accent-foreground disabled:cursor-not-allowed disabled:opacity-50"
-            />
-            <span className="text-sm">{option.label}</span>
-          </label>
-        ))}
-      </div>
+      <div className="pt-1">{children}</div>
     </fieldset>
   );
 }
@@ -201,10 +171,16 @@ export function AssignAnnotatorsDialog({
   );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [commentsEnabled, setCommentsEnabled] = useState(true);
-  const [showRatingScores, setShowRatingScores] = useState(true);
-  // A label with no entry reads as optional. Unticking a label leaves its entry
-  // here, so ticking it again brings the choice back.
+  // Only what was picked for this job is held. Anything else reads from the
+  // workspace's defaults, so defaults that arrive late still show and never
+  // move a choice already made.
+  const { org, defaults, saving, save } = useLabellingDefaults(accessToken);
+  const [pickedComments, setPickedComments] = useState<boolean | null>(null);
+  const [pickedScores, setPickedScores] = useState<boolean | null>(null);
+  const commentsEnabled = pickedComments ?? defaults.comments_enabled;
+  const showRatingScores = pickedScores ?? defaults.show_rating_scores;
+  // Unticking a label leaves its entry here, so ticking it again brings the
+  // choice back.
   const [reasoningModes, setReasoningModes] = useState<
     Record<string, ReasoningMode>
   >({});
@@ -212,8 +188,8 @@ export function AssignAnnotatorsDialog({
   useEffect(() => {
     if (!isOpen) return;
     setPicked(new Set());
-    setCommentsEnabled(true);
-    setShowRatingScores(true);
+    setPickedComments(null);
+    setPickedScores(null);
     setReasoningModes({});
     setSubmitError(null);
     let cancelled = false;
@@ -368,7 +344,25 @@ export function AssignAnnotatorsDialog({
   // screen in total. With just one there is nothing to weigh.
   const showEvaluatorChoice = choosableEvaluators.length > 1;
 
-  const reasoningModeOf = (id: string) => reasoningModes[id] ?? "optional";
+  const reasoningModeOf = (id: string) =>
+    reasoningModes[id] ?? defaults.reasoning_mode;
+
+  // Which defaults this job's settings differ from. The defaults hold one
+  // reasoning choice for every label, so labels that do not share one have
+  // nothing to save there.
+  const hasRatingLabel = shownLabels.some((ev) => ev.output_type === "rating");
+  const modes = new Set(shownLabels.map((ev) => reasoningModeOf(ev.uuid)));
+  const [onlyMode] = modes;
+  const newDefaults: Partial<LabellingDefaults> = {};
+  if (commentsEnabled !== defaults.comments_enabled)
+    newDefaults.comments_enabled = commentsEnabled;
+  if (hasRatingLabel && showRatingScores !== defaults.show_rating_scores)
+    newDefaults.show_rating_scores = showRatingScores;
+  if (modes.size === 1 && onlyMode !== defaults.reasoning_mode)
+    newDefaults.reasoning_mode = onlyMode;
+  const differsFromDefaults =
+    org !== undefined && Object.keys(newDefaults).length > 0;
+  const settingsLocked = submitting || saving !== null;
 
   const handleConfirm = async () => {
     if (picked.size === 0 || !evaluatorSelectionValid || submitting) return;
@@ -753,42 +747,35 @@ export function AssignAnnotatorsDialog({
                 Settings
               </ColumnHeading>
               <div className="space-y-5">
-                <SettingChoice
-                  label="Let annotators leave a comment on each item"
-                  help="Yes shows a box where annotators can write notes about the item. No removes the box."
-                  name="comments-on-each-item"
-                  value={commentsEnabled ? "show" : "hide"}
-                  options={[
-                    { value: "show", label: "Yes" },
-                    { value: "hide", label: "No" },
-                  ]}
-                  disabled={submitting}
-                  onChange={(v) => setCommentsEnabled(v === "show")}
-                />
-                {shownLabels.some((ev) => ev.output_type === "rating") && (
-                  <SettingChoice
-                    label="Show the scores for rating-style label options"
-                    help="Whether labellers should be shown the corresponding score for each option for rating-style labels"
-                    name="rating-scores"
-                    value={showRatingScores ? "show" : "hide"}
-                    options={[
-                      { value: "show", label: "Yes" },
-                      { value: "hide", label: "No" },
-                    ]}
-                    disabled={submitting}
-                    onChange={(v) => setShowRatingScores(v === "show")}
+                <SettingChoice {...COMMENTS_SETTING} disabled={settingsLocked}>
+                  <YesNo
+                    name="comments-on-each-item"
+                    value={commentsEnabled}
+                    onChange={setPickedComments}
                   />
+                </SettingChoice>
+                {hasRatingLabel && (
+                  <SettingChoice {...SCORES_SETTING} disabled={settingsLocked}>
+                    <YesNo
+                      name="rating-scores"
+                      value={showRatingScores}
+                      onChange={setPickedScores}
+                    />
+                  </SettingChoice>
                 )}
                 {shownLabels.length > 0 && (
                   // min-w-0: a fieldset refuses to shrink below its content
                   // by default, and a long name would never get cut off.
-                  <fieldset className="space-y-1 min-w-0" disabled={submitting}>
+                  <fieldset
+                    className="space-y-1 min-w-0"
+                    disabled={settingsLocked}
+                  >
                     <legend className="text-sm font-medium">
-                      Let annotators add reasoning
+                      {REASONING_SETTING.label}
                     </legend>
                     <p className="text-xs text-foreground/80">
-                      Whether you want annotators to give a reasoning for their
-                      scores. Set this separately for each label.
+                      {REASONING_SETTING.help}. Set this separately for each
+                      label.
                     </p>
                     {/* The small padding keeps each dropdown's focus ring from
                         being cut off by the scrolling. */}
@@ -801,30 +788,22 @@ export function AssignAnnotatorsDialog({
                               className="block text-sm truncate"
                             />
                           </div>
-                          <Select
+                          <ReasoningSelect
                             aria-label={`Reasoning on ${ev.name}`}
                             value={reasoningModeOf(ev.uuid)}
-                            onChange={(e) =>
+                            onChange={(mode) =>
                               setReasoningModes((prev) => ({
                                 ...prev,
-                                [ev.uuid]: e.target.value as ReasoningMode,
+                                [ev.uuid]: mode,
                               }))
                             }
-                            className={`cursor-pointer disabled:cursor-not-allowed ${REASONING_TONES[reasoningModeOf(ev.uuid)]}`}
-                            wrapperClassName="w-36 shrink-0"
-                          >
-                            {REASONING_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </Select>
+                          />
                           {shownLabels.length > 1 && (
                             <DuplicateIconButton
                               tooltip="Copy to all labels"
                               ariaLabel={`Copy the ${ev.name} choice to all labels`}
                               tooltipPassThrough
-                              disabled={submitting}
+                              disabled={settingsLocked}
                               className="shrink-0"
                               onClick={() =>
                                 setReasoningModes(
@@ -851,6 +830,23 @@ export function AssignAnnotatorsDialog({
             <p className="text-sm text-red-500 mt-3">{submitError}</p>
           )}
         </div>
+        {differsFromDefaults && (
+          <div className="mx-4 md:mx-6 mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-blue-300 dark:border-blue-500/40 bg-blue-100 dark:bg-blue-500/15 text-blue-900 dark:text-blue-200 py-3 pl-4 pr-3">
+            <InfoIcon className="w-5 h-5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <p className="flex-1 min-w-48 text-[15px] font-semibold">
+              Do you want to update the default settings for all labelling jobs
+              to match these settings?
+            </p>
+            <button
+              type="button"
+              onClick={() => save(newDefaults)}
+              disabled={settingsLocked}
+              className="h-10 px-4 rounded-md text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? "Updating..." : "Update"}
+            </button>
+          </div>
+        )}
         <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-3">
           <button
             onClick={onClose}
