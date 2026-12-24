@@ -899,7 +899,7 @@ describe("AgentDetail", () => {
     await waitFor(() =>
       expect(screen.getByText("Renamed Agent")).toBeInTheDocument(),
     );
-    expect(screen.getByText("Saved successfully")).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("Saved successfully");
   });
 
   it("cancels the edit-name dialog via Cancel button and Escape key", async () => {
@@ -1057,7 +1057,7 @@ describe("AgentDetail", () => {
     await clickLastSaveButton(user);
 
     await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
+      expect(toast.success).toHaveBeenCalledWith("Saved successfully"),
     );
   });
 
@@ -1311,7 +1311,7 @@ describe("AgentDetail", () => {
     );
     await user.keyboard("{Meta>}s{/Meta}");
     await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
+      expect(toast.success).toHaveBeenCalledWith("Saved successfully"),
     );
   });
 
@@ -1358,57 +1358,6 @@ describe("AgentDetail", () => {
     );
 
     alertSpy.mockRestore();
-  });
-
-  it("dismisses the save toast manually", async () => {
-    mockFetchSequenceForAgent(buildAgent);
-    const user = setupUser();
-    render(<AgentDetail agentUuid={buildAgent.uuid} />);
-    await waitFor(() =>
-      expect(screen.getByText("Build Agent")).toBeInTheDocument(),
-    );
-
-    (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(buildAgent));
-    await clickLastSaveButton(user);
-    await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
-    );
-
-    const toast = screen.getByText("Saved successfully").closest("div");
-    const closeButton = toast?.parentElement?.querySelector("button");
-    if (closeButton) await user.click(closeButton);
-    await waitFor(() =>
-      expect(screen.queryByText("Saved successfully")).not.toBeInTheDocument(),
-    );
-  });
-
-  it("auto-dismisses the save toast after 3 seconds", async () => {
-    jest.useFakeTimers({ advanceTimers: true });
-    mockFetchSequenceForAgent(buildAgent);
-    const user = setupUser();
-    render(<AgentDetail agentUuid={buildAgent.uuid} />);
-    await waitFor(() =>
-      expect(screen.getByText("Build Agent")).toBeInTheDocument(),
-    );
-
-    (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(buildAgent));
-    await clickLastSaveButton(user);
-    await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
-    );
-
-    // The 3-second timer starts once the message has been drawn, which on a
-    // busy machine can be later than this line. Moving the clock once by hand
-    // then moves it before the timer exists. waitFor moves the fake clock
-    // forward as it checks, so give it room for the whole 3 seconds instead.
-    await waitFor(
-      () =>
-        expect(
-          screen.queryByText("Saved successfully"),
-        ).not.toBeInTheDocument(),
-      { timeout: 5000 },
-    );
-    jest.useRealTimers();
   });
 
   it("names the saved LLM model from the providers list", async () => {
@@ -1778,6 +1727,8 @@ describe("AgentDetail", () => {
       // The picker opens on the agent's own type, untouched here.
       interaction_type: "conversation",
     });
+    // Duplicating saves quietly first, so no save message is shown.
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("does not duplicate when saving the on-screen changes fails", async () => {
