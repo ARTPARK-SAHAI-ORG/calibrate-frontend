@@ -100,3 +100,29 @@ export function ratingScores(
     .map((e) => e.value)
     .sort((a, b) => a - b);
 }
+
+export type RatingOption = {
+  value: number;
+  name?: string | null;
+  description?: string | null;
+};
+
+/** The options a rating evaluator offers, lowest first: the ones written on
+ *  it, so a scale of 1, 3 and 5 has three. Without a scale, every whole number
+ *  between the two ends. */
+export function ratingOptions(
+  scale: readonly RatingOption[] | null | undefined,
+  min: number,
+  max: number,
+): RatingOption[] {
+  if (scale?.length) return [...scale].sort((a, b) => a.value - b.value);
+  return Array.from({ length: max - min + 1 }, (_, i) => ({ value: min + i }));
+}
+
+/** A nameless option would become a blank button, so its scores stay. */
+export function ratingShowsNamesOnly(
+  showScores: boolean,
+  options: readonly RatingOption[],
+): boolean {
+  return !showScores && options.every((o) => o.name?.trim());
+}

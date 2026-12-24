@@ -39,6 +39,7 @@ const rating: ValueFilterEvaluator = {
   output_config: {
     scale: [
       { value: 1, name: "Poor" },
+      { value: 2, name: "" },
       { value: 3, name: "Great" },
     ],
   },
@@ -65,6 +66,21 @@ describe("valueFilterOptions", () => {
       { value: 2, label: "2", shortLabel: "2" },
       { value: 3, label: "3 — Great", shortLabel: "Great" },
     ]);
+  });
+
+  it("leaves out the numbers a rating scale skips", () => {
+    const options = valueFilterOptions({
+      ...rating,
+      scale_max: 5,
+      output_config: {
+        scale: [
+          { value: 1, name: "Bad" },
+          { value: 3, name: "Okay" },
+          { value: 5, name: "Good" },
+        ],
+      },
+    });
+    expect(options.map((o) => o.value)).toEqual([1, 3, 5]);
   });
 
   it("offers nothing for a rating evaluator with no scale bounds", () => {

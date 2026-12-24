@@ -31,6 +31,8 @@ export type LabellingTourQuestion = {
   falseLabel?: string;
   scaleMin?: number;
   scaleMax?: number;
+  /** The options are shown by name alone, without their scores. */
+  namesOnly?: boolean;
 };
 
 const READ_STEP: Record<
@@ -134,7 +136,9 @@ export function buildLabellingJobTour({
       side: "left",
       title: "Rating questions",
       description: `Select the right rating.${
-        firstRating.scaleMin !== undefined && firstRating.scaleMax !== undefined
+        !firstRating.namesOnly &&
+        firstRating.scaleMin !== undefined &&
+        firstRating.scaleMax !== undefined
           ? ` ${firstRating.scaleMin} is the lowest and ${firstRating.scaleMax} is the highest.`
           : ""
       } Click it again to unselect it.`,

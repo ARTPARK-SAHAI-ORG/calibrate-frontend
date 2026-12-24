@@ -33,6 +33,7 @@ export type ReviewEvaluator = {
   uuid: string;
   name: string;
   description?: string | null;
+  output_type?: string | null;
 };
 
 type SendForReviewFlowProps = {
