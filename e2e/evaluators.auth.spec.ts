@@ -168,12 +168,11 @@ test.describe("Evaluators page (authenticated, real backend)", () => {
       timeout: 20000,
     });
 
-    // Open the "New version" form. The header opener now reads "Edit"; the
-    // dialog it opens still has the "New version" heading.
+    // Open the "Edit evaluator" form.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     const dialog = page.locator(".fixed.inset-0.z-50");
     await expect(
-      dialog.getByRole("heading", { name: "New version", exact: true }),
+      dialog.getByRole("heading", { name: "Edit evaluator", exact: true }),
     ).toBeVisible();
 
     // openNewVersionDialog synchronously seeds the judge prompt, model and
@@ -197,7 +196,7 @@ test.describe("Evaluators page (authenticated, real backend)", () => {
 
     // Dialog closes and v2 joins the version list on the left.
     await expect(
-      dialog.getByRole("heading", { name: "New version", exact: true }),
+      dialog.getByRole("heading", { name: "Edit evaluator", exact: true }),
     ).toHaveCount(0, { timeout: 20000 });
     const v2 = page.getByRole("button", { name: /^v2/ });
     await expect(v2).toBeVisible({ timeout: 20000 });

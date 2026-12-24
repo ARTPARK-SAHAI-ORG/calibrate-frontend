@@ -93,8 +93,8 @@ describe("toRatingScale", () => {
       { value: 2, name: null },
     ]);
     expect(result).toEqual([
-      { value: 1, name: "One", description: null },
-      { value: 2, name: null, description: null },
+      { value: 1, name: "One", description: null, color: null },
+      { value: 2, name: null, description: null, color: null },
     ]);
   });
 
@@ -109,8 +109,13 @@ describe("toRatingScale", () => {
         { value: 2, name: "Two", description: "   " },
       ]),
     ).toEqual([
-      { value: 1, name: "One", description: "Ignores the question." },
-      { value: 2, name: "Two", description: null },
+      {
+        value: 1,
+        name: "One",
+        description: "Ignores the question.",
+        color: null,
+      },
+      { value: 2, name: "Two", description: null, color: null },
     ]);
   });
 });

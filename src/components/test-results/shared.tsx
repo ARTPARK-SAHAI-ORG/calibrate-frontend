@@ -766,6 +766,7 @@ function JudgeResultCard({
           ? valueName
           : getBinaryLabel(binaryScale, false)
       }
+      binaryScale={binaryScale}
       ratingScale={toRatingScale(scale)}
       ratingLabel={valueName}
     />
@@ -1505,6 +1506,7 @@ function EvaluatorPanelCard({
           ? valueName
           : getBinaryLabel(binaryScale, false)
       }
+      binaryScale={binaryScale}
       ratingScale={toRatingScale(scale)}
       ratingLabel={valueName}
     />

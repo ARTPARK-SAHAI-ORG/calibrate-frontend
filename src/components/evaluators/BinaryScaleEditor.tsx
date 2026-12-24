@@ -1,13 +1,13 @@
+import { defaultBinaryLabel } from "@/lib/binaryLabels";
+import { OPTION_COLORS, pickedColor } from "@/lib/optionColors";
+import type { ScaleRow } from "@/lib/evaluatorScale";
 import {
-  DEFAULT_BINARY_FALSE_LABEL,
-  DEFAULT_BINARY_TRUE_LABEL,
-} from "@/lib/binaryLabels";
+  DragHandle,
+  OptionColorPicker,
+  useRowOrder,
+} from "./OptionRowControls";
 
-export type BinaryScaleRow = {
-  value: boolean;
-  name: string;
-  description: string;
-};
+export type BinaryScaleRow = ScaleRow<boolean>;
 
 export function defaultBinaryScale(): BinaryScaleRow[] {
   return [
@@ -28,27 +28,27 @@ export function BinaryScaleEditor({ rows, onChange }: Props) {
     onChange(next);
   };
 
+  const order = useRowOrder(rows, onChange);
+
   return (
     <div>
       <label className="block text-xs md:text-sm font-medium mb-1">
         Labels
       </label>
       <p className="text-xs md:text-sm text-muted-foreground mb-2">
-        Set the labels shown for Yes/No across the task
+        Set the labels shown for Yes/No across the task. Drag a row to change
+        the order annotators see.
       </p>
       <div className="space-y-4">
         {rows.map((row, idx) => {
-          const placeholder = row.value
-            ? DEFAULT_BINARY_TRUE_LABEL
-            : DEFAULT_BINARY_FALSE_LABEL;
+          const defaultColor = row.value ? "green" : "red";
           return (
-            <div key={String(row.value)}>
+            <div key={idx} {...order.rowProps(idx)}>
               <div className="flex items-center gap-2">
+                <DragHandle {...order.handleProps(idx)} />
                 <span
                   className={`w-20 h-9 md:h-10 inline-flex items-center justify-center rounded-md text-sm md:text-base font-medium border ${
-                    row.value
-                      ? "border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"
-                      : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"
+                    OPTION_COLORS[pickedColor(row.color) ?? defaultColor].box
                   }`}
                 >
                   {row.value ? "True" : "False"}
@@ -57,8 +57,13 @@ export function BinaryScaleEditor({ rows, onChange }: Props) {
                   type="text"
                   value={row.name}
                   onChange={(e) => update(idx, { name: e.target.value })}
-                  placeholder={placeholder}
-                  className="flex-1 h-9 md:h-10 px-3 rounded-md text-sm md:text-base border border-border bg-background dark:bg-accent text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                  placeholder={defaultBinaryLabel(row.value)}
+                  className="flex-1 min-w-0 h-9 md:h-10 px-3 rounded-md text-sm md:text-base border border-border bg-background dark:bg-accent text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                />
+                <OptionColorPicker
+                  color={row.color}
+                  defaultColor={defaultColor}
+                  onChange={(color) => update(idx, { color })}
                 />
               </div>
               <textarea

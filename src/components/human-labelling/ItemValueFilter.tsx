@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   binaryScaleFor,
   coerceBinaryValue,
+  binaryValues,
   getBinaryLabel,
   ratingOptions,
   toRatingScale,
@@ -85,7 +86,7 @@ export function valueFilterOptions(
     });
   }
   const binaryScale = binaryScaleFor(ev.output_type, scale);
-  return [true, false].map((value) => {
+  return binaryValues(binaryScale).map((value) => {
     const label = getBinaryLabel(binaryScale, value);
     return { value, label, shortLabel: label };
   });

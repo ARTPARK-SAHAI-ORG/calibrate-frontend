@@ -30,7 +30,7 @@ describe("BinaryScaleEditor", () => {
     setup();
     expect(screen.getByText("Labels")).toBeInTheDocument();
     expect(
-      screen.getByText("Set the labels shown for Yes/No across the task"),
+      screen.getByText(/^Set the labels shown for Yes\/No across the task\./),
     ).toBeInTheDocument();
   });
 

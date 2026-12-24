@@ -1,12 +1,19 @@
 import React from "react";
 import { Tooltip } from "@/components/Tooltip";
 import { PILL_CLASS } from "@/components/ui/PassFailCountPills";
+import { OPTION_COLORS, pickedColor } from "@/lib/optionColors";
 import { ratingRank, scaleBounds, type RatingRank } from "@/lib/ratingRank";
+import {
+  DragHandle,
+  OptionColorPicker,
+  useRowOrder,
+} from "./OptionRowControls";
 
 export type RatingScaleRow = {
   value: number | string;
   name: string;
   description: string;
+  color?: string | null;
 };
 
 function numericValue(value: number | string) {
@@ -15,22 +22,32 @@ function numericValue(value: number | string) {
 
 export const RANKS = {
   best: {
-    box: "border-green-500/40 bg-green-500/10 text-green-700 dark:text-green-400",
+    color: "green",
     label: "Best",
     labelClass:
       "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-500",
   },
   middle: {
-    box: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+    color: "amber",
     label: "",
     labelClass: "",
   },
   worst: {
-    box: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400",
+    color: "red",
     label: "Worst",
     labelClass: "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-500",
   },
 } as const;
+
+/** The box around an option's number: the colour picked for the option, else
+ *  the one its place on the scale gives it. */
+export function ratingBoxClass(
+  color: string | null | undefined,
+  rank: RatingRank | null,
+): string | null {
+  const name = pickedColor(color) ?? (rank && RANKS[rank].color);
+  return name && OPTION_COLORS[name].box;
+}
 
 // The Worst / Best tag, drawn like the Success / Fail pills on a run.
 export function RatingRankPill({
@@ -79,6 +96,7 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
 
   const values = rows.map((row) => numericValue(row.value));
   const { lowest, highest } = scaleBounds(values);
+  const order = useRowOrder(rows, onChange);
 
   return (
     <div>
@@ -86,7 +104,7 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
         Rating scale <span className="text-red-500">*</span>
       </label>
       <p className="text-xs md:text-sm text-muted-foreground mb-2">
-        {description}
+        {description}. Drag a row to change the order annotators see.
       </p>
       <div className="flex items-start gap-2 rounded-md border border-blue-500/30 bg-blue-500/10 p-3 mb-4 text-xs md:text-sm text-blue-700 dark:text-blue-300">
         <svg
@@ -111,8 +129,9 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
           const missingLabel = validationAttempted && !row.name.trim();
           const rank = ratingRank(values[idx], lowest, highest);
           return (
-            <div key={idx}>
+            <div key={idx} {...order.rowProps(idx)}>
               <div className="flex items-start gap-2">
+                <DragHandle {...order.handleProps(idx)} />
                 <div className="w-20 flex-shrink-0">
                   <input
                     type="number"
@@ -123,9 +142,8 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
                       } as Partial<T>)
                     }
                     className={`w-full h-9 md:h-10 px-2 rounded-md text-sm md:text-base font-medium border focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent text-center ${
-                      rank
-                        ? RANKS[rank].box
-                        : "border-border bg-background dark:bg-accent text-foreground"
+                      ratingBoxClass(row.color, rank) ??
+                      "border-border bg-background dark:bg-accent text-foreground"
                     }`}
                   />
                   <div className="flex justify-center">
@@ -147,9 +165,14 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
                           ? "Average"
                           : "Label"
                   }
-                  className={`flex-1 h-9 md:h-10 px-3 rounded-md text-sm md:text-base border bg-background dark:bg-accent text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent ${
+                  className={`flex-1 min-w-0 h-9 md:h-10 px-3 rounded-md text-sm md:text-base border bg-background dark:bg-accent text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent ${
                     missingLabel ? "border-red-500" : "border-border"
                   }`}
+                />
+                <OptionColorPicker
+                  color={row.color}
+                  defaultColor={RANKS[rank ?? "middle"].color}
+                  onChange={(color) => updateRow(idx, { color } as Partial<T>)}
                 />
                 <Tooltip
                   content={

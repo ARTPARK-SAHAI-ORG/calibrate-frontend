@@ -495,7 +495,7 @@ describe("CreateEvaluatorFlow", () => {
       });
     });
 
-    it("carries a binary source's labels and variable descriptions into the copy", async () => {
+    it("carries a binary source's labels, order, colours and variable descriptions into the copy", async () => {
       const user = setupUser();
       const onCreated = jest.fn();
       const binarySource: EvaluatorDetail = {
@@ -506,9 +506,9 @@ describe("CreateEvaluatorFlow", () => {
             system_prompt: "Was the reply polite to {{caller}}?",
             variables: [{ name: "caller", description: "Who called" }],
             output_config: {
-              // The false row first, to check the copy puts true first.
+              // The false row first, to check the copy keeps that order.
               scale: [
-                { value: false, name: "Rude" },
+                { value: false, name: "Rude", color: "purple" },
                 { value: true, name: "Polite", description: "Greets them" },
               ],
             },
@@ -533,8 +533,8 @@ describe("CreateEvaluatorFlow", () => {
         variables: [{ name: "caller", description: "Who called" }],
         output_config: {
           scale: [
+            { value: false, name: "Rude", color: "purple" },
             { value: true, name: "Polite", description: "Greets them" },
-            { value: false, name: "Rude" },
           ],
         },
       });

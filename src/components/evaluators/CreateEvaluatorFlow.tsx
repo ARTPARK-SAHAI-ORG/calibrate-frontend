@@ -26,37 +26,19 @@ import {
 import { UseCasePickerDialog } from "@/components/evaluators/UseCasePickerDialog";
 import type { TextKind } from "@/components/evaluators/EvaluatorTypeQuestions";
 import { EVALUATOR_USE_CASE_OPTIONS } from "@/components/evaluators/evaluatorUseCases";
-import { defaultBinaryLabel } from "@/lib/binaryLabels";
+import {
+  binaryRows,
+  binaryScaleWasEdited,
+  ratingRows,
+  scaleToSave,
+  type ScaleRow,
+} from "@/lib/evaluatorScale";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
 import {
   defaultEvaluatorName,
   isReservedEvaluatorName,
   reservedEvaluatorNameError,
 } from "@/lib/evaluatorNames";
-
-// Build the output_config payload for a binary evaluator. We only send a
-// `scale` when the user has actually overridden at least one label or
-// description — otherwise the backend defaults (Pass/Fail-shaped) stay in
-// effect.
-function buildBinaryOutputConfig(rows: BinaryScaleRow[]): {
-  output_config?: {
-    scale: { value: boolean; name: string; description?: string }[];
-  };
-} {
-  const hasAnyOverride = rows.some(
-    (r) => r.name.trim().length > 0 || r.description.trim().length > 0,
-  );
-  if (!hasAnyOverride) return {};
-  return {
-    output_config: {
-      scale: rows.map((r) => ({
-        value: r.value,
-        name: r.name.trim() || defaultBinaryLabel(r.value),
-        ...(r.description.trim() ? { description: r.description.trim() } : {}),
-      })),
-    },
-  };
-}
 
 const EVALUATOR_TYPE_TO_DATA_TYPE: Record<EvaluatorType, "text" | "audio"> = {
   tts: "audio",
@@ -131,9 +113,7 @@ export function CreateEvaluatorFlow({
     "binary" | "rating"
   >("binary");
   const [newEvaluatorScale, setNewEvaluatorScale] =
-    useState<{ value: number; name: string; description: string }[]>(
-      initialScale(),
-    );
+    useState<ScaleRow<number>[]>(initialScale());
   const [newEvaluatorBinaryScale, setNewEvaluatorBinaryScale] =
     useState<BinaryScaleRow[]>(defaultBinaryScale());
 
@@ -188,23 +168,9 @@ export function CreateEvaluatorFlow({
           });
         }
         if (outputType === "rating" && scale && scale.length >= 2) {
-          setNewEvaluatorScale(
-            scale.map((row) => ({
-              value: typeof row.value === "number" ? row.value : 0,
-              name: row.name ?? "",
-              description: row.description ?? "",
-            })),
-          );
+          setNewEvaluatorScale(ratingRows(scale));
         } else if (outputType === "binary" && scale) {
-          const rows = scale.map((row) => ({
-            value: Boolean(row.value),
-            name: row.name ?? "",
-            description: row.description ?? "",
-          }));
-          setNewEvaluatorBinaryScale([
-            ...rows.filter((r) => r.value),
-            ...rows.filter((r) => !r.value),
-          ]);
+          setNewEvaluatorBinaryScale(binaryRows(scale));
         }
         return;
       }
@@ -294,13 +260,7 @@ export function CreateEvaluatorFlow({
         data.output_config?.scale &&
         data.output_config.scale.length >= 2
       ) {
-        setNewEvaluatorScale(
-          data.output_config.scale.map((row) => ({
-            value: typeof row.value === "number" ? row.value : 0,
-            name: row.name ?? "",
-            description: row.description ?? "",
-          })),
-        );
+        setNewEvaluatorScale(ratingRows(data.output_config.scale));
       }
     } catch (err) {
       reportError("Error prefilling default prompt:", err);
@@ -385,18 +345,14 @@ export function CreateEvaluatorFlow({
                 }
               : {}),
             ...(newEvaluatorOutputType === "rating"
-              ? {
-                  output_config: {
-                    scale: newEvaluatorScale.map((row) => ({
-                      value: row.value,
-                      name: row.name.trim(),
-                      ...(row.description.trim()
-                        ? { description: row.description.trim() }
-                        : {}),
-                    })),
-                  },
-                }
-              : buildBinaryOutputConfig(newEvaluatorBinaryScale)),
+              ? { output_config: { scale: scaleToSave(newEvaluatorScale) } }
+              : binaryScaleWasEdited(newEvaluatorBinaryScale)
+                ? {
+                    output_config: {
+                      scale: scaleToSave(newEvaluatorBinaryScale),
+                    },
+                  }
+                : {}),
           },
         }),
       });
