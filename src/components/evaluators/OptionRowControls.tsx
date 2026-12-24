@@ -50,8 +50,9 @@ export function useRowOrder<T>(rows: T[], onChange: (rows: T[]) => void) {
       onDragStart: (e: DragEvent) => {
         setFrom(idx);
         e.dataTransfer.effectAllowed = "move";
-        // Firefox needs data set or the drag is cancelled.
-        e.dataTransfer.setData("text/plain", String(idx));
+        // Firefox needs data set or the drag is cancelled. Not plain text, or
+        // letting go over a text box would type it there.
+        e.dataTransfer.setData("application/x-option-row", String(idx));
         const row = e.currentTarget.closest("[data-option-row]");
         if (row) e.dataTransfer.setDragImage(row, 0, 0);
       },

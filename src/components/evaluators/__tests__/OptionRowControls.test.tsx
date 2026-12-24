@@ -46,7 +46,13 @@ const dataTransfer = () => ({
 describe("changing the order of the options", () => {
   it("moves a dragged row to where it is dropped", () => {
     render(<Rating />);
-    fireEvent.dragStart(handles()[2], { dataTransfer: dataTransfer() });
+    const carried = dataTransfer();
+    fireEvent.dragStart(handles()[2], { dataTransfer: carried });
+    // Plain text would be typed into any text box the row is let go over.
+    expect(carried.setData).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^text/),
+      expect.anything(),
+    );
     const first = rowOf(handles()[0]);
     fireEvent.dragOver(first, { dataTransfer: dataTransfer() });
     expect(first).toHaveClass("ring-2");
