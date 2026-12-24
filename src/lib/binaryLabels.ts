@@ -92,6 +92,15 @@ export function toRatingScale(
     }));
 }
 
+/** The scores a rating evaluator offers, lowest first. */
+export function ratingScores(
+  scale: readonly BinaryScaleEntryLike[] | null | undefined,
+): number[] {
+  return (toRatingScale(scale) ?? [])
+    .map((e) => e.value)
+    .sort((a, b) => a - b);
+}
+
 export type RatingOption = {
   value: number;
   name?: string | null;

@@ -19,6 +19,7 @@ import {
   useSearchParams,
 } from "@/lib/nav";
 import { toast } from "sonner";
+import { ratingScores } from "@/lib/binaryLabels";
 import { parseBackendErrorMessage } from "@/lib/parseBackendError";
 import {
   AddTestDialog,
@@ -3693,6 +3694,7 @@ function LabellingTaskPageInner() {
             output_type: e.output_type ?? null,
             scale_min: typeof e.scale_min === "number" ? e.scale_min : null,
             scale_max: typeof e.scale_max === "number" ? e.scale_max : null,
+            scale_values: ratingScores(e.output_config?.scale),
           }))}
           onClose={() => setBulkUploadSttOpen(false)}
           onSuccess={async (count, withAnnotations) => {
@@ -3734,6 +3736,7 @@ function LabellingTaskPageInner() {
             output_type: e.output_type ?? null,
             scale_min: typeof e.scale_min === "number" ? e.scale_min : null,
             scale_max: typeof e.scale_max === "number" ? e.scale_max : null,
+            scale_values: ratingScores(e.output_config?.scale),
           }))}
           onClose={() => setBulkUploadConversationOpen(false)}
           onSuccess={async (count, withAnnotations) => {
@@ -3763,6 +3766,7 @@ function LabellingTaskPageInner() {
             output_type: e.output_type ?? null,
             scale_min: typeof e.scale_min === "number" ? e.scale_min : null,
             scale_max: typeof e.scale_max === "number" ? e.scale_max : null,
+            scale_values: ratingScores(e.output_config?.scale),
           }))}
           onClose={() => setBulkUploadLlmOpen(false)}
           onSuccess={async (count, withAnnotations) => {
@@ -4088,6 +4092,7 @@ function LabellingTaskPageInner() {
             output_type: e.output_type ?? null,
             scale_min: typeof e.scale_min === "number" ? e.scale_min : null,
             scale_max: typeof e.scale_max === "number" ? e.scale_max : null,
+            scale_values: ratingScores(e.output_config?.scale),
           }))}
           onClose={() => setBulkUploadLlmGeneralOpen(false)}
           onSuccess={async (count, withAnnotations) => {

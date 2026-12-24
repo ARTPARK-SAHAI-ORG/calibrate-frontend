@@ -23,6 +23,7 @@ import {
   evaluatorReasoningColumn,
   annotationColumnsError,
   evaluatorValueColumn,
+  evaluatorValueHint,
   findHeaderKey,
   parseAnnotationCell,
   parseApiError,
@@ -50,6 +51,8 @@ export type BulkLinkedEvaluator = {
   output_type: "binary" | "rating" | null;
   scale_min: number | null;
   scale_max: number | null;
+  /** The scores a rating offers, such as 1, 3 and 5. */
+  scale_values?: number[];
   // Only a "tool-call" evaluator scores a tool call row, and only the others
   // score the rest, so a variable is required only on rows its evaluator scores.
   evaluator_type?: string | null;
@@ -204,6 +207,7 @@ export function BulkUploadItemsDialog({
       output_type: e.output_type,
       scale_min: e.scale_min,
       scale_max: e.scale_max,
+      scale_values: e.scale_values,
     }),
   );
 
@@ -650,14 +654,7 @@ export function BulkUploadItemsDialog({
 
     if (uploadAnnotations && annotationEvaluatorsMeta.length > 0) {
       for (const e of annotationEvaluatorsMeta) {
-        const range =
-          e.output_type === "binary"
-            ? "true/false"
-            : e.output_type === "rating" &&
-                typeof e.scale_min === "number" &&
-                typeof e.scale_max === "number"
-              ? `any value between ${e.scale_min}-${e.scale_max}`
-              : "value";
+        const range = evaluatorValueHint(e);
         columns.push({
           name: evaluatorValueColumn(e.name),
           description: `(optional) Value for the "${e.name}" evaluator (${range}). Leave blank on rows this evaluator was not labelled for.`,
