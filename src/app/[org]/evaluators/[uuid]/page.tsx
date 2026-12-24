@@ -46,16 +46,15 @@ import {
   defaultBinaryScale,
   type BinaryScaleRow,
 } from "@/components/evaluators/BinaryScaleEditor";
-import { parseBackendErrorMessage } from "@/lib/parseBackendError";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
 import {
   binaryRows,
   binaryScaleWasEdited,
   ratingRows,
-  scaleChange,
   scaleToSave,
   type ScaleRow,
 } from "@/lib/evaluatorScale";
+import { useScaleDisplaySave } from "@/components/evaluators/useScaleDisplaySave";
 import { VersionCard } from "@/components/evaluators/VersionCard";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
 import { VARIABLE_COLORS } from "@/lib/variableChip";
@@ -70,7 +69,6 @@ import {
   canDeleteEvaluator,
   deleteEvaluator as deleteEvaluatorRequest,
   deleteEvaluatorVersion,
-  saveScaleDisplay,
   supportsEvaluatorVariables,
 } from "@/lib/evaluatorApi";
 
@@ -580,66 +578,29 @@ function EvaluatorDetailPageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evaluator, searchParams, activeTab]);
 
-  // Order and colours do not change what the evaluator judges, so an edit to
-  // only those is written on the current version instead of making a new one.
-  const editedRows =
-    evaluator?.output_type === "rating"
-      ? newVersionScale
-      : newVersionBinaryScale;
-  const savesToCurrentVersion =
-    !!newVersionBase &&
-    newVersionBase.uuid === liveVersionOf(evaluator)?.uuid &&
-    (savedNewVersionJudgeModel?.id ?? "") ===
-      (newVersionBase.judge_model ?? "") &&
-    newVersionSystemPrompt.trim() ===
-      (newVersionBase.system_prompt ?? "").trim() &&
-    (newVersionBase.variables ?? []).every(
-      (v) =>
-        (newVersionVariableDescriptions[v.name] ?? "").trim() ===
-        (v.description ?? "").trim(),
-    ) &&
-    scaleChange(
-      evaluator?.output_type === "rating"
-        ? ratingRows(newVersionBase.output_config?.scale)
-        : binaryRows(newVersionBase.output_config?.scale),
-      editedRows,
-    ) === "display";
-
-  const saveOrderAndColours = async () => {
-    if (!backendAccessToken || !newVersionBase) return;
-    setNewVersionSaving(true);
-    try {
-      const saved = await saveScaleDisplay(
-        uuid,
-        newVersionBase.uuid,
-        editedRows,
-        backendAccessToken,
-      );
-      setEvaluator(
-        (prev) =>
-          prev && {
-            ...prev,
-            versions: prev.versions?.map((v) =>
-              v.uuid === newVersionBase.uuid
-                ? { ...v, output_config: saved.output_config }
-                : v,
-            ),
-          },
-      );
-      setSelectedVersionUuid(newVersionBase.uuid);
+  const {
+    onlyDisplayChanged: savesToCurrentVersion,
+    save: saveOrderAndColours,
+  } = useScaleDisplaySave({
+    evaluator,
+    base: newVersionBase,
+    form: {
+      judgeModelId: savedNewVersionJudgeModel?.id,
+      systemPrompt: newVersionSystemPrompt,
+      variableDescriptions: newVersionVariableDescriptions,
+      rows:
+        evaluator?.output_type === "rating"
+          ? newVersionScale
+          : newVersionBinaryScale,
+    },
+    accessToken: backendAccessToken,
+    setSaving: setNewVersionSaving,
+    onSaved: (versions) => {
+      setEvaluator((prev) => prev && { ...prev, versions });
+      setSelectedVersionUuid(newVersionBase?.uuid ?? null);
       setNewVersionOpen(false);
-    } catch (err) {
-      reportError("Error saving the order and colours:", err);
-      toast.error(
-        parseBackendErrorMessage(
-          err,
-          "Could not save the order and colours. Try again.",
-        ),
-      );
-    } finally {
-      setNewVersionSaving(false);
-    }
-  };
+    },
+  });
 
   const createNewVersion = async () => {
     if (!backendAccessToken || !uuid || !evaluator) return;
