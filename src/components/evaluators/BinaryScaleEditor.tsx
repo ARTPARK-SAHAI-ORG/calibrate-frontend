@@ -4,6 +4,7 @@ import type { ScaleRow } from "@/lib/evaluatorScale";
 import {
   DragHandle,
   OptionColorPicker,
+  ReverseOrderButton,
   useRowOrder,
 } from "./OptionRowControls";
 
@@ -32,9 +33,10 @@ export function BinaryScaleEditor({ rows, onChange }: Props) {
 
   return (
     <div>
-      <label className="block text-xs md:text-sm font-medium mb-1">
-        Labels
-      </label>
+      <div className="flex items-center justify-between gap-3 mb-1">
+        <label className="block text-xs md:text-sm font-medium">Labels</label>
+        <ReverseOrderButton onClick={() => onChange([...rows].reverse())} />
+      </div>
       <p className="text-xs md:text-sm text-muted-foreground mb-2">
         Set the labels shown for Yes/No across the task. Drag a row to change
         the order annotators see.

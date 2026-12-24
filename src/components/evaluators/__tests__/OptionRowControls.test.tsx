@@ -62,6 +62,26 @@ describe("changing the order of the options", () => {
     expect(first).not.toHaveClass("ring-2");
   });
 
+  it("reverses the whole list in one click, and back again", async () => {
+    const user = setupUser();
+    const { unmount } = render(<Rating />);
+    const reverse = () =>
+      user.click(screen.getByRole("button", { name: "Reverse the order" }));
+    await reverse();
+    expect(names()).toEqual(["Good", "Okay", "Bad"]);
+    // Each score moves with its name.
+    expect(
+      screen.getAllByRole<HTMLInputElement>("spinbutton").map((el) => el.value),
+    ).toEqual(["3", "2", "1"]);
+    await reverse();
+    expect(names()).toEqual(["Bad", "Okay", "Good"]);
+    unmount();
+
+    render(<YesNo />);
+    await reverse();
+    expect(names()).toEqual(["No", "Yes"]);
+  });
+
   it("changes nothing when dropped on itself, let go elsewhere, or not a row", () => {
     render(<Rating />);
     const first = rowOf(handles()[0]);

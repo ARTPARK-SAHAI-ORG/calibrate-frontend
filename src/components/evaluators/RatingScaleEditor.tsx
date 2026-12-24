@@ -6,6 +6,7 @@ import { ratingRank, scaleBounds, type RatingRank } from "@/lib/ratingRank";
 import {
   DragHandle,
   OptionColorPicker,
+  ReverseOrderButton,
   useRowOrder,
 } from "./OptionRowControls";
 
@@ -100,9 +101,12 @@ export function RatingScaleEditor<T extends RatingScaleRow>({
 
   return (
     <div>
-      <label className="block text-xs md:text-sm font-medium mb-1">
-        Rating scale <span className="text-red-500">*</span>
-      </label>
+      <div className="flex items-center justify-between gap-3 mb-1">
+        <label className="block text-xs md:text-sm font-medium">
+          Rating scale <span className="text-red-500">*</span>
+        </label>
+        <ReverseOrderButton onClick={() => onChange([...rows].reverse())} />
+      </div>
       <p className="text-xs md:text-sm text-muted-foreground mb-2">
         {description}. Drag a row to change the order annotators see.
       </p>
