@@ -155,6 +155,7 @@ describe("AssignAnnotatorsDialog", () => {
     await user.click(assign);
     expect(onConfirm).toHaveBeenCalledWith(["a-9"], ["ev-1", "ev-2"], {
       comments_enabled: true,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "optional", "ev-2": "optional" },
     });
   });
@@ -434,6 +435,7 @@ describe("AssignAnnotatorsDialog", () => {
     await waitFor(() =>
       expect(onConfirm).toHaveBeenCalledWith(["a-1"], [], {
         comments_enabled: true,
+        show_rating_scores: true,
         evaluator_reasoning_modes: {},
       }),
     );
@@ -496,6 +498,7 @@ describe("AssignAnnotatorsDialog", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(onConfirm).toHaveBeenCalledWith(["a-1"], ["ev-1", "ev-2"], {
       comments_enabled: true,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "optional", "ev-2": "optional" },
     });
   });
@@ -518,6 +521,7 @@ describe("AssignAnnotatorsDialog", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(onConfirm).toHaveBeenCalledWith(["a-1"], ["ev-1"], {
       comments_enabled: true,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "optional" },
     });
   });
@@ -766,8 +770,44 @@ describe("AssignAnnotatorsDialog", () => {
     // Each label keeps its own choice, sent under its own id.
     expect(onConfirm).toHaveBeenCalledWith(["a-1"], ["ev-1", "ev-2"], {
       comments_enabled: false,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "required", "ev-2": "hidden" },
     });
+  });
+
+  const ratingScores = () =>
+    screen.queryByRole("group", {
+      name: "Show the scores for rating-style label options",
+    });
+
+  it("offers the rating scores choice only while a rating label is picked, and sends it", async () => {
+    const user = setupUser();
+    mockedApiClient.mockResolvedValue(annotators);
+    const { onConfirm } = renderDialog({
+      evaluators: [
+        { ...evaluators[0], output_type: "binary" },
+        { ...evaluators[1], output_type: "rating" },
+      ],
+    });
+    await user.click(await screen.findByText("Alice"));
+    expect(within(ratingScores()!).getByLabelText("Yes")).toBeChecked();
+
+    await user.click(screen.getByRole("checkbox", { name: /Fluency/ }));
+    expect(ratingScores()).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Fluency/ }));
+
+    await user.click(within(ratingScores()!).getByLabelText("No"));
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    expect(onConfirm.mock.calls[0][2].show_rating_scores).toBe(false);
+  });
+
+  it("does not offer the rating scores choice when no label is a rating", async () => {
+    mockedApiClient.mockResolvedValue(annotators);
+    renderDialog({
+      evaluators: evaluators.map((ev) => ({ ...ev, output_type: "binary" })),
+    });
+    await screen.findByText("Alice");
+    expect(ratingScores()).not.toBeInTheDocument();
   });
 
   it("copies one label's choice to all labels, including an unticked one", async () => {
@@ -917,6 +957,7 @@ describe("AssignAnnotatorsDialog", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(onConfirm).toHaveBeenCalledWith(["a-1"], ["ev-1"], {
       comments_enabled: true,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "required" },
     });
   });
@@ -939,7 +980,7 @@ describe("AssignAnnotatorsDialog", () => {
     mockedApiClient.mockResolvedValue(annotators);
     const props = {
       accessToken: "tok",
-      evaluators,
+      evaluators: evaluators.map((ev) => ({ ...ev, output_type: "rating" })),
       hasToolCallItems: false,
       hasNonToolCallItems: true,
       onClose: jest.fn(),
@@ -956,6 +997,7 @@ describe("AssignAnnotatorsDialog", () => {
       ).getByLabelText("No"),
     );
     await user.selectOptions(reasoningOn("Relevance"), "Required");
+    await user.click(within(ratingScores()!).getByLabelText("No"));
 
     rerender(<AssignAnnotatorsDialog isOpen={false} {...props} />);
     rerender(<AssignAnnotatorsDialog isOpen {...props} />);
@@ -969,6 +1011,7 @@ describe("AssignAnnotatorsDialog", () => {
       ).getByLabelText("Yes"),
     ).toBeChecked();
     expect(reasoningOn("Relevance")).toHaveValue("optional");
+    expect(within(ratingScores()!).getByLabelText("Yes")).toBeChecked();
   });
 });
 

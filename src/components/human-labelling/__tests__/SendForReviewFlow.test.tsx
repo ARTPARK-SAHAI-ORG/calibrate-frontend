@@ -161,6 +161,7 @@ describe("SendForReviewFlow", () => {
       evaluator_ids: ["ev-1"],
       item_ids: ["item-1", "item-3"],
       comments_enabled: true,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "optional" },
     });
 
@@ -189,6 +190,7 @@ describe("SendForReviewFlow", () => {
       evaluator_ids: ["ev-1"],
       item_ids: ["item-1", "item-2", "item-3"],
       comments_enabled: true,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "optional" },
     });
   });
@@ -216,6 +218,7 @@ describe("SendForReviewFlow", () => {
     await waitForCreateCall();
     expect(createCall()![2].body).toMatchObject({
       comments_enabled: false,
+      show_rating_scores: true,
       evaluator_reasoning_modes: { "ev-1": "required" },
     });
   });
