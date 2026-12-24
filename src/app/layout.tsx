@@ -61,23 +61,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${geistMono.variable} ${dmSans.variable} antialiased`}>
+      <body
+        className={`${geistMono.variable} ${dmSans.variable} antialiased`}
+      >
         <SessionProvider>
           <OrganizationBootstrapper />
           <OnboardingTour />
           <FloatingButtonProvider>{children}</FloatingButtonProvider>
         </SessionProvider>
-        <Toaster
-          richColors
-          position="top-right"
-          closeButton
-          toastOptions={{
-            classNames: {
-              title: "text-sm! font-semibold!",
-              description: "mt-0.5 text-xs! text-neutral-700!",
-            },
-          }}
-        />
+        <Toaster richColors position="top-right" closeButton />
         <Analytics />
         {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
           <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />

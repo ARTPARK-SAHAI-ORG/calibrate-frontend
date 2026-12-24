@@ -364,14 +364,6 @@ export function AssignAnnotatorsDialog({
     org !== undefined && Object.keys(newDefaults).length > 0;
   const settingsLocked = submitting || saving !== null;
 
-  const updateDefaults = () =>
-    save(
-      newDefaults,
-      modes.size > 1
-        ? "Reasoning was not updated because it is not the same for every label"
-        : undefined,
-    );
-
   const handleConfirm = async () => {
     if (picked.size === 0 || !evaluatorSelectionValid || submitting) return;
     setSubmitting(true);
@@ -847,7 +839,7 @@ export function AssignAnnotatorsDialog({
             </p>
             <button
               type="button"
-              onClick={updateDefaults}
+              onClick={() => save(newDefaults)}
               disabled={settingsLocked}
               className="h-10 px-4 rounded-md text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
             >

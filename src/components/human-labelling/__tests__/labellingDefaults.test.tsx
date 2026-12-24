@@ -97,9 +97,7 @@ describe("the Settings tab", () => {
     expect(radio(SCORES, "No")).toBeDisabled();
     expect(toast.success).not.toHaveBeenCalled();
     await finish();
-    expect(toast.success).toHaveBeenCalledWith("Settings updated", {
-      description: undefined,
-    });
+    expect(toast.success).toHaveBeenCalledWith("Settings updated");
     expect(radio(COMMENTS, "No")).toBeChecked();
 
     await user.click(radio(SCORES, "No"));
@@ -216,9 +214,7 @@ describe("the Assign annotators window", () => {
     expect(screen.getByRole("button", { name: "Updating..." })).toBeDisabled();
     await finish();
     expect(screen.queryByText(CALLOUT)).not.toBeInTheDocument();
-    expect(toast.success).toHaveBeenCalledWith("Settings updated", {
-      description: undefined,
-    });
+    expect(toast.success).toHaveBeenCalledWith("Settings updated");
     expect(radio(COMMENTS, "No")).toBeChecked();
     expect(onConfirm).not.toHaveBeenCalled();
   });
@@ -239,7 +235,7 @@ describe("the Assign annotators window", () => {
     expect(screen.queryByText(CALLOUT)).not.toBeInTheDocument();
   });
 
-  it("leaves the reasoning default alone, and says so, when labels do not share one", async () => {
+  it("sends only what changed when the labels do not share one reasoning choice", async () => {
     const finish = holdSave();
     const { user } = await open();
     await user.selectOptions(reasoningOn("Tone"), "Required");
@@ -249,10 +245,7 @@ describe("the Assign annotators window", () => {
       settings: { labelling_jobs: { comments_enabled: false } },
     });
     await finish();
-    expect(toast.success).toHaveBeenCalledWith("Settings updated", {
-      description:
-        "Reasoning was not updated because it is not the same for every label",
-    });
+    expect(toast.success).toHaveBeenCalledWith("Settings updated");
     expect(reasoningOn("Tone")).toHaveValue("required");
   });
 

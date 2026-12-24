@@ -113,15 +113,15 @@ export function useLabellingDefaults(accessToken: string | null | undefined) {
   // What is being saved now, null when nothing is.
   const [saving, setSaving] = useState<Partial<LabellingDefaults> | null>(null);
 
-  /** Saves only what it is given. `note` is a second line in the message. */
-  const save = async (changes: Partial<LabellingDefaults>, note?: string) => {
+  /** Saves only what it is given. */
+  const save = async (changes: Partial<LabellingDefaults>) => {
     if (!org) return;
     setSaving(changes);
     try {
       await updateOrganization(org.uuid, {
         settings: { labelling_jobs: changes },
       });
-      toast.success("Settings updated", { description: note });
+      toast.success("Settings updated");
     } catch (err) {
       toast.error(
         parseBackendErrorMessage(err, "Failed to update the settings"),
