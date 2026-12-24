@@ -48,7 +48,7 @@ import {
   writeUrlParam,
 } from "./valueFilterUrl";
 import { scheduleScrollToFirstFieldError } from "./scrollToFieldError";
-import type { ReasoningMode } from "./AssignAnnotatorsDialog";
+import type { ReasoningMode } from "@/lib/orgs";
 import type { ReviewItem } from "./SendForReviewFlow";
 import { buildJobHumanScoreCards, readSavedValue } from "./jobHumanScores";
 import type { EvaluatorScoreCard } from "./EvaluatorScoreCards";

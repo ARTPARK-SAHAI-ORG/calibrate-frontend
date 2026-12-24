@@ -1,7 +1,7 @@
 "use client";
 
 import { ratingRank } from "@/lib/ratingRank";
-import type { ReasoningMode } from "@/components/human-labelling/AssignAnnotatorsDialog";
+import type { ReasoningMode } from "@/lib/orgs";
 import { Tooltip } from "@/components/Tooltip";
 import { ErrorNote } from "@/components/ui";
 
