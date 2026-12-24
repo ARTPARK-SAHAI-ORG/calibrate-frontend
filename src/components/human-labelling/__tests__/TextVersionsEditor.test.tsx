@@ -1,8 +1,14 @@
 import { useState } from "react";
 import { fireEvent, render, screen, setupUser, waitFor } from "@/test-utils";
-import type { TurnExtras } from "@/lib/messageVersions";
 import {
+  changeVersion,
+  versionTags,
+  type TurnExtras,
+} from "@/lib/messageVersions";
+import {
+  TAKEN_MESSAGE,
   TextVersionsEditor,
+  VersionNamesRow,
   sameExtras,
   versionsComplete,
 } from "../TextVersionsEditor";
@@ -11,24 +17,37 @@ function Harness({
   initial,
   onChange,
   onPendingChange,
+  onNamePendingChange,
 }: {
   initial: TurnExtras;
   onChange?: (next: TurnExtras) => void;
   onPendingChange?: (pending: boolean) => void;
+  onNamePendingChange?: (pending: boolean) => void;
 }) {
   const [extras, setExtras] = useState(initial);
+  const change = (next: TurnExtras) => {
+    setExtras(next);
+    onChange?.(next);
+  };
   return (
-    <TextVersionsEditor
-      field="input"
-      extras={extras}
-      onChange={(next) => {
-        setExtras(next);
-        onChange?.(next);
-      }}
-      onPendingChange={onPendingChange}
-    >
-      <textarea aria-label="Main text" defaultValue="Summarise this" />
-    </TextVersionsEditor>
+    <>
+      <VersionNamesRow
+        turns={[extras]}
+        removeFrom="every message"
+        onRename={(from, to) => change(changeVersion(extras, from, to))}
+        onRemove={(name) => change(changeVersion(extras, name, null))}
+        onPendingChange={onNamePendingChange}
+      />
+      <TextVersionsEditor
+        field="input"
+        extras={extras}
+        tags={versionTags([extras])}
+        onChange={change}
+        onPendingChange={onPendingChange}
+      >
+        <textarea aria-label="Main text" defaultValue="Summarise this" />
+      </TextVersionsEditor>
+    </>
   );
 }
 
@@ -37,10 +56,21 @@ const START: TurnExtras = {
   versions: { Hindi: "इसका सार दो", Tamil: "சுருக்கவும்" },
 };
 
+// The names in the row at the top, read off their buttons.
 const names = () =>
   screen
-    .getAllByLabelText("Version name")
-    .map((i) => (i as HTMLInputElement).value);
+    .queryAllByRole("button", { name: /^Rename / })
+    .map((b) => b.getAttribute("aria-label")!.replace("Rename ", ""));
+
+type User = ReturnType<typeof setupUser>;
+
+async function typeName(user: User, from: string, to: string) {
+  await user.click(screen.getByRole("button", { name: `Rename ${from}` }));
+  const input = screen.getByLabelText("Version name");
+  await user.clear(input);
+  if (to) await user.type(input, to);
+  return input;
+}
 
 describe("versionsComplete and sameExtras", () => {
   it("needs text in every version", () => {
@@ -105,33 +135,38 @@ describe("TextVersionsEditor", () => {
     expect(heading).toHaveValue("English");
   });
 
-  it("renames a version with its tick and keeps the order", async () => {
+  it("renames a version with its tick or Enter, keeping the order", async () => {
     const user = setupUser();
     render(<Harness initial={START} />);
-    const first = screen.getAllByLabelText("Version name")[0];
-    await user.clear(first);
-    await user.type(first, "Hindi (formal){Enter}");
+    await typeName(user, "Hindi", "Hindi (formal){Enter}");
     expect(names()).toEqual(["Hindi (formal)", "Tamil"]);
+    await typeName(user, "Tamil", "Telugu");
+    await user.click(
+      screen.getByRole("button", { name: "Confirm version name" }),
+    );
+    expect(names()).toEqual(["Hindi (formal)", "Telugu"]);
+    // The name under the text follows the row.
+    expect(screen.getAllByText("Telugu")).toHaveLength(2);
   });
 
   it("refuses a name another version already has", async () => {
     const user = setupUser();
     render(<Harness initial={START} />);
-    const first = screen.getAllByLabelText("Version name")[0];
-    await user.clear(first);
-    await user.type(first, "Tamil");
-    expect(screen.getByText("The heading or another version already has this name")).toBeInTheDocument();
+    await typeName(user, "Hindi", "Tamil");
+    expect(screen.getByText(TAKEN_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm version name" })).toBeDisabled();
     await user.keyboard("{Enter}");
     await user.click(screen.getByRole("button", { name: "Cancel version name" }));
     expect(names()).toEqual(["Hindi", "Tamil"]);
   });
 
-  it("drops a blank name instead of applying it", async () => {
+  it("puts the name back when it is left blank or on Escape", async () => {
     const user = setupUser();
     render(<Harness initial={START} />);
-    await user.clear(screen.getAllByLabelText("Version name")[0]);
+    await typeName(user, "Hindi", "");
     await user.click(screen.getByRole("button", { name: "Confirm version name" }));
+    expect(names()).toEqual(["Hindi", "Tamil"]);
+    await typeName(user, "Hindi", "X{Escape}");
     expect(names()).toEqual(["Hindi", "Tamil"]);
   });
 
@@ -140,23 +175,23 @@ describe("TextVersionsEditor", () => {
     const onChange = jest.fn();
     render(<Harness initial={START} onChange={onChange} />);
 
-    await user.click(screen.getAllByRole("button", { name: "Remove version" })[1]);
-    expect(screen.getByText('Remove "Tamil" from the input?')).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove Tamil" }));
+    expect(screen.getByText('Remove "Tamil" from every message?')).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(names()).toEqual(["Hindi", "Tamil"]);
 
-    await user.click(screen.getAllByRole("button", { name: "Remove version" })[1]);
+    await user.click(screen.getByRole("button", { name: "Remove Tamil" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(names()).toEqual(["Hindi"]);
 
-    await user.click(screen.getByRole("button", { name: "Remove version" }));
+    await user.click(screen.getByRole("button", { name: "Remove Hindi" }));
     await user.click(
       document.querySelector(".fixed.inset-0 > .bg-black\\/30") as HTMLElement,
     );
     expect(names()).toEqual(["Hindi"]);
-    await user.click(screen.getByRole("button", { name: "Remove version" }));
+    await user.click(screen.getByRole("button", { name: "Remove Hindi" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.queryByLabelText("Version name")).not.toBeInTheDocument();
+    expect(screen.queryByText("Versions")).not.toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith({ label: "English" });
   });
 
@@ -170,11 +205,11 @@ describe("TextVersionsEditor", () => {
     expect(screen.queryByText("Version cannot be empty")).not.toBeInTheDocument();
   });
 
-  it("reports when a typed heading or name is waiting for its tick", async () => {
+  it("reports when a typed heading is waiting for its tick", async () => {
     const user = setupUser();
     const onPendingChange = jest.fn();
     render(<Harness initial={START} onPendingChange={onPendingChange} />);
-    await user.type(screen.getAllByLabelText("Version name")[0], "X");
+    await user.type(screen.getByLabelText("Heading for the input"), "X");
     expect(onPendingChange).toHaveBeenLastCalledWith(true);
     await user.keyboard("{Escape}");
     expect(onPendingChange).toHaveBeenLastCalledWith(false);
@@ -197,7 +232,7 @@ describe("TextVersionsEditor", () => {
     render(<Harness initial={{ versions: { Hindi: "x" } }} onChange={onChange} />);
     await user.click(screen.getByLabelText("Heading for the input"));
     await user.keyboard("{Enter}");
-    await user.click(screen.getByLabelText("Version name"));
+    await user.click(screen.getByRole("button", { name: "Rename Hindi" }));
     await user.keyboard("{Enter}");
     await user.type(screen.getByLabelText("Heading for the input"), " {Enter}");
     expect(onChange).not.toHaveBeenCalled();
@@ -249,62 +284,39 @@ describe("TextVersionsEditor", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renames a version on a text with no heading", async () => {
-    const user = setupUser();
-    const onChange = jest.fn();
-    render(<Harness initial={{ versions: { Hindi: "x" } }} onChange={onChange} />);
-    const name = screen.getByLabelText("Version name");
-    await user.clear(name);
-    await user.type(name, "Marathi{Enter}");
-    expect(onChange).toHaveBeenLastCalledWith({ versions: { Marathi: "x" } });
-  });
 });
 
-describe("TextVersionsEditor version name drafts", () => {
-  it("treats a name typed back to the original as unchanged", async () => {
-    const user = setupUser();
-    const onPendingChange = jest.fn();
-    render(<Harness initial={START} onPendingChange={onPendingChange} />);
-    await user.type(screen.getAllByLabelText("Version name")[0], "x{Backspace} ");
-    expect(
-      screen.queryByRole("button", { name: "Confirm version name" }),
-    ).not.toBeInTheDocument();
-    expect(onPendingChange).toHaveBeenLastCalledWith(true);
-    await user.click(screen.getByLabelText("Main text"));
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+describe("VersionNamesRow", () => {
+  it("draws nothing when no message has a version", () => {
+    render(<Harness initial={{ label: "English" }} />);
+    expect(screen.queryByText("Versions")).not.toBeInTheDocument();
   });
 
-  it("keeps a changed name typed when the field loses focus", async () => {
+  it("reports a typed name until it is applied, put back, removed or gone", async () => {
     const user = setupUser();
-    const onPendingChange = jest.fn();
-    render(<Harness initial={START} onPendingChange={onPendingChange} />);
-    await user.type(screen.getAllByLabelText("Version name")[0], "X");
-    await user.click(screen.getByLabelText("Main text"));
-    expect(onPendingChange).toHaveBeenLastCalledWith(true);
-    expect(names()).toEqual(["HindiX", "Tamil"]);
-  });
-
-  it("drops a version's typed name when the version is removed", async () => {
-    const user = setupUser();
-    const onPendingChange = jest.fn();
-    render(<Harness initial={START} onPendingChange={onPendingChange} />);
-    await user.type(screen.getAllByLabelText("Version name")[0], "X");
-    await user.click(screen.getAllByRole("button", { name: "Remove version" })[0]);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(names()).toEqual(["Tamil"]);
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
-  });
-
-  it("stops reporting a typed name once the editor is gone", async () => {
-    const user = setupUser();
-    const onPendingChange = jest.fn();
+    const onPending = jest.fn();
     const { rerender } = render(
-      <Harness initial={START} onPendingChange={onPendingChange} />,
+      <Harness initial={START} onNamePendingChange={onPending} />,
     );
-    await user.type(screen.getAllByLabelText("Version name")[0], "X");
-    expect(onPendingChange).toHaveBeenLastCalledWith(true);
+    const input = await typeName(user, "Hindi", "HindiX");
+    expect(onPending).toHaveBeenLastCalledWith(true);
+    // Leaving the field keeps what was typed.
+    await user.click(screen.getByLabelText("Main text"));
+    expect(input).toHaveValue("HindiX");
+    await user.type(input, "{Backspace}");
+    expect(onPending).toHaveBeenLastCalledWith(false);
+    await user.type(input, "Y");
+    expect(onPending).toHaveBeenLastCalledWith(true);
     rerender(<></>);
-    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    expect(onPending).toHaveBeenLastCalledWith(false);
+  });
+
+  it("ignores Enter while a word is still being typed with an input method", async () => {
+    const user = setupUser();
+    render(<Harness initial={START} />);
+    const input = await typeName(user, "Hindi", "X");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(input).toBeInTheDocument();
   });
 });
 
@@ -315,7 +327,7 @@ describe("TextVersionsEditor remove question keys", () => {
     window.addEventListener("keydown", behind);
     try {
       render(<Harness initial={START} />);
-      await user.click(screen.getAllByRole("button", { name: "Remove version" })[0]);
+      await user.click(screen.getByRole("button", { name: "Remove Hindi" }));
       fireEvent.keyDown(document.body, { key: "ArrowRight" });
       expect(behind).not.toHaveBeenCalled();
       fireEvent.keyDown(document.body, { key: "Escape" });
@@ -348,9 +360,7 @@ describe("TextVersionsEditor heading and version names stay apart", () => {
     const user = setupUser();
     const onChange = jest.fn();
     render(<Harness initial={START} onChange={onChange} />);
-    const name = screen.getAllByLabelText("Version name")[0];
-    await user.clear(name);
-    await user.type(name, "English{Enter}");
+    await typeName(user, "Hindi", "English{Enter}");
     expect(
       screen.getByText("The heading or another version already has this name"),
     ).toBeInTheDocument();

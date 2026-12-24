@@ -21,8 +21,10 @@ export function JudgedTogetherNote() {
 
 export function ToolCallItemPane({
   payload,
+  markEvaluatorText,
 }: {
   payload: Record<string, unknown>;
+  markEvaluatorText?: boolean;
 }) {
   const history: TestCaseHistory[] = [];
   if (Array.isArray(payload.chat_history)) {
@@ -71,6 +73,7 @@ export function ToolCallItemPane({
   return (
     <TestDetailView
       history={history}
+      markEvaluatorText={markEvaluatorText}
       passed={true}
       highlightEvalTarget={hasReply && hasCalls ? 2 : hasReply || hasCalls}
       afterHistory={

@@ -725,6 +725,7 @@ export function ItemDetailDialog({
           ) : (
             <ItemDetailPane
               itemDetailsInOwnColumn
+              markEvaluatorText={adapted.runs.some((r) => r.value !== null)}
               item={item}
               taskType={task.type}
               evaluators={adapted.evaluators}

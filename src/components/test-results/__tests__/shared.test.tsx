@@ -710,7 +710,7 @@ describe("TestDetailView", () => {
   });
 
   it("draws each version with its name under user and assistant turns", () => {
-    const { container } = render(
+    render(
       <TestDetailView
         history={[
           {
@@ -732,10 +732,33 @@ describe("TestDetailView", () => {
     expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(screen.getByText("Namaste ji")).toBeInTheDocument();
     expect(screen.getByText("How are you")).toBeInTheDocument();
-    const dashed = container.querySelectorAll(".border-dashed");
-    expect(dashed).toHaveLength(3);
-    dashed.forEach((el) => expect(el).toHaveClass("bg-muted/30", "rounded-xl"));
-    expect(screen.getByText("Hello").closest(".border-dashed")).toBeTruthy();
+    // One name, one colour, whichever message it is on.
+    for (const tag of screen.getAllByText("English")) {
+      expect(tag).toHaveClass("bg-teal-500/15");
+    }
+    expect(screen.getByText("Hinglish")).toHaveClass("bg-purple-500/15");
+    // A version sits in the same box as the main text.
+    const box = screen.getByText("Hello").closest(".rounded-xl");
+    expect(box).toContainElement(screen.getByText("Namaste"));
+    expect(screen.queryByText("Read by the evaluator")).not.toBeInTheDocument();
+  });
+
+  it("stops the evaluation target line where the versions start", () => {
+    render(
+      <TestDetailView
+        history={[
+          { role: "user", content: "Namaste" },
+          { role: "assistant", content: "Kaise ho", versions: { English: "Hi" } },
+        ]}
+        passed={true}
+        highlightEvalTarget
+        markEvaluatorText
+      />,
+    );
+    const main = screen.getByTestId("eval-target-line").parentElement;
+    expect(main).toContainElement(screen.getByText("Kaise ho"));
+    expect(main).not.toContainElement(screen.getByText("Hi"));
+    expect(screen.getAllByText("Read by the evaluator")).toHaveLength(1);
   });
 
   it("renders an assistant tool-call turn with its inline tool response", () => {
@@ -1307,7 +1330,6 @@ describe("TestDetailView with a malformed label or versions from the API", () =>
     expect(screen.getByText("Agent")).toBeInTheDocument();
     expect(screen.getByText("fine")).toBeInTheDocument();
     expect(screen.queryByText("bad")).not.toBeInTheDocument();
-    expect(document.querySelectorAll(".border-dashed")).toHaveLength(1);
   });
 });
 
