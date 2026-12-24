@@ -2717,10 +2717,7 @@ const getFilteredProviders = (language: LanguageOption) => {
    - Shows loading spinner during deletion
    - **Skip confirmation for empty items**: When deleting empty rows (e.g. in TTS/STT evaluation input), call `deleteRow()` directly instead of showing confirmation dialog
    - **Fully responsive**: Uses mobile-first sizing with `p-4` outer margin, `p-5 md:p-6` dialog padding, `h-9 md:h-10` buttons, `text-base md:text-lg` title, `gap-2 md:gap-3` between actions
-5. **Toast Notifications**: Top-right success toasts (positioned `top-16 right-6` — just below the `h-14` header, avoiding overlap with both the header and the "Talk to Us" FAB at bottom-right)
-   - Auto-dismiss after 3 seconds
-   - Manual dismiss button
-   - Used after successful save operations
+5. **Toast Notifications**: `toast` from `sonner`, drawn by the one `<Toaster>` in `src/app/layout.tsx`. See "Usage Limits and Toast Notifications"
 6. **Header Actions (AppLayout)**: Top-right section of header contains:
    - **User Profile Dropdown**: Avatar button showing Google image or placeholder (first letter on purple background)
      - **User info sources**: Reads from NextAuth session (Google OAuth) OR localStorage (email/password login)
