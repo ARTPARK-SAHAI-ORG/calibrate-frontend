@@ -29,6 +29,7 @@ import { useState, type ReactNode } from "react";
 import {
   DEFAULT_BINARY_FALSE_LABEL,
   DEFAULT_BINARY_TRUE_LABEL,
+  ratingOptions,
   ratingShowsNamesOnly,
 } from "@/lib/binaryLabels";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
@@ -122,7 +123,8 @@ type WriteProps = CommonProps & {
   /** Marks the reasoning box red, after a save was refused because it is
    * empty on a job that requires reasoning. */
   reasoningMissing?: boolean;
-  showOptionNumbers?: boolean;
+  /** False shows each rating option by name alone. */
+  showRatingScores?: boolean;
 };
 
 export type EvaluatorVerdictCardProps = ReadProps | WriteProps;
@@ -329,7 +331,7 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
             trueDescription={props.trueDescription}
             falseDescription={props.falseDescription}
             ratingScale={props.ratingScale}
-            showOptionNumbers={props.showOptionNumbers}
+            showRatingScores={props.showRatingScores}
           />
           {hasVariables && (
             <VariableValuesBlock values={props.variableValues!} />
@@ -549,7 +551,7 @@ function WriteControls({
   trueDescription,
   falseDescription,
   ratingScale,
-  showOptionNumbers = true,
+  showRatingScores = true,
 }: {
   outputType: EvaluatorOutputType;
   scaleMin?: number;
@@ -564,7 +566,7 @@ function WriteControls({
   ratingScale?:
     | { value: number; name?: string | null; description?: string | null }[]
     | null;
-  showOptionNumbers?: boolean;
+  showRatingScores?: boolean;
 }) {
   if (outputType === "binary") {
     const trueText = trueDescription?.trim() || null;
@@ -638,7 +640,7 @@ function WriteControls({
       </div>
     );
   }
-  // Build the rating options as `scaleMin..scaleMax`. We refuse to
+  // The colours need both ends of the scale. We refuse to
   // guess: if the caller didn't provide both bounds we surface an error
   // rather than rendering a misleading 1..5 default that may not match
   // the evaluator's actual rubric.
@@ -658,17 +660,9 @@ function WriteControls({
       </ErrorNote>
     );
   }
-  const options = Array.from(
-    { length: scaleMax - scaleMin + 1 },
-    (_, i) => scaleMin + i,
-  );
+  const options = ratingOptions(ratingScale, scaleMin, scaleMax);
   const hasLabels = !!ratingScale?.some((e) => e.name?.trim());
-  const namesOnly = ratingShowsNamesOnly(
-    showOptionNumbers,
-    ratingScale,
-    scaleMin,
-    scaleMax,
-  );
+  const namesOnly = ratingShowsNamesOnly(showRatingScores, options);
   // Any level carrying a rubric switches the whole row to the wider,
   // left-aligned layout so every option lines up.
   const described = !!ratingScale?.some((e) => e.description?.trim());
@@ -681,11 +675,10 @@ function WriteControls({
             : "flex items-stretch gap-1.5 flex-wrap"
         }
       >
-        {options.map((n) => {
+        {options.map(({ value: n, name, description }) => {
           const active = value === n;
-          const entry = ratingScale?.find((e) => e.value === n);
-          const label = entry?.name?.trim() || null;
-          const text = entry?.description?.trim() || null;
+          const label = name?.trim() || null;
+          const text = description?.trim() || null;
           // The picked level wears the same colour the read view gives it.
           const activeClass =
             RATING_ACTIVE_CLASS[

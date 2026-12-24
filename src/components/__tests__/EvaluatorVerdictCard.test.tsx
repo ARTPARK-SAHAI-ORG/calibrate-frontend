@@ -823,7 +823,7 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     expect(screen.getByText("Good")).toHaveClass("text-[10px]");
   });
 
-  it("shows only the names when the question hides its numbers and every level has one", async () => {
+  it("shows only the names when the scores are hidden and every level has one", async () => {
     const user = setupUser();
     const onValueChange = jest.fn();
     render(
@@ -838,7 +838,7 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
           { value: 2, name: "Unclear" },
           { value: 3, name: "Emergency" },
         ]}
-        showOptionNumbers={false}
+        showRatingScores={false}
         onValueChange={onValueChange}
       />,
     );
@@ -855,7 +855,7 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     expect(onValueChange).toHaveBeenCalledWith(3);
   });
 
-  it("keeps the numbers beside named levels unless the question hides them", () => {
+  it("keeps the numbers beside named levels unless the scores are hidden", () => {
     render(
       <EvaluatorVerdictCard
         mode="write"
@@ -873,6 +873,47 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     );
     expect(screen.getByRole("button", { name: "1 Not an emergency" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "3 Emergency" })).toBeInTheDocument();
+  });
+});
+
+describe("EvaluatorVerdictCard - a rating scale that skips numbers", () => {
+  const buttons = (props: { okay?: string; showRatingScores?: boolean }) => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={5}
+        ratingScale={[
+          { value: 5, name: "Good" },
+          { value: 1, name: "Bad" },
+          { value: 3, name: props.okay ?? "Okay" },
+        ]}
+        showRatingScores={props.showRatingScores}
+      />,
+    );
+    return screen.getAllByRole("button").map((b) => b.textContent);
+  };
+
+  it("draws only the options on the scale, lowest first", () => {
+    expect(buttons({})).toEqual(["1Bad", "3Okay", "5Good"]);
+  });
+
+  it("shows only their names when the scores are hidden", () => {
+    expect(buttons({ showRatingScores: false })).toEqual([
+      "Bad",
+      "Okay",
+      "Good",
+    ]);
+  });
+
+  it("keeps the scores when an option has no name", () => {
+    expect(buttons({ okay: " ", showRatingScores: false })).toEqual([
+      "1Bad",
+      "3",
+      "5Good",
+    ]);
   });
 });
 
@@ -951,7 +992,7 @@ describe("EvaluatorVerdictCard - per-option descriptions", () => {
     expect(onValueChange).toHaveBeenCalledWith(2);
   });
 
-  it("titles each described level by its name alone when the question hides its numbers", () => {
+  it("titles each described level by its name alone when the scores are hidden", () => {
     render(
       <EvaluatorVerdictCard
         mode="write"
@@ -964,7 +1005,7 @@ describe("EvaluatorVerdictCard - per-option descriptions", () => {
           { value: 2, name: "Partly" },
           { value: 3, name: "Clear", description: "Answers it fully." },
         ]}
-        showOptionNumbers={false}
+        showRatingScores={false}
       />,
     );
     expect(screen.getByText("Clear")).toBeInTheDocument();

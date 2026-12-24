@@ -46,12 +46,7 @@ import {
   defaultBinaryScale,
   type BinaryScaleRow,
 } from "@/components/evaluators/BinaryScaleEditor";
-import {
-  coerceBinaryValue,
-  defaultBinaryLabel,
-  optionNumbersSetting,
-  showsOptionNumbers,
-} from "@/lib/binaryLabels";
+import { coerceBinaryValue, defaultBinaryLabel } from "@/lib/binaryLabels";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
 import { VersionCard } from "@/components/evaluators/VersionCard";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
@@ -97,7 +92,6 @@ type ScaleEntry = {
 
 type OutputConfig = {
   scale: ScaleEntry[];
-  show_option_numbers?: boolean | null;
 };
 
 type EvaluatorVariable = {
@@ -246,8 +240,6 @@ function EvaluatorDetailPageInner() {
     modelAvailability,
   );
   const [newVersionSystemPrompt, setNewVersionSystemPrompt] = useState("");
-  const [newVersionShowOptionNumbers, setNewVersionShowOptionNumbers] =
-    useState(true);
   const [newVersionScale, setNewVersionScale] = useState<
     { value: number | string; name: string; description: string }[]
   >([]);
@@ -547,7 +539,6 @@ function EvaluatorDetailPageInner() {
             { value: 3, name: "", description: "" },
           ];
       setNewVersionScale(seeded);
-      setNewVersionShowOptionNumbers(showsOptionNumbers(live?.output_config));
     } else {
       setNewVersionScale([]);
     }
@@ -645,7 +636,6 @@ function EvaluatorDetailPageInner() {
               ? { description: row.description.trim() }
               : {}),
           })),
-          ...optionNumbersSetting(newVersionShowOptionNumbers),
         };
       } else if (evaluator.output_type === "binary") {
         const hasAnyOverride = newVersionBinaryScale.some(
@@ -1338,8 +1328,6 @@ function EvaluatorDetailPageInner() {
                     <RatingScaleEditor
                       rows={newVersionScale}
                       onChange={setNewVersionScale}
-                      showOptionNumbers={newVersionShowOptionNumbers}
-                      onShowOptionNumbersChange={setNewVersionShowOptionNumbers}
                       validationAttempted={newVersionValidated}
                       description="Set the labels for the rating scale"
                       descriptionPlaceholder="(optional) Criteria for the response to receive this rating. A detailed rubric helps the LLM judge evaluate more reliably"

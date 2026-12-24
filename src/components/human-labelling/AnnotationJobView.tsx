@@ -23,8 +23,8 @@ import { JobItemColumns } from "./JobItemColumns";
 import {
   getBinaryDescription,
   getBinaryLabel,
+  ratingOptions,
   ratingShowsNamesOnly,
-  showsOptionNumbers,
   toRatingScale,
 } from "@/lib/binaryLabels";
 import { LlmItemPane } from "./item-panes/LlmItemPane";
@@ -81,6 +81,8 @@ type Job = {
   /** Whether the per-item comments box is offered to the annotator.
    * Absent means true, which is how every job created before this behaves. */
   comments_enabled?: boolean;
+  /** False shows rating options by name alone. Absent means true. */
+  show_rating_scores?: boolean;
 };
 
 type Annotator = { uuid: string; name: string };
@@ -121,7 +123,6 @@ type Evaluator = {
       description?: string | null;
       color?: string | null;
     }[];
-    show_option_numbers?: boolean | null;
   } | null;
 };
 
@@ -674,6 +675,7 @@ function AnnotateView({
   const isCompleted = data.job.status === "completed";
   // Frozen on the job. Absent keeps the comments box offered.
   const commentsEnabled = data.job.comments_enabled !== false;
+  const showRatingScores = data.job.show_rating_scores !== false;
   const filterActive =
     canFilterByValue &&
     usableValueFilters(valueFilters, data.evaluators).length > 0;
@@ -1154,11 +1156,13 @@ function AnnotateView({
                   ),
                   scaleMin: ev.scale_min ?? undefined,
                   scaleMax: ev.scale_max ?? undefined,
-                  hideOptionNumbers: ratingShowsNamesOnly(
-                    showsOptionNumbers(ev.output_config),
-                    toRatingScale(ev.output_config?.scale ?? null),
-                    ev.scale_min ?? undefined,
-                    ev.scale_max ?? undefined,
+                  namesOnly: ratingShowsNamesOnly(
+                    showRatingScores,
+                    ratingOptions(
+                      toRatingScale(ev.output_config?.scale),
+                      ev.scale_min ?? 1,
+                      ev.scale_max ?? 1,
+                    ),
                   ),
                 },
               ]
@@ -1472,6 +1476,7 @@ function AnnotateView({
                     setField={setField}
                     readOnly={isAdmin}
                     commentsEnabled={commentsEnabled}
+                    showRatingScores={showRatingScores}
                     missingAnswerKeys={missingAnswerKeys}
                     previewAnswerUuid={previewAnswerUuid}
                     reasonsStillNeeded={
@@ -1605,6 +1610,7 @@ function EvaluatorsPane({
   setField,
   readOnly,
   commentsEnabled,
+  showRatingScores,
   missingReasoningKeys,
   missingAnswerKeys,
   previewAnswerUuid,
@@ -1619,6 +1625,8 @@ function EvaluatorsPane({
   readOnly: boolean;
   /** Job setting: false hides the comments box from the annotator. */
   commentsEnabled: boolean;
+  /** Job setting: false shows rating options by name alone. */
+  showRatingScores: boolean;
   /** Labels whose empty reasoning box refused the last save, marked red. */
   missingReasoningKeys: Set<FieldKey>;
   /** Required questions marked red after Submit was pressed without them. */
@@ -1918,7 +1926,7 @@ function EvaluatorsPane({
               trueDescription={trueDescription}
               falseDescription={falseDescription}
               ratingScale={ratingScale}
-              showOptionNumbers={showsOptionNumbers(ev.output_config)}
+              showRatingScores={showRatingScores}
             />
           </div>
         );

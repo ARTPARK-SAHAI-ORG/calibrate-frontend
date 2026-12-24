@@ -28,6 +28,7 @@ type TaskEvaluator = {
   name: string;
   description?: string | null;
   evaluator_type?: string | null;
+  output_type?: string | null;
 };
 
 /** Returns a new Set with `id` toggled in or out. */
@@ -72,6 +73,7 @@ const REASONING_TONES: Record<ReasoningMode, string> = {
 
 export type LabellingJobSettings = {
   comments_enabled: boolean;
+  show_rating_scores: boolean;
   /** One entry per label shown in the job, by evaluator id. */
   evaluator_reasoning_modes: Record<string, ReasoningMode>;
 };
@@ -200,6 +202,7 @@ export function AssignAnnotatorsDialog({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [commentsEnabled, setCommentsEnabled] = useState(true);
+  const [showRatingScores, setShowRatingScores] = useState(true);
   // A label with no entry reads as optional. Unticking a label leaves its entry
   // here, so ticking it again brings the choice back.
   const [reasoningModes, setReasoningModes] = useState<
@@ -210,6 +213,7 @@ export function AssignAnnotatorsDialog({
     if (!isOpen) return;
     setPicked(new Set());
     setCommentsEnabled(true);
+    setShowRatingScores(true);
     setReasoningModes({});
     setSubmitError(null);
     let cancelled = false;
@@ -374,6 +378,7 @@ export function AssignAnnotatorsDialog({
       const evaluatorIds = [...pickedEvaluators];
       await onConfirm(Array.from(picked), evaluatorIds, {
         comments_enabled: commentsEnabled,
+        show_rating_scores: showRatingScores,
         evaluator_reasoning_modes: Object.fromEntries(
           evaluatorIds.map((id) => [id, reasoningModeOf(id)]),
         ),
@@ -760,6 +765,20 @@ export function AssignAnnotatorsDialog({
                   disabled={submitting}
                   onChange={(v) => setCommentsEnabled(v === "show")}
                 />
+                {shownLabels.some((ev) => ev.output_type === "rating") && (
+                  <SettingChoice
+                    label="Show the scores for rating-style label options"
+                    help="Whether labellers should be shown the corresponding score for each option for rating-style labels"
+                    name="rating-scores"
+                    value={showRatingScores ? "show" : "hide"}
+                    options={[
+                      { value: "show", label: "Yes" },
+                      { value: "hide", label: "No" },
+                    ]}
+                    disabled={submitting}
+                    onChange={(v) => setShowRatingScores(v === "show")}
+                  />
+                )}
                 {shownLabels.length > 0 && (
                   // min-w-0: a fieldset refuses to shrink below its content
                   // by default, and a long name would never get cut off.

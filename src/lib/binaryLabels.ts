@@ -92,40 +92,28 @@ export function toRatingScale(
     }));
 }
 
-type OptionNumbersConfig = { show_option_numbers?: boolean | null } | null;
+export type RatingOption = {
+  value: number;
+  name?: string | null;
+  description?: string | null;
+};
 
-export function showsOptionNumbers(
-  outputConfig: OptionNumbersConfig | undefined,
-): boolean {
-  return outputConfig?.show_option_numbers !== false;
+/** The options a rating evaluator offers, lowest first: the ones written on
+ *  it, so a scale of 1, 3 and 5 has three. Without a scale, every whole number
+ *  between the two ends. */
+export function ratingOptions(
+  scale: readonly RatingOption[] | null | undefined,
+  min: number,
+  max: number,
+): RatingOption[] {
+  if (scale?.length) return [...scale].sort((a, b) => a.value - b.value);
+  return Array.from({ length: max - min + 1 }, (_, i) => ({ value: min + i }));
 }
 
-export function optionNumbersSetting(show: boolean): {
-  show_option_numbers?: false;
-} {
-  return show ? {} : { show_option_numbers: false };
-}
-
-// Names alone need a name on every option, or one would become a blank button.
+/** A nameless option would become a blank button, so its scores stay. */
 export function ratingShowsNamesOnly(
-  showOptionNumbers: boolean,
-  ratingScale:
-    | readonly { value: number; name?: string | null }[]
-    | null
-    | undefined,
-  scaleMin: number | undefined,
-  scaleMax: number | undefined,
+  showScores: boolean,
+  options: readonly RatingOption[],
 ): boolean {
-  if (
-    showOptionNumbers ||
-    !ratingScale ||
-    typeof scaleMin !== "number" ||
-    typeof scaleMax !== "number" ||
-    scaleMax < scaleMin
-  )
-    return false;
-  for (let n = scaleMin; n <= scaleMax; n++) {
-    if (!ratingScale.find((e) => e.value === n)?.name?.trim()) return false;
-  }
-  return true;
+  return !showScores && options.every((o) => o.name?.trim());
 }

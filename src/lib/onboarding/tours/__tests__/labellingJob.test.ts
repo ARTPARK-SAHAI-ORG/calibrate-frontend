@@ -190,17 +190,17 @@ describe("buildLabellingJobTour", () => {
     expect(rated({})).not.toContain("lowest");
   });
 
-  it("keeps which end is which unless the question hides its option numbers", () => {
+  it("keeps which end is which unless the options are shown by name alone", () => {
     const rated = (scale: Partial<LabellingTourQuestion>) =>
       build({ questions: [{ ...rating, scaleMin: 1, scaleMax: 3, ...scale }] })[1]
         .description;
-    expect(rated({ hideOptionNumbers: false })).toBe(
+    expect(rated({ namesOnly: false })).toBe(
       "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.",
     );
     expect(rated({})).toBe(
       "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.",
     );
-    expect(rated({ hideOptionNumbers: true })).toBe(
+    expect(rated({ namesOnly: true })).toBe(
       "Select the right rating. Click it again to unselect it.",
     );
   });
