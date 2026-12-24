@@ -24,6 +24,7 @@ import {
   evaluatorReasoningColumn,
   annotationColumnsError,
   evaluatorValueColumn,
+  evaluatorValueHint,
   findHeaderKey,
   parseAnnotationCell,
   parseApiError,
@@ -135,6 +136,8 @@ export type ConversationLinkedEvaluator = {
   output_type: "binary" | "rating" | null;
   scale_min: number | null;
   scale_max: number | null;
+  /** The scores a rating offers, such as 1, 3 and 5. */
+  scale_values?: number[];
 };
 
 type BulkUploadConversationItemsDialogProps = {
@@ -230,6 +233,7 @@ export function BulkUploadConversationItemsDialog({
       output_type: e.output_type,
       scale_min: e.scale_min,
       scale_max: e.scale_max,
+      scale_values: e.scale_values,
     }),
   );
 
@@ -498,14 +502,7 @@ export function BulkUploadConversationItemsDialog({
 
     if (uploadAnnotations && annotationEvaluatorsMeta.length > 0) {
       for (const e of annotationEvaluatorsMeta) {
-        const range =
-          e.output_type === "binary"
-            ? "true/false"
-            : e.output_type === "rating" &&
-                typeof e.scale_min === "number" &&
-                typeof e.scale_max === "number"
-              ? `any value between ${e.scale_min}-${e.scale_max}`
-              : "value";
+        const range = evaluatorValueHint(e);
         columns.push({
           name: evaluatorValueColumn(e.name),
           description: `(optional) Value for the "${e.name}" evaluator (${range}). Leave blank on rows this evaluator was not labelled for.`,

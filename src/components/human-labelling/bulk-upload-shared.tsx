@@ -31,6 +31,8 @@ export type EvaluatorMeta = {
   output_type: "binary" | "rating" | null;
   scale_min: number | null;
   scale_max: number | null;
+  /** The scores a rating offers, such as 1, 3 and 5. */
+  scale_values?: number[];
 };
 
 export type Annotator = { uuid: string; name: string };
@@ -107,10 +109,29 @@ export function duplicateEvaluatorNames(
     .map(([name]) => name);
 }
 
+/** "1, 3 or 5" */
+function listScores(values: number[]): string {
+  return values.join(", ").replace(/, (?=[^,]*$)/, " or ");
+}
+
+/** What an evaluator's value column accepts, for the upload help text. */
+export function evaluatorValueHint(e: EvaluatorMeta): string {
+  if (e.output_type === "binary") return "true/false";
+  if (e.output_type !== "rating") return "value";
+  if (e.scale_values?.length) return listScores(e.scale_values);
+  return typeof e.scale_min === "number" && typeof e.scale_max === "number"
+    ? `any value between ${e.scale_min}-${e.scale_max}`
+    : "value";
+}
+
 // Sample value to render in the sample CSV's evaluator value column.
-// Binary → "true"; rating → midpoint of [min,max] (rounded).
+// Binary → "true"; rating → its middle option, or the midpoint of [min,max]
+// (rounded) when the options are not known.
 export function sampleEvaluatorValue(e: EvaluatorMeta): string {
   if (e.output_type === "binary") return "true";
+  if (e.output_type === "rating" && e.scale_values?.length) {
+    return String(e.scale_values[Math.floor(e.scale_values.length / 2)]);
+  }
   if (
     e.output_type === "rating" &&
     typeof e.scale_min === "number" &&
@@ -142,6 +163,11 @@ export function parseAnnotationCell(
     if (!Number.isFinite(num)) {
       return {
         error: `expected a number for rating evaluator "${e.name}"`,
+      };
+    }
+    if (e.scale_values?.length && !e.scale_values.includes(num)) {
+      return {
+        error: `${num} is not an option for "${e.name}". Use ${listScores(e.scale_values)}`,
       };
     }
     if (
@@ -585,14 +611,7 @@ export function EvaluatorAnnotationColumnsHelp({
   return (
     <>
       {evaluators.map((e) => {
-        const range =
-          e.output_type === "binary"
-            ? "true/false"
-            : e.output_type === "rating" &&
-                typeof e.scale_min === "number" &&
-                typeof e.scale_max === "number"
-              ? `any value between ${e.scale_min}-${e.scale_max}`
-              : "value";
+        const range = evaluatorValueHint(e);
         const pill = (
           <button
             type="button"
