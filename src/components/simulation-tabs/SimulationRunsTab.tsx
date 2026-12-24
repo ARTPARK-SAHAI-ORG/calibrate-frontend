@@ -254,46 +254,49 @@ export function SimulationRunsTab({ simulationUuid }: SimulationRunsTabProps) {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <SimulationRunsFilter value={statusFilter} onApply={setStatusFilter} />
-        <div className="md:hidden">
-          <button
-            onClick={toggleSort}
-            className="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md hover:bg-muted/50"
+      <div className="md:hidden flex justify-end mb-3">
+        <button
+          onClick={toggleSort}
+          className="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md hover:bg-muted/50"
+        >
+          Sort by date
+          <svg
+            className={`w-4 h-4 transition-transform ${
+              sortOrder === "asc" ? "rotate-180" : ""
+            }`}
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
           >
-            Sort by date
-            <svg
-              className={`w-4 h-4 transition-transform ${
-                sortOrder === "asc" ? "rotate-180" : ""
-              }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M19.5 13.5L12 21m0 0l-7.5-7.5M12 21V3"
-              />
-            </svg>
-          </button>
-        </div>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M19.5 13.5L12 21m0 0l-7.5-7.5M12 21V3"
+            />
+          </svg>
+        </button>
       </div>
 
-      <div className="flex items-center justify-between gap-3 mb-3 min-h-9">
+      <div className="flex items-center justify-between gap-3 mb-3">
         <p className="text-sm text-muted-foreground">
           {filtered && `${visibleRuns.length} of `}
           {runs.length} {runs.length === 1 ? "run" : "runs"}
         </p>
-        {selectedCount > 0 && (
-          <button
-            onClick={deletion.openBulkDeleteDialog}
-            className="h-9 px-4 rounded-md text-sm font-medium border border-red-500 text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
-          >
-            Delete selected ({selectedCount})
-          </button>
-        )}
+        <div className="flex items-center gap-3 flex-shrink-0">
+          {selectedCount > 0 && (
+            <button
+              onClick={deletion.openBulkDeleteDialog}
+              className="h-10 px-4 rounded-md text-sm font-medium border border-red-500 text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+            >
+              Delete selected ({selectedCount})
+            </button>
+          )}
+          <SimulationRunsFilter
+            value={statusFilter}
+            onApply={setStatusFilter}
+          />
+        </div>
       </div>
 
       {visibleRuns.length === 0 ? (

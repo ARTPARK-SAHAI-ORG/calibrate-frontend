@@ -62,7 +62,7 @@ export function SimulationRunsFilter({
       </Tooltip>
 
       {open && (
-        <div className="absolute left-0 top-full mt-2 z-30 w-max min-w-[min(30rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-background shadow-lg p-5">
+        <div className="absolute right-0 top-full mt-2 z-30 w-max min-w-[min(30rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-background shadow-lg p-5">
           <h3 className="text-base font-semibold text-foreground mb-4">
             Filter runs
           </h3>
