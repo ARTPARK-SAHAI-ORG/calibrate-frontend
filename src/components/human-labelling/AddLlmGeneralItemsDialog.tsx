@@ -3,10 +3,15 @@
 import { PendingToolCallEvaluatorCard } from "./PendingToolCallEvaluatorCard";
 import {
   TextVersionsEditor,
+  VersionNamesRow,
   sameExtras,
   versionsComplete,
 } from "./TextVersionsEditor";
-import type { TurnExtras } from "@/lib/messageVersions";
+import {
+  changeVersion,
+  versionTags,
+  type TurnExtras,
+} from "@/lib/messageVersions";
 import { useEffect, useRef, useState } from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
 import { Tooltip } from "@/components/Tooltip";
@@ -114,6 +119,12 @@ function ungroupParams(params: ToolCallParam[]): ToolCallParam[] {
   if (!params.some((p) => p.group)) return params;
   return argumentRows(paramsToArgs(params), false);
 }
+
+// With versions joined on below it, the main box is as tall as its text, so
+// the versions are in sight without scrolling past an empty box. A browser
+// that cannot size a box to its text uses `VERSIONED_BOX_ROWS` instead.
+const VERSIONED_BOX_ROWS = 6;
+const VERSIONED_BOX_CLASS = "shrink-0 [field-sizing:content] rounded-t-xl";
 
 /** The red bin beside the text reply and beside each tool call. */
 const REMOVE_BUTTON_CLASS =
@@ -272,6 +283,7 @@ export function AddLlmGeneralItemsDialog({
   );
   const [inputPending, setInputPending] = useState(false);
   const [outputPending, setOutputPending] = useState(false);
+  const [versionNamePending, setVersionNamePending] = useState(false);
   const [toolCalls, setToolCalls] = useState<DraftToolCall[]>(() =>
     seedToolCalls(seed?.toolCalls),
   );
@@ -403,6 +415,7 @@ export function AddLlmGeneralItemsDialog({
     !sameExtras(outputExtras, seed?.outputExtras ?? {}) ||
     inputPending ||
     outputPending ||
+    versionNamePending ||
     JSON.stringify(toolCalls.map(({ tool, params }) => ({ tool, params }))) !==
       JSON.stringify(
         seedToolCalls(seed?.toolCalls).map(({ tool, params }) => ({
@@ -547,6 +560,12 @@ export function AddLlmGeneralItemsDialog({
   // An item needs a text reply or a tool call, so the box comes back once
   // the last tool call goes.
   const showsText = !textRemoved || !isToolCallItem;
+  const versionTurns = [inputExtras, outputExtras];
+  const tags = versionTags(versionTurns);
+  const changeVersionEverywhere = (from: string, to: string | null) => {
+    setInputExtras((e) => changeVersion(e, from, to));
+    setOutputExtras((e) => changeVersion(e, from, to));
+  };
   const removeText = () => {
     setOutput("");
     setOutputExtras({});
@@ -788,251 +807,280 @@ export function AddLlmGeneralItemsDialog({
 
           {/* Middle: input + output boxes shown side by side, each filling
               the full dialog height. */}
-          <div className="w-full md:flex-1 md:min-w-0 flex flex-col md:flex-row bg-muted/30 min-h-0">
-            <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-y-auto hide-scrollbar p-4 md:p-6 border-b md:border-b-0 md:border-r border-border">
-              <TextVersionsEditor
-                field="input"
-                extras={inputExtras}
-                onChange={setInputExtras}
-                onPendingChange={setInputPending}
-                disabled={submitting}
-              >
-                <textarea
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="The prompt or input given to the LLM"
-                  disabled={submitting}
-                  className="flex-1 min-h-[10rem] w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50"
-                />
-              </TextVersionsEditor>
-            </div>
-            <div className="flex-1 min-w-0 flex flex-col min-h-0 p-4 md:p-6">
-              <div
-                ref={toolCallListRef}
-                className="flex-1 min-h-0 overflow-y-auto hide-scrollbar space-y-3 flex flex-col"
-              >
+          <div className="w-full md:flex-1 md:min-w-0 flex flex-col bg-muted/30 min-h-0">
+            <VersionNamesRow
+              turns={versionTurns}
+              removeFrom="the input and the output"
+              onRename={changeVersionEverywhere}
+              onRemove={(name) => changeVersionEverywhere(name, null)}
+              onPendingChange={setVersionNamePending}
+              disabled={submitting}
+            />
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+              <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-y-auto hide-scrollbar p-4 md:p-6 border-b md:border-b-0 md:border-r border-border">
                 <TextVersionsEditor
-                  field="output"
-                  headingAside={
-                    !showsText && (
-                      <button
-                        type="button"
-                        onClick={() => setTextRemoved(false)}
-                        disabled={submitting}
-                        className="h-7 px-3 rounded-md text-sm font-medium whitespace-nowrap border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Add text reply
-                      </button>
-                    )
-                  }
-                  extras={outputExtras}
-                  onChange={setOutputExtras}
-                  onPendingChange={setOutputPending}
-                  disabled={submitting || !output.trim()}
+                  field="input"
+                  extras={inputExtras}
+                  tags={tags}
+                  onChange={setInputExtras}
+                  onPendingChange={setInputPending}
+                  disabled={submitting}
                 >
-                  {showsText && (
-                    <>
-                      {/* Remove sits beside the box, the same as on a tool
-                          call below it. The box fills the column under its
-                          heading (3.25rem), or half of it once the item has
-                          a tool call; either way a fixed height, so tool
-                          calls below scroll the column, never shrink it. */}
-                      <div
-                        data-testid="output-text-box"
-                        className={`flex shrink-0 w-full gap-2 min-h-[10rem] ${
-                          isToolCallItem ? "h-1/2" : "h-[calc(100%-3.25rem)]"
-                        }`}
-                      >
-                        {isToolCallItem && (
-                          <Tooltip
-                            content="Remove text reply"
-                            position="top"
-                            className="flex-shrink-0 self-start"
-                          >
-                            <button
-                              type="button"
-                              onClick={removeText}
-                              disabled={submitting}
-                              aria-label="Remove text reply"
-                              className={REMOVE_BUTTON_CLASS}
-                            >
-                              <TrashIcon className="w-4 h-4" />
-                            </button>
-                          </Tooltip>
-                        )}
-                        <textarea
-                          value={output}
-                          onChange={(e) => {
-                            setOutput(e.target.value);
-                            // Typed into, so it stays even once a tool call is
-                            // added again.
-                            setTextRemoved(false);
-                          }}
-                          placeholder="The output the LLM produced"
-                          disabled={submitting}
-                          className="flex-1 min-w-0 min-h-[10rem] w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50"
-                        />
-                      </div>
-                    </>
-                  )}
+                  <textarea
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder="The prompt or input given to the LLM"
+                    rows={inputExtras.versions ? VERSIONED_BOX_ROWS : undefined}
+                    disabled={submitting}
+                    className={`w-full px-4 py-3 text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50 ${
+                      inputExtras.versions
+                        ? VERSIONED_BOX_CLASS
+                        : "flex-1 min-h-[10rem] rounded-lg"
+                    }`}
+                  />
                 </TextVersionsEditor>
-                {toolCalls.map((tc) => (
-                  // Same card the test dialog draws a tool call with, in the
-                  // conversation tab: header row with the wrench and the tool
-                  // name, remove button on the left, parameters below.
-                  <div
-                    key={tc.id}
-                    data-tool-call
-                    className="flex w-full items-start gap-2"
+              </div>
+              <div className="flex-1 min-w-0 flex flex-col min-h-0 p-4 md:p-6">
+                <div
+                  ref={toolCallListRef}
+                  className="flex-1 min-h-0 overflow-y-auto hide-scrollbar space-y-3 flex flex-col"
+                >
+                  <TextVersionsEditor
+                    field="output"
+                    headingAside={
+                      !showsText && (
+                        <button
+                          type="button"
+                          onClick={() => setTextRemoved(false)}
+                          disabled={submitting}
+                          className="h-7 px-3 rounded-md text-sm font-medium whitespace-nowrap border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          Add text reply
+                        </button>
+                      )
+                    }
+                    extras={outputExtras}
+                    tags={tags}
+                    onChange={setOutputExtras}
+                    onPendingChange={setOutputPending}
+                    disabled={submitting || !output.trim()}
+                    versionsClassName={isToolCallItem ? "pl-10" : undefined}
                   >
-                    <Tooltip
-                      content="Remove tool call"
-                      position="top"
-                      className="flex-shrink-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => removeToolCall(tc.id)}
-                        disabled={submitting}
-                        aria-label={`Remove ${tc.tool}`}
-                        className={REMOVE_BUTTON_CLASS}
-                      >
-                        <TrashIcon className="w-4 h-4" />
-                      </button>
-                    </Tooltip>
-                    <div className="flex-1 min-w-0 flex flex-col">
-                      <div className="bg-muted border border-border rounded-2xl p-4">
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <svg
-                            className="w-4 h-4 text-muted-foreground"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={1.5}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437l1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008z"
-                            />
-                          </svg>
-                          <span className="flex-1 min-w-0 text-sm font-medium text-foreground">
-                            {tc.tool}
-                          </span>
-                          {(() => {
-                            const tool = availableTools.find(
-                              (t) => t.name === tc.tool,
-                            );
-                            return tool ? (
-                              <OpenToolButton
-                                tool={tool}
-                                accessToken={accessToken ?? undefined}
-                                onToolSaved={handleToolSaved}
-                              />
-                            ) : null;
-                          })()}
+                    {showsText && (
+                      <>
+                        {/* Remove sits beside the box, the same as on a tool
+                            call below it. The box fills the column under its
+                            heading (3.25rem), or half of it once the item has
+                            a tool call; either way a fixed height, so tool
+                            calls below scroll the column, never shrink it. */}
+                        <div
+                          data-testid="output-text-box"
+                          className={`flex shrink-0 w-full gap-2 ${
+                            outputExtras.versions
+                              ? ""
+                              : `min-h-[10rem] ${
+                                  isToolCallItem
+                                    ? "h-1/2"
+                                    : "h-[calc(100%-3.25rem)]"
+                                }`
+                          }`}
+                        >
+                          {isToolCallItem && (
+                            <Tooltip
+                              content="Remove text reply"
+                              position="top"
+                              className="flex-shrink-0 self-start"
+                            >
+                              <button
+                                type="button"
+                                onClick={removeText}
+                                disabled={submitting}
+                                aria-label="Remove text reply"
+                                className={REMOVE_BUTTON_CLASS}
+                              >
+                                <TrashIcon className="w-4 h-4" />
+                              </button>
+                            </Tooltip>
+                          )}
+                          <textarea
+                            value={output}
+                            onChange={(e) => {
+                              setOutput(e.target.value);
+                              // Typed into, so it stays even once a tool call is
+                              // added again.
+                              setTextRemoved(false);
+                            }}
+                            placeholder="The output the LLM produced"
+                            rows={outputExtras.versions ? VERSIONED_BOX_ROWS : undefined}
+                            disabled={submitting}
+                            className={`flex-1 min-w-0 w-full px-4 py-3 text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50 ${
+                              outputExtras.versions
+                                ? VERSIONED_BOX_CLASS
+                                : "min-h-[10rem] rounded-lg"
+                            }`}
+                          />
                         </div>
-                        {tc.params.length > 0 && (
-                          <div className="space-y-3 mt-3">
-                            {tc.params.map((prm, i) => (
-                              <div key={`${prm.group ?? ""}-${prm.name}`}>
-                                {/* A webhook's inputs sit under the part of
-                                    its request they go in, as in the test
-                                    editor. */}
-                                {prm.group &&
-                                  prm.group !== tc.params[i - 1]?.group && (
-                                    <h5 className="text-xs font-medium text-muted-foreground mb-3 uppercase tracking-wide">
-                                      {prm.group === "query" ? "Query" : "Body"}
-                                    </h5>
-                                  )}
-                                <label
-                                  htmlFor={`${tc.id}-${prm.group ?? ""}-${prm.name}`}
-                                  className="block text-sm font-medium text-foreground mb-1.5"
-                                >
-                                  {prm.name}
-                                </label>
-                                <input
-                                  id={`${tc.id}-${prm.group ?? ""}-${prm.name}`}
-                                  type="text"
-                                  value={prm.value}
-                                  onChange={(e) =>
-                                    updateToolCallParam(
-                                      tc.id,
-                                      prm,
-                                      e.target.value,
-                                    )
-                                  }
-                                  placeholder={`Enter ${prm.name}`}
-                                  disabled={submitting}
-                                  className="w-full h-10 px-4 rounded-lg text-sm bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50 disabled:cursor-not-allowed"
+                      </>
+                    )}
+                  </TextVersionsEditor>
+                  {toolCalls.map((tc) => (
+                    // Same card the test dialog draws a tool call with, in the
+                    // conversation tab: header row with the wrench and the tool
+                    // name, remove button on the left, parameters below.
+                    <div
+                      key={tc.id}
+                      data-tool-call
+                      className="flex w-full items-start gap-2"
+                    >
+                      <Tooltip
+                        content="Remove tool call"
+                        position="top"
+                        className="flex-shrink-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => removeToolCall(tc.id)}
+                          disabled={submitting}
+                          aria-label={`Remove ${tc.tool}`}
+                          className={REMOVE_BUTTON_CLASS}
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </Tooltip>
+                      <div className="flex-1 min-w-0 flex flex-col">
+                        <div className="bg-muted border border-border rounded-2xl p-4">
+                          <div className="flex items-center gap-2 mb-1.5">
+                            <svg
+                              className="w-4 h-4 text-muted-foreground"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                              strokeWidth={1.5}
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437l1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008z"
+                              />
+                            </svg>
+                            <span className="flex-1 min-w-0 text-sm font-medium text-foreground">
+                              {tc.tool}
+                            </span>
+                            {(() => {
+                              const tool = availableTools.find(
+                                (t) => t.name === tc.tool,
+                              );
+                              return tool ? (
+                                <OpenToolButton
+                                  tool={tool}
+                                  accessToken={accessToken ?? undefined}
+                                  onToolSaved={handleToolSaved}
                                 />
-                              </div>
-                            ))}
+                              ) : null;
+                            })()}
                           </div>
-                        )}
+                          {tc.params.length > 0 && (
+                            <div className="space-y-3 mt-3">
+                              {tc.params.map((prm, i) => (
+                                <div key={`${prm.group ?? ""}-${prm.name}`}>
+                                  {/* A webhook's inputs sit under the part of
+                                      its request they go in, as in the test
+                                      editor. */}
+                                  {prm.group &&
+                                    prm.group !== tc.params[i - 1]?.group && (
+                                      <h5 className="text-xs font-medium text-muted-foreground mb-3 uppercase tracking-wide">
+                                        {prm.group === "query" ? "Query" : "Body"}
+                                      </h5>
+                                    )}
+                                  <label
+                                    htmlFor={`${tc.id}-${prm.group ?? ""}-${prm.name}`}
+                                    className="block text-sm font-medium text-foreground mb-1.5"
+                                  >
+                                    {prm.name}
+                                  </label>
+                                  <input
+                                    id={`${tc.id}-${prm.group ?? ""}-${prm.name}`}
+                                    type="text"
+                                    value={prm.value}
+                                    onChange={(e) =>
+                                      updateToolCallParam(
+                                        tc.id,
+                                        prm,
+                                        e.target.value,
+                                      )
+                                    }
+                                    placeholder={`Enter ${prm.name}`}
+                                    disabled={submitting}
+                                    className="w-full h-10 px-4 rounded-lg text-sm bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50 disabled:cursor-not-allowed"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-              {/* Below the output, so the Input and Output headings sit alone on
-                their rows and match. Outside the scrolling list, so the tool
-                list is never cut off. */}
-              <div className="shrink-0 flex items-center justify-end gap-2 mt-3">
-                <button
-                  type="button"
-                  onClick={() => setCreateToolFor("output")}
-                  disabled={submitting}
-                  className="h-9 px-3 rounded-md text-sm font-medium whitespace-nowrap border border-border bg-background hover:bg-muted/50 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Create tool
-                </button>
-                <div className="relative">
+                  ))}
+                </div>
+                {/* Below the output, so the Input and Output headings sit alone on
+                  their rows and match. Outside the scrolling list, so the tool
+                  list is never cut off. */}
+                <div className="shrink-0 flex items-center justify-end gap-2 mt-3">
                   <button
                     type="button"
-                    onClick={() => setPickerOpen((open) => !open)}
+                    onClick={() => setCreateToolFor("output")}
                     disabled={submitting}
-                    className="h-9 px-3 rounded-md text-sm font-medium whitespace-nowrap bg-foreground text-background hover:opacity-90 transition-opacity flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="h-9 px-3 rounded-md text-sm font-medium whitespace-nowrap border border-border bg-background hover:bg-muted/50 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <svg
-                      className="w-3.5 h-3.5"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M12 4.5v15m7.5-7.5h-15"
-                      />
-                    </svg>
-                    Add tool call
+                    Create tool
                   </button>
-                  {pickerOpen && (
-                    <>
-                      {/* Click anywhere else to close, the same invisible
-                        sheet the test dialog's tool menu uses. */}
-                      <div
-                        className="fixed inset-0 z-40"
-                        onClick={() => setPickerOpen(false)}
-                      />
-                      <div className="absolute right-0 bottom-full z-50 mb-2 min-w-[280px] rounded-xl border border-border bg-background shadow-xl overflow-hidden">
-                        <ToolPicker
-                          availableTools={availableTools}
-                          isLoading={toolsLoading}
-                          onSelectInbuiltTool={(toolId) =>
-                            addToolCall(toolId, [])
-                          }
-                          onSelectCustomTool={(tool) =>
-                            addToolCall(tool.name, getToolParams(tool))
-                          }
-                          accessToken={accessToken ?? undefined}
-                          onToolSaved={handleToolSaved}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen((open) => !open)}
+                      disabled={submitting}
+                      className="h-9 px-3 rounded-md text-sm font-medium whitespace-nowrap bg-foreground text-background hover:opacity-90 transition-opacity flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <svg
+                        className="w-3.5 h-3.5"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 4.5v15m7.5-7.5h-15"
                         />
-                      </div>
-                    </>
-                  )}
+                      </svg>
+                      Add tool call
+                    </button>
+                    {pickerOpen && (
+                      <>
+                        {/* Click anywhere else to close, the same invisible
+                          sheet the test dialog's tool menu uses. */}
+                        <div
+                          className="fixed inset-0 z-40"
+                          onClick={() => setPickerOpen(false)}
+                        />
+                        <div className="absolute right-0 bottom-full z-50 mb-2 min-w-[280px] rounded-xl border border-border bg-background shadow-xl overflow-hidden">
+                          <ToolPicker
+                            availableTools={availableTools}
+                            isLoading={toolsLoading}
+                            onSelectInbuiltTool={(toolId) =>
+                              addToolCall(toolId, [])
+                            }
+                            onSelectCustomTool={(tool) =>
+                              addToolCall(tool.name, getToolParams(tool))
+                            }
+                            accessToken={accessToken ?? undefined}
+                            onToolSaved={handleToolSaved}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

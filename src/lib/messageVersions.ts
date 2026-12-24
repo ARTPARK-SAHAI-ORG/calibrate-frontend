@@ -64,16 +64,60 @@ export function writeTextField(
   };
 }
 
-/** True when any turn or reply field of a labelling item carries versions. */
-export function payloadHasVersions(payload: unknown): boolean {
-  if (!payload || typeof payload !== "object") return false;
-  const p = payload as Record<string, unknown>;
-  const turns = [
-    ...(Array.isArray(p.chat_history) ? p.chat_history : []),
-    ...(Array.isArray(p.transcript) ? p.transcript : []),
-    p.agent_response,
-    p.input,
-    p.output,
-  ];
-  return turns.some((t) => readTurnExtras(t).versions !== undefined);
+// Blue is the evaluation target, green and red are verdicts, and amber is the
+// "Answer the questions" button, so none of them names a version.
+const VERSION_TAG_COLORS = [
+  "bg-teal-500/15 text-teal-800 dark:text-teal-300",
+  "bg-purple-500/15 text-purple-800 dark:text-purple-300",
+  "bg-pink-500/15 text-pink-800 dark:text-pink-300",
+  "bg-orange-500/15 text-orange-800 dark:text-orange-300",
+];
+
+/** Each version name of an item once, in the order it first appears, with the
+ * colour of its tag. After the fourth name the colours repeat. */
+export function versionTags(
+  turns: (TurnExtras | null | undefined)[],
+): Map<string, string> {
+  const names = new Set(
+    turns.flatMap((t) => Object.keys(readTurnExtras(t).versions ?? {})),
+  );
+  return new Map(
+    [...names].map((name, i) => [
+      name,
+      VERSION_TAG_COLORS[i % VERSION_TAG_COLORS.length],
+    ]),
+  );
+}
+
+/** Whether a version cannot be renamed to `to`, because a message holding it
+ * already has a heading or a version called that. When only other messages
+ * have a version called that, the rename joins the two into one. */
+export function versionNameTaken(
+  turns: TurnExtras[],
+  from: string,
+  to: string,
+): boolean {
+  if (!to || to === from) return false;
+  return turns.some(
+    (t) =>
+      Object.hasOwn(t.versions ?? {}, from) &&
+      (t.label === to || Object.hasOwn(t.versions ?? {}, to)),
+  );
+}
+
+/** Renames a version on one turn, keeping its place, or removes it when `to`
+ * is null. A turn without that version comes back as it is. */
+export function changeVersion<T extends TurnExtras>(
+  turn: T,
+  from: string,
+  to: string | null,
+): T {
+  if (!turn.versions || !Object.hasOwn(turn.versions, from)) return turn;
+  const next = Object.entries(turn.versions).flatMap(([name, text]) =>
+    name !== from ? [[name, text]] : to === null ? [] : [[to, text]],
+  );
+  return {
+    ...turn,
+    versions: next.length > 0 ? Object.fromEntries(next) : undefined,
+  };
 }

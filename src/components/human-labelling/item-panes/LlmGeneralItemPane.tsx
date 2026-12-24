@@ -1,14 +1,66 @@
 import {
-  TEXT_FIELD_COLOR_CLASS,
   ToolCallCard,
-  TurnVersionBubbles,
   normalizeToolCall,
 } from "@/components/test-results/shared";
-import { readTextField } from "@/lib/messageVersions";
+import { ReadByEvaluator, VersionRows } from "@/components/VersionTags";
+import {
+  readTextField,
+  versionTags,
+  type TextField,
+} from "@/lib/messageVersions";
 import { ExpectedToolCalls } from "./ExpectedToolCalls";
 import { agentToolCalls, isToolCallContent } from "@/lib/labellingItem";
 import { Section } from "./shared";
 import { JudgedTogetherNote, NO_TOOL_CALL } from "./ToolCallItemPane";
+
+/** The input or the output: its text, its other versions, then anything else. */
+function TextBox({
+  title,
+  field,
+  tags,
+  markEvaluatorText,
+  children,
+}: {
+  title: string;
+  field: TextField | null;
+  tags: Map<string, string>;
+  markEvaluatorText?: boolean;
+  children?: React.ReactNode;
+}) {
+  const extra = children && (
+    <div className="text-sm text-muted-foreground">{children}</div>
+  );
+  const hasVersions = !!field?.versions;
+  return (
+    <div className="rounded-xl border border-border">
+      <div className="space-y-2 p-4">
+        <div>
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {field?.label && (
+            <p className="mt-1 text-sm text-foreground">{field.label}</p>
+          )}
+        </div>
+        {!!field?.content && (
+          <div>
+            {hasVersions && markEvaluatorText && <ReadByEvaluator />}
+            <p className="text-sm whitespace-pre-wrap break-words">
+              {field.content}
+            </p>
+          </div>
+        )}
+        {!hasVersions && extra}
+      </div>
+      <VersionRows
+        versions={field?.versions}
+        tags={tags}
+        className="px-4 py-3"
+      />
+      {hasVersions && extra && (
+        <div className="border-t border-border p-4">{extra}</div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Renders a general (non-conversational) "llm-general" evaluation item.
@@ -20,14 +72,17 @@ import { JudgedTogetherNote, NO_TOOL_CALL } from "./ToolCallItemPane";
  */
 export function LlmGeneralItemPane({
   payload,
+  markEvaluatorText,
 }: {
   payload: Record<string, unknown>;
+  markEvaluatorText?: boolean;
 }) {
   const inputField = readTextField(payload.input);
   const outputField = readTextField(payload.output);
   const input = inputField?.content ?? "";
   const output = outputField?.content ?? "";
   const toolCalls = agentToolCalls(payload);
+  const tags = versionTags([inputField, outputField]);
 
   if (!input && !output && toolCalls.length === 0) {
     return (
@@ -46,36 +101,23 @@ export function LlmGeneralItemPane({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Section
+      <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-4">
+        <TextBox
           title="Input"
-          subtitle={inputField?.label}
-          subtitleColor={TEXT_FIELD_COLOR_CLASS.input}
+          field={inputField}
+          tags={tags}
+          markEvaluatorText={markEvaluatorText}
         >
-          <p className="text-sm whitespace-pre-wrap break-words">
-            {input || "—"}
-          </p>
-          <TurnVersionBubbles
-            versions={inputField?.versions}
-            side="assistant"
-            pillColor={TEXT_FIELD_COLOR_CLASS.input}
-          />
-        </Section>
-        <Section
+          {!input && "—"}
+        </TextBox>
+        <TextBox
           title="Output"
-          subtitle={outputField?.label}
-          subtitleColor={TEXT_FIELD_COLOR_CLASS.output}
+          field={outputField}
+          tags={tags}
+          markEvaluatorText={markEvaluatorText}
         >
-          {output && (
-            <p className="text-sm whitespace-pre-wrap break-words">{output}</p>
-          )}
-          <TurnVersionBubbles
-            versions={outputField?.versions}
-            side="assistant"
-            pillColor={TEXT_FIELD_COLOR_CLASS.output}
-          />
-          {toolCalls.length > 0 && (
-            <div className={`space-y-3 ${output ? "mt-3" : ""}`}>
+          {toolCalls.length > 0 ? (
+            <div className="space-y-3">
               {toolCalls.map((toolCall, index) => {
                 const {
                   toolName,
@@ -92,13 +134,10 @@ export function LlmGeneralItemPane({
                 );
               })}
             </div>
+          ) : (
+            !output && (isToolCallContent(payload) ? NO_TOOL_CALL : "—")
           )}
-          {!output && toolCalls.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {isToolCallContent(payload) ? NO_TOOL_CALL : "—"}
-            </p>
-          )}
-        </Section>
+        </TextBox>
       </div>
       {output && toolCalls.length > 0 && <JudgedTogetherNote />}
       <div className="pl-4">

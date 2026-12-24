@@ -71,3 +71,24 @@ describe("ItemPane picks the pane by task type first", () => {
     expect(screen.queryByText("Expected answer")).not.toBeInTheDocument();
   });
 });
+
+describe("ItemPane marks the text the evaluator read", () => {
+  const reply = { content: "ok", versions: { Hindi: "ठीक" } };
+  const pay = {
+    llm: { chat_history: [], agent_response: reply },
+    "llm-general": { input: "hi", output: reply },
+    conversation: { transcript: [{ role: "assistant", ...reply }] },
+  };
+
+  it.each(["llm", "llm-general", "conversation"] as const)(
+    "on a %s item, only when told an evaluator scored it",
+    (taskType) => {
+      const { rerender } = render(
+        <ItemPane item={item(pay[taskType])} taskType={taskType} markEvaluatorText />,
+      );
+      expect(screen.getByText("Read by the evaluator")).toBeInTheDocument();
+      rerender(<ItemPane item={item(pay[taskType])} taskType={taskType} />);
+      expect(screen.queryByText("Read by the evaluator")).not.toBeInTheDocument();
+    },
+  );
+});

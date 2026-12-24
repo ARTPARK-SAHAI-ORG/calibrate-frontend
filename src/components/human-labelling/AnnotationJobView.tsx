@@ -1967,9 +1967,12 @@ export function itemPaneHasOwnPadding(taskType: Task["type"]): boolean {
 export function ItemPane({
   item,
   taskType,
+  markEvaluatorText,
 }: {
   item: Item;
   taskType: Task["type"];
+  /** An evaluator scored this item, so say which text it read. */
+  markEvaluatorText?: boolean;
 }) {
   const payload = (item.payload ?? {}) as Record<string, unknown>;
   if (taskType === "stt") return <SttItemPane payload={payload} />;
@@ -1978,12 +1981,30 @@ export function ItemPane({
   // so its own pane draws the tool call too. Only a next-reply item swaps to
   // the tool-call pane, which reads `chat_history` / `agent_response`.
   if (taskType === "llm-general")
-    return <LlmGeneralItemPane payload={payload} />;
+    return (
+      <LlmGeneralItemPane
+        payload={payload}
+        markEvaluatorText={markEvaluatorText}
+      />
+    );
   if (item.is_tool_call === true)
-    return <ToolCallItemPane payload={payload} />;
-  if (taskType === "llm") return <LlmItemPane payload={payload} />;
+    return (
+      <ToolCallItemPane
+        payload={payload}
+        markEvaluatorText={markEvaluatorText}
+      />
+    );
+  if (taskType === "llm")
+    return (
+      <LlmItemPane payload={payload} markEvaluatorText={markEvaluatorText} />
+    );
   if (taskType === "conversation")
-    return <ConversationItemPane payload={payload} />;
+    return (
+      <ConversationItemPane
+        payload={payload}
+        markEvaluatorText={markEvaluatorText}
+      />
+    );
   return (
     <div className="space-y-2">
       <Section title="Item payload">
