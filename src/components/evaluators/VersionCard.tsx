@@ -3,9 +3,14 @@
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ViewMoreToggle, InfoNote } from "@/components/ui";
-import { getBinaryLabel } from "@/lib/binaryLabels";
+import {
+  binaryValues,
+  getBinaryDescription,
+  getBinaryLabel,
+} from "@/lib/binaryLabels";
+import { OPTION_COLORS, pickedColor } from "@/lib/optionColors";
 import { ratingRank, scaleBounds } from "@/lib/ratingRank";
-import { RANKS, RatingRankPill } from "./RatingScaleEditor";
+import { ratingBoxClass, RatingRankPill } from "./RatingScaleEditor";
 import { ModelProblemNote } from "@/components/ModelProblemNote";
 import type { ModelProblem } from "@/lib/modelAvailability";
 import { VARIABLE_COLORS } from "@/lib/variableChip";
@@ -18,6 +23,7 @@ type ScaleEntry = {
   value: boolean | number | string;
   name: string;
   description?: string;
+  color?: string | null;
 };
 
 type EvaluatorVariable = {
@@ -61,15 +67,17 @@ const PROMPT_VARIABLE = `${VARIABLE_COLORS} rounded px-1`;
 function highlightVariables(prompt: string) {
   // The capture group keeps each `{{name}}` in the split, at the odd indexes.
   // Same rule for a name as extractVariableNames.
-  return prompt.split(/(\{\{\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\}\})/).map((part, i) =>
-    i % 2 ? (
-      <mark key={i} className={PROMPT_VARIABLE}>
-        {part}
-      </mark>
-    ) : (
-      part
-    ),
-  );
+  return prompt
+    .split(/(\{\{\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\}\})/)
+    .map((part, i) =>
+      i % 2 ? (
+        <mark key={i} className={PROMPT_VARIABLE}>
+          {part}
+        </mark>
+      ) : (
+        part
+      ),
+    );
 }
 
 export function VersionCard({
@@ -375,20 +383,14 @@ export function VersionCard({
       {promptVisible && outputType === "binary"
         ? (() => {
             const scale = version.output_config?.scale ?? [];
-            const trueEntry = scale.find((e) => e.value === true);
-            const falseEntry = scale.find((e) => e.value === false);
-            const rows = [
-              {
-                value: true,
-                label: getBinaryLabel(scale, true),
-                description: trueEntry?.description,
-              },
-              {
-                value: false,
-                label: getBinaryLabel(scale, false),
-                description: falseEntry?.description,
-              },
-            ];
+            const rows = binaryValues(scale).map((value) => ({
+              value,
+              label: getBinaryLabel(scale, value),
+              description: getBinaryDescription(scale, value),
+              color:
+                pickedColor(scale.find((e) => e.value === value)?.color) ??
+                (value ? "green" : "red"),
+            }));
             return (
               <div className="space-y-2">
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -402,9 +404,7 @@ export function VersionCard({
                     >
                       <span
                         className={`inline-flex items-center justify-center min-w-[48px] h-6 px-2 rounded-md text-xs font-semibold border ${
-                          row.value
-                            ? "border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"
-                            : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"
+                          OPTION_COLORS[row.color].box
                         }`}
                       >
                         {row.value ? "True" : "False"}
@@ -444,9 +444,8 @@ export function VersionCard({
                 >
                   <span
                     className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-md text-xs font-semibold border ${
-                      rank
-                        ? RANKS[rank].box
-                        : "border-transparent bg-muted text-foreground"
+                      ratingBoxClass(entry.color, rank) ??
+                      "border-transparent bg-muted text-foreground"
                     }`}
                   >
                     {String(entry.value)}

@@ -17,6 +17,8 @@ export type BinaryScaleEntryLike = {
   // Per-option rubric authored on the evaluator version. Shown under the
   // option so annotators know what picking it means.
   description?: string | null;
+  // The colour picked for this option. See `pickedColor`.
+  color?: string | null;
 };
 
 // Coerce a scale entry's `value` to a boolean for matching. Backend
@@ -51,6 +53,16 @@ export function getBinaryLabel(
   return value ? DEFAULT_BINARY_TRUE_LABEL : DEFAULT_BINARY_FALSE_LABEL;
 }
 
+/** True and false in the order the options were listed on the evaluator. */
+export function binaryValues(
+  scale: readonly BinaryScaleEntryLike[] | null | undefined,
+): boolean[] {
+  const first = scale
+    ?.map((e) => coerceBinaryValue(e.value))
+    .find((v) => v !== null);
+  return first === false ? [false, true] : [true, false];
+}
+
 // Only a binary evaluator's scale may be read as true/false. A rating
 // scale encodes levels 1..N, and `coerceBinaryValue` would misread levels
 // 1 and 0 as true/false — showing that evaluator's level names and rubrics
@@ -81,7 +93,7 @@ export function getBinaryDescription(
 // callers can pass the result straight through without extra null checks.
 export function toRatingScale(
   scale: readonly BinaryScaleEntryLike[] | null | undefined,
-): { value: number; name: string | null; description: string | null }[] | null {
+): RatingOption[] | null {
   if (!scale) return null;
   return scale
     .filter((e) => typeof e.value === "number")
@@ -89,6 +101,7 @@ export function toRatingScale(
       value: e.value as number,
       name: e.name ?? null,
       description: e.description?.trim() || null,
+      color: e.color ?? null,
     }));
 }
 
@@ -105,17 +118,18 @@ export type RatingOption = {
   value: number;
   name?: string | null;
   description?: string | null;
+  color?: string | null;
 };
 
-/** The options a rating evaluator offers, lowest first: the ones written on
- *  it, so a scale of 1, 3 and 5 has three. Without a scale, every whole number
+/** The options a rating evaluator offers, in the order they were listed on it.
+ *  Only the ones written on it, so a scale of 1, 3 and 5 has three. Without a scale, every whole number
  *  between the two ends. */
 export function ratingOptions(
   scale: readonly RatingOption[] | null | undefined,
   min: number,
   max: number,
 ): RatingOption[] {
-  if (scale?.length) return [...scale].sort((a, b) => a.value - b.value);
+  if (scale?.length) return [...scale];
   return Array.from({ length: max - min + 1 }, (_, i) => ({ value: min + i }));
 }
 

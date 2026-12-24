@@ -60,6 +60,33 @@ describe("valueFilterOptions", () => {
     ]);
   });
 
+  it("lists both kinds of options in the order set on the evaluator", () => {
+    const labels = (
+      output_type: "binary" | "rating",
+      scale: { value: boolean | number; name: string }[],
+    ) =>
+      valueFilterOptions({
+        uuid: "e",
+        name: "E",
+        output_type,
+        scale_min: 1,
+        scale_max: 2,
+        output_config: { scale },
+      }).map((o) => o.shortLabel);
+    expect(
+      labels("binary", [
+        { value: false, name: "No" },
+        { value: true, name: "Yes" },
+      ]),
+    ).toEqual(["No", "Yes"]);
+    expect(
+      labels("rating", [
+        { value: 2, name: "Good" },
+        { value: 1, name: "Bad" },
+      ]),
+    ).toEqual(["Good", "Bad"]);
+  });
+
   it("offers one option per rating level, naming the levels that have names", () => {
     expect(valueFilterOptions(rating)).toEqual([
       { value: 1, label: "1 — Poor", shortLabel: "Poor" },

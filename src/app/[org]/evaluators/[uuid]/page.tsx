@@ -46,8 +46,15 @@ import {
   defaultBinaryScale,
   type BinaryScaleRow,
 } from "@/components/evaluators/BinaryScaleEditor";
-import { coerceBinaryValue, defaultBinaryLabel } from "@/lib/binaryLabels";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
+import {
+  binaryRows,
+  binaryScaleWasEdited,
+  ratingRows,
+  scaleToSave,
+  type ScaleRow,
+} from "@/lib/evaluatorScale";
+import { useScaleDisplaySave } from "@/components/evaluators/useScaleDisplaySave";
 import { VersionCard } from "@/components/evaluators/VersionCard";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
 import { VARIABLE_COLORS } from "@/lib/variableChip";
@@ -87,7 +94,7 @@ type ScaleEntry = {
   value: boolean | number | string;
   name: string;
   description?: string;
-  color?: string;
+  color?: string | null;
 };
 
 type OutputConfig = {
@@ -240,9 +247,9 @@ function EvaluatorDetailPageInner() {
     modelAvailability,
   );
   const [newVersionSystemPrompt, setNewVersionSystemPrompt] = useState("");
-  const [newVersionScale, setNewVersionScale] = useState<
-    { value: number | string; name: string; description: string }[]
-  >([]);
+  const [newVersionScale, setNewVersionScale] = useState<ScaleRow<number>[]>(
+    [],
+  );
   const [newVersionBinaryScale, setNewVersionBinaryScale] =
     useState<BinaryScaleRow[]>(defaultBinaryScale());
   const [newVersionLlmModalOpen, setNewVersionLlmModalOpen] = useState(false);
@@ -250,6 +257,10 @@ function EvaluatorDetailPageInner() {
   const [newVersionValidated, setNewVersionValidated] = useState(false);
   const [newVersionChangelog, setNewVersionChangelog] = useState("");
   const [newVersionMarkLive, setNewVersionMarkLive] = useState(true);
+  // The version the form was filled in from.
+  const [newVersionBase, setNewVersionBase] = useState<EvaluatorVersion | null>(
+    null,
+  );
   // Editable per-variable descriptions for the new version (keyed by variable
   // name). Variable names are pinned to the live version's variable set —
   // descriptions can be updated, but new placeholders the user types in the
@@ -527,43 +538,19 @@ function EvaluatorDetailPageInner() {
     );
     setNewVersionSystemPrompt(live?.system_prompt ?? "");
     if (evaluator.output_type === "rating") {
-      const seeded = live?.output_config?.scale?.length
-        ? live.output_config.scale.map((e) => ({
-            value: typeof e.value === "boolean" ? (e.value ? 1 : 0) : e.value,
-            name: e.name ?? "",
-            description: e.description ?? "",
-          }))
-        : [
-            { value: 1, name: "", description: "" },
-            { value: 2, name: "", description: "" },
-            { value: 3, name: "", description: "" },
-          ];
-      setNewVersionScale(seeded);
+      const saved = ratingRows(live?.output_config?.scale);
+      setNewVersionScale(
+        saved.length
+          ? saved
+          : [1, 2, 3].map((value) => ({ value, name: "", description: "" })),
+      );
     } else {
       setNewVersionScale([]);
     }
     if (evaluator.output_type === "binary") {
-      // Coerce so legacy/alternate encodings (1/0, "true"/"false") still
-      // match — otherwise the form would render blank and silently drop
-      // the existing labels on save.
-      const scale = live?.output_config?.scale ?? [];
-      const trueEntry = scale.find((e) => coerceBinaryValue(e.value) === true);
-      const falseEntry = scale.find(
-        (e) => coerceBinaryValue(e.value) === false,
-      );
-      setNewVersionBinaryScale([
-        {
-          value: true,
-          name: trueEntry?.name ?? "",
-          description: trueEntry?.description ?? "",
-        },
-        {
-          value: false,
-          name: falseEntry?.name ?? "",
-          description: falseEntry?.description ?? "",
-        },
-      ]);
+      setNewVersionBinaryScale(binaryRows(live?.output_config?.scale));
     }
+    setNewVersionBase(live);
     setNewVersionValidated(false);
     setNewVersionChangelog("");
     setNewVersionMarkLive(true);
@@ -590,6 +577,30 @@ function EvaluatorDetailPageInner() {
     window.history.replaceState(null, "", `?tab=${activeTab}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evaluator, searchParams, activeTab]);
+
+  const {
+    onlyDisplayChanged: savesToCurrentVersion,
+    save: saveOrderAndColours,
+  } = useScaleDisplaySave({
+    evaluator,
+    base: newVersionBase,
+    form: {
+      judgeModelId: savedNewVersionJudgeModel?.id,
+      systemPrompt: newVersionSystemPrompt,
+      variableDescriptions: newVersionVariableDescriptions,
+      rows:
+        evaluator?.output_type === "rating"
+          ? newVersionScale
+          : newVersionBinaryScale,
+    },
+    accessToken: backendAccessToken,
+    setSaving: setNewVersionSaving,
+    onSaved: (versions) => {
+      setEvaluator((prev) => prev && { ...prev, versions });
+      setSelectedVersionUuid(newVersionBase?.uuid ?? null);
+      setNewVersionOpen(false);
+    },
+  });
 
   const createNewVersion = async () => {
     if (!backendAccessToken || !uuid || !evaluator) return;
@@ -628,30 +639,9 @@ function EvaluatorDetailPageInner() {
         body.changelog = newVersionChangelog.trim();
       }
       if (evaluator.output_type === "rating") {
-        body.output_config = {
-          scale: newVersionScale.map((row) => ({
-            value: row.value,
-            name: row.name.trim(),
-            ...(row.description.trim()
-              ? { description: row.description.trim() }
-              : {}),
-          })),
-        };
-      } else if (evaluator.output_type === "binary") {
-        const hasAnyOverride = newVersionBinaryScale.some(
-          (r) => r.name.trim().length > 0 || r.description.trim().length > 0,
-        );
-        if (hasAnyOverride) {
-          body.output_config = {
-            scale: newVersionBinaryScale.map((r) => ({
-              value: r.value,
-              name: r.name.trim() || defaultBinaryLabel(r.value),
-              ...(r.description.trim()
-                ? { description: r.description.trim() }
-                : {}),
-            })),
-          };
-        }
+        body.output_config = { scale: scaleToSave(newVersionScale) };
+      } else if (binaryScaleWasEdited(newVersionBinaryScale)) {
+        body.output_config = { scale: scaleToSave(newVersionBinaryScale) };
       }
       // Variable name set is pinned to the live version (we don't allow add /
       // rename / remove on a new version — see the amber callout in the UI).
@@ -1273,7 +1263,7 @@ function EvaluatorDetailPageInner() {
             {/* Header */}
             <div className="flex items-center justify-between px-5 md:px-6 py-4 border-b border-border">
               <h2 className="text-base md:text-lg font-semibold text-foreground">
-                New version
+                Edit evaluator
               </h2>
               <button
                 onClick={() => {
@@ -1344,40 +1334,53 @@ function EvaluatorDetailPageInner() {
 
                 {/* Right column — Version settings */}
                 <div className="space-y-4 md:space-y-5">
-                  <div>
-                    <label className="block text-xs md:text-sm font-medium mb-2">
-                      Summary of change{" "}
-                      <span className="font-normal text-muted-foreground">
-                        (optional)
-                      </span>
-                    </label>
-                    <input
-                      type="text"
-                      value={newVersionChangelog}
-                      onChange={(e) => setNewVersionChangelog(e.target.value)}
-                      placeholder="Briefly describe what changed in this version"
-                      className="w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border border-border bg-background dark:bg-muted text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
-                    />
-                  </div>
+                  {savesToCurrentVersion ? (
+                    <InfoNote>
+                      Only the order and colours changed, so this saves to the
+                      current version
+                    </InfoNote>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block text-xs md:text-sm font-medium mb-2">
+                          Summary of change{" "}
+                          <span className="font-normal text-muted-foreground">
+                            (optional)
+                          </span>
+                        </label>
+                        <input
+                          type="text"
+                          value={newVersionChangelog}
+                          onChange={(e) =>
+                            setNewVersionChangelog(e.target.value)
+                          }
+                          placeholder="Briefly describe what changed in this version"
+                          className="w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border border-border bg-background dark:bg-muted text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                        />
+                      </div>
 
-                  <label className="flex items-center gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-500/15 px-3 md:px-4 py-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newVersionMarkLive}
-                      onChange={(e) => setNewVersionMarkLive(e.target.checked)}
-                      disabled={newVersionSaving}
-                      className="h-4 w-4 shrink-0 rounded border-emerald-500/50 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
-                    />
-                    <span className="flex flex-col gap-0.5 min-w-0">
-                      <span className="text-sm md:text-base font-medium text-emerald-700 dark:text-emerald-300">
-                        Mark the new version as the live version
-                      </span>
-                      <span className="text-xs md:text-sm text-emerald-700/75 dark:text-emerald-300/75">
-                        New tests will use this prompt version after it is
-                        created
-                      </span>
-                    </span>
-                  </label>
+                      <label className="flex items-center gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-500/15 px-3 md:px-4 py-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newVersionMarkLive}
+                          onChange={(e) =>
+                            setNewVersionMarkLive(e.target.checked)
+                          }
+                          disabled={newVersionSaving}
+                          className="h-4 w-4 shrink-0 rounded border-emerald-500/50 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span className="flex flex-col gap-0.5 min-w-0">
+                          <span className="text-sm md:text-base font-medium text-emerald-700 dark:text-emerald-300">
+                            Mark the new version as the live version
+                          </span>
+                          <span className="text-xs md:text-sm text-emerald-700/75 dark:text-emerald-300/75">
+                            New tests will use this prompt version after it is
+                            created
+                          </span>
+                        </span>
+                      </label>
+                    </>
+                  )}
 
                   <div>
                     <label className="block text-xs md:text-sm font-medium mb-2">
@@ -1614,7 +1617,9 @@ function EvaluatorDetailPageInner() {
                 Cancel
               </button>
               <button
-                onClick={createNewVersion}
+                onClick={
+                  savesToCurrentVersion ? saveOrderAndColours : createNewVersion
+                }
                 disabled={newVersionSaving}
                 className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
@@ -1639,13 +1644,17 @@ function EvaluatorDetailPageInner() {
                     ></path>
                   </svg>
                 )}
-                {newVersionSaving
-                  ? newVersionMarkLive
-                    ? "Creating and marking live..."
-                    : "Creating..."
-                  : newVersionMarkLive
-                    ? "Create and mark live"
-                    : "Create version"}
+                {savesToCurrentVersion
+                  ? newVersionSaving
+                    ? "Saving..."
+                    : "Save changes"
+                  : newVersionSaving
+                    ? newVersionMarkLive
+                      ? "Creating and marking live..."
+                      : "Creating..."
+                    : newVersionMarkLive
+                      ? "Create and mark live"
+                      : "Create version"}
               </button>
             </div>
           </div>

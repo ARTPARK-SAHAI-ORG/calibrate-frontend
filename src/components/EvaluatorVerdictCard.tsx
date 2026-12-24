@@ -27,11 +27,19 @@ import { ErrorNote } from "@/components/ui";
 
 import { useState, type ReactNode } from "react";
 import {
-  DEFAULT_BINARY_FALSE_LABEL,
-  DEFAULT_BINARY_TRUE_LABEL,
+  binaryValues,
+  coerceBinaryValue,
+  defaultBinaryLabel,
   ratingOptions,
   ratingShowsNamesOnly,
+  type BinaryScaleEntryLike,
+  type RatingOption,
 } from "@/lib/binaryLabels";
+import {
+  OPTION_COLORS,
+  pickedColor,
+  type OptionColor,
+} from "@/lib/optionColors";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { useIsNameClipped } from "@/hooks/useIsNameClipped";
 
@@ -76,13 +84,14 @@ type CommonProps = {
   /** Custom labels for binary verdicts. Defaults to Correct / Wrong. */
   trueLabel?: string | null;
   falseLabel?: string | null;
+  /** A binary evaluator's own scale, for the order of its two options and the
+   * colours picked for them. */
+  binaryScale?: readonly BinaryScaleEntryLike[] | null;
   /** Rating-scale entries with per-level display names and optional
    * per-level rubrics. When names are present we also show the label
    * next to each rating button and beside the score / max pill so
    * annotators see what each number means. */
-  ratingScale?:
-    | { value: number; name?: string | null; description?: string | null }[]
-    | null;
+  ratingScale?: RatingOption[] | null;
   /** Pre-resolved label for the rating verdict pill. Wins over the
    * `ratingScale` lookup so callers can surface a backend-resolved
    * value (e.g. judge_results[].value_name) even if it disagrees with
@@ -129,14 +138,32 @@ type WriteProps = CommonProps & {
 
 export type EvaluatorVerdictCardProps = ReadProps | WriteProps;
 
-export type Tone = "green" | "red" | "amber" | "neutral";
+export type Tone = OptionColor | "neutral";
+
+/** The colour picked for the option an answer landed on, if any. */
+function answerColor(p: {
+  match?: boolean | null;
+  score?: number | null;
+  binaryScale?: readonly BinaryScaleEntryLike[] | null;
+  ratingScale?: readonly RatingOption[] | null;
+}): OptionColor | null {
+  const option =
+    typeof p.match === "boolean"
+      ? p.binaryScale?.find((e) => coerceBinaryValue(e.value) === p.match)
+      : p.ratingScale?.find((e) => e.value === p.score);
+  return pickedColor(option?.color);
+}
 
 export function readVerdictTone(p: {
   match?: boolean | null;
   score?: number | null;
   scaleMin?: number;
   scaleMax?: number;
+  binaryScale?: readonly BinaryScaleEntryLike[] | null;
+  ratingScale?: readonly RatingOption[] | null;
 }): Tone {
+  const picked = answerColor(p);
+  if (picked) return picked;
   const isBinary = p.match !== null && p.match !== undefined;
   const isRating = p.score !== null && p.score !== undefined;
   if (isBinary) return p.match ? "green" : "red";
@@ -150,24 +177,10 @@ export function readVerdictTone(p: {
 
 export function evaluatorCardSurfaceClass(tone: Tone): string {
   const base = "rounded-lg border shadow-md dark:shadow-lg transition-colors";
-  switch (tone) {
-    case "green":
-      return `${base} border-green-500/40 bg-green-500/[0.14] dark:border-green-500/45 dark:bg-green-500/[0.16] dark:shadow-green-950/35`;
-    case "red":
-      return `${base} border-red-500/40 bg-red-500/[0.12] dark:border-red-500/45 dark:bg-red-500/[0.14] dark:shadow-red-950/30`;
-    case "amber":
-      return `${base} border-amber-500/40 bg-amber-500/[0.12] dark:border-amber-500/45 dark:bg-amber-500/[0.13] dark:shadow-amber-950/30`;
-    default:
-      return `${base} border-border bg-muted/30 dark:bg-muted/40 dark:border-border dark:shadow-black/25`;
-  }
+  if (tone === "neutral")
+    return `${base} border-border bg-muted/30 dark:bg-muted/40 dark:border-border dark:shadow-black/25`;
+  return `${base} ${OPTION_COLORS[tone].surface}`;
 }
-
-const RATING_ACTIVE_CLASS: Record<Tone, string> = {
-  green: "border-green-600 bg-green-600 text-white",
-  red: "border-red-600 bg-red-600 text-white",
-  amber: "border-amber-600 bg-amber-600 text-white",
-  neutral: "border-foreground bg-foreground text-background",
-};
 
 export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
   const tone: Tone = props.mode === "read" ? readVerdictTone(props) : "neutral";
@@ -291,6 +304,7 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
                 scaleMax={props.scaleMax}
                 trueLabel={props.trueLabel}
                 falseLabel={props.falseLabel}
+                binaryScale={props.binaryScale}
                 ratingScale={props.ratingScale}
                 ratingLabel={props.ratingLabel}
               />
@@ -330,6 +344,7 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
             falseLabel={props.falseLabel}
             trueDescription={props.trueDescription}
             falseDescription={props.falseDescription}
+            binaryScale={props.binaryScale}
             ratingScale={props.ratingScale}
             showRatingScores={props.showRatingScores}
           />
@@ -421,6 +436,7 @@ function ReadVerdictPill({
   scaleMax,
   trueLabel,
   falseLabel,
+  binaryScale,
   ratingScale,
   ratingLabel,
 }: {
@@ -431,41 +447,37 @@ function ReadVerdictPill({
   scaleMax?: number;
   trueLabel?: string | null;
   falseLabel?: string | null;
-  ratingScale?: { value: number; name?: string | null }[] | null;
+  binaryScale?: readonly BinaryScaleEntryLike[] | null;
+  ratingScale?: readonly RatingOption[] | null;
   ratingLabel?: string | null;
 }) {
   if (outputType === "binary") {
     if (match === null || match === undefined) return null;
-    const label = match
-      ? trueLabel?.trim() || DEFAULT_BINARY_TRUE_LABEL
-      : falseLabel?.trim() || DEFAULT_BINARY_FALSE_LABEL;
+    const label =
+      (match ? trueLabel : falseLabel)?.trim() || defaultBinaryLabel(match);
+    const picked = answerColor({ match, binaryScale });
     return (
       <span
         className={`flex-shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${
-          match
-            ? "bg-green-500/15 text-green-600 dark:text-green-400"
-            : "bg-red-500/15 text-red-600 dark:text-red-400"
+          OPTION_COLORS[picked ?? (match ? "green" : "red")].pill
         }`}
       >
-        {match ? (
-          <CheckIcon className="w-3 h-3" />
-        ) : (
-          <XIcon className="w-3 h-3" />
-        )}
+        {/* A tick or cross would contradict a colour picked for this option. */}
+        {!picked &&
+          (match ? (
+            <CheckIcon className="w-3 h-3" />
+          ) : (
+            <XIcon className="w-3 h-3" />
+          ))}
         {label}
       </span>
     );
   }
   if (score === null || score === undefined) return null;
   const rank = ratingRank(score, scaleMin, scaleMax);
-  const tone: Tone =
-    rank === "best" ? "green" : rank === "worst" ? "red" : "amber";
-  const toneClass =
-    tone === "green"
-      ? "bg-green-500/15 text-green-600 dark:text-green-400"
-      : tone === "red"
-        ? "bg-red-500/15 text-red-600 dark:text-red-400"
-        : "bg-amber-500/15 text-amber-600 dark:text-amber-400";
+  const color =
+    answerColor({ score, ratingScale }) ??
+    (rank === "best" ? "green" : rank === "worst" ? "red" : "amber");
   // Prefer the caller-provided pre-resolved label (e.g. backend's
   // value_name) over the scale lookup so a stale local scale can't
   // override the actually-recorded label.
@@ -477,7 +489,7 @@ function ReadVerdictPill({
   // number only shows when the scale has no name for it.
   return (
     <span
-      className={`flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${toneClass}`}
+      className={`flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${OPTION_COLORS[color].pill}`}
     >
       {resolvedRatingLabel ??
         (scaleMax !== undefined ? `${score} / ${scaleMax}` : `Score: ${score}`)}
@@ -550,6 +562,7 @@ function WriteControls({
   falseLabel,
   trueDescription,
   falseDescription,
+  binaryScale,
   ratingScale,
   showRatingScores = true,
 }: {
@@ -563,9 +576,8 @@ function WriteControls({
   falseLabel?: string | null;
   trueDescription?: string | null;
   falseDescription?: string | null;
-  ratingScale?:
-    | { value: number; name?: string | null; description?: string | null }[]
-    | null;
+  binaryScale?: readonly BinaryScaleEntryLike[] | null;
+  ratingScale?: readonly RatingOption[] | null;
   showRatingScores?: boolean;
 }) {
   if (outputType === "binary") {
@@ -577,8 +589,6 @@ function WriteControls({
     const baseBtn = described
       ? `${DESCRIBED_OPTION_BTN} text-sm font-medium`
       : `${OPTION_BTN} h-9 px-4 text-sm font-medium`;
-    // The tooltip wrapper is the grid item now, so it carries the stretch.
-    const wrapClass = "flex";
     return (
       <div className="@container">
         <div
@@ -586,56 +596,42 @@ function WriteControls({
             described ? DESCRIBED_OPTIONS_GRID : "flex items-center gap-2"
           }
         >
-          <PickedOptionTooltip
-            picked={value === true && !disabled}
-            className={wrapClass}
-          >
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={value === true}
-              onClick={() => onChange(value === true ? null : true)}
-              className={`${baseBtn} ${
-                value === true
-                  ? "border-green-600 bg-green-600 text-white"
-                  : "border-border bg-background text-foreground hover:bg-muted/50"
-              }`}
-            >
-              {trueLabel?.trim() || DEFAULT_BINARY_TRUE_LABEL}
-              {trueText && (
-                <OptionDescription
-                  text={trueText}
-                  active={value === true}
-                  activeClass="text-white/80"
-                />
-              )}
-            </button>
-          </PickedOptionTooltip>
-          <PickedOptionTooltip
-            picked={value === false && !disabled}
-            className={wrapClass}
-          >
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={value === false}
-              onClick={() => onChange(value === false ? null : false)}
-              className={`${baseBtn} ${
-                value === false
-                  ? "border-red-600 bg-red-600 text-white"
-                  : "border-border bg-background text-foreground hover:bg-muted/50"
-              }`}
-            >
-              {falseLabel?.trim() || DEFAULT_BINARY_FALSE_LABEL}
-              {falseText && (
-                <OptionDescription
-                  text={falseText}
-                  active={value === false}
-                  activeClass="text-white/80"
-                />
-              )}
-            </button>
-          </PickedOptionTooltip>
+          {binaryValues(binaryScale).map((option) => {
+            const active = value === option;
+            const text = option ? trueText : falseText;
+            const color =
+              answerColor({ match: option, binaryScale }) ??
+              (option ? "green" : "red");
+            return (
+              <PickedOptionTooltip
+                key={String(option)}
+                picked={active && !disabled}
+                className="flex"
+              >
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={active}
+                  onClick={() => onChange(active ? null : option)}
+                  className={`${baseBtn} ${
+                    active
+                      ? OPTION_COLORS[color].solid
+                      : "border-border bg-background text-foreground hover:bg-muted/50"
+                  }`}
+                >
+                  {(option ? trueLabel : falseLabel)?.trim() ||
+                    defaultBinaryLabel(option)}
+                  {text && (
+                    <OptionDescription
+                      text={text}
+                      active={active}
+                      activeClass="text-white/80"
+                    />
+                  )}
+                </button>
+              </PickedOptionTooltip>
+            );
+          })}
         </div>
       </div>
     );
@@ -680,10 +676,14 @@ function WriteControls({
           const label = name?.trim() || null;
           const text = description?.trim() || null;
           // The picked level wears the same colour the read view gives it.
+          const tone = readVerdictTone({
+            score: n,
+            scaleMin,
+            scaleMax,
+            ratingScale,
+          });
           const activeClass =
-            RATING_ACTIVE_CLASS[
-              readVerdictTone({ score: n, scaleMin, scaleMax })
-            ];
+            tone === "neutral" ? "" : OPTION_COLORS[tone].solid;
           return (
             <PickedOptionTooltip
               key={n}
@@ -724,7 +724,8 @@ function WriteControls({
                         activeClass="text-white/80"
                       />
                     )
-                  : hasLabels && !namesOnly && (
+                  : hasLabels &&
+                    !namesOnly && (
                       <span
                         className={`text-[10px] font-normal leading-tight ${
                           active ? "text-white/80" : "text-muted-foreground"

@@ -1103,6 +1103,7 @@ export function EvaluatorResultsPane({
           scaleMax={scaleMax}
           trueLabel={getBinaryLabel(binaryScale, true)}
           falseLabel={getBinaryLabel(binaryScale, false)}
+          binaryScale={binaryScale}
           ratingScale={toRatingScale(jobEvaluator?.output_config?.scale)}
           reasoning={displayReasoning}
         />
@@ -1430,6 +1431,7 @@ function GroupedEvaluatorCard({
         scaleMax={scaleMax}
         trueLabel={getBinaryLabel(binaryScale, true)}
         falseLabel={getBinaryLabel(binaryScale, false)}
+        binaryScale={binaryScale}
         ratingScale={toRatingScale(jobEvaluator?.output_config?.scale)}
         reasoning={displayReasoning}
       />

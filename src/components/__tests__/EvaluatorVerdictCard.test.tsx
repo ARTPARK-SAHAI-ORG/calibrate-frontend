@@ -896,24 +896,124 @@ describe("EvaluatorVerdictCard - a rating scale that skips numbers", () => {
     return screen.getAllByRole("button").map((b) => b.textContent);
   };
 
-  it("draws only the options on the scale, lowest first", () => {
-    expect(buttons({})).toEqual(["1Bad", "3Okay", "5Good"]);
+  it("draws only the options on the scale, in the order they were listed", () => {
+    expect(buttons({})).toEqual(["5Good", "1Bad", "3Okay"]);
   });
 
   it("shows only their names when the scores are hidden", () => {
     expect(buttons({ showRatingScores: false })).toEqual([
+      "Good",
       "Bad",
       "Okay",
-      "Good",
     ]);
   });
 
   it("keeps the scores when an option has no name", () => {
     expect(buttons({ okay: " ", showRatingScores: false })).toEqual([
+      "5Good",
       "1Bad",
       "3",
-      "5Good",
     ]);
+  });
+});
+
+describe("EvaluatorVerdictCard - picked order and colours", () => {
+  const binaryScale = [
+    { value: false, name: "No", color: "purple" },
+    { value: true, name: "Yes" },
+  ];
+
+  it("draws a Yes/No question's options in their saved order", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        trueLabel="Yes"
+        falseLabel="No"
+        binaryScale={binaryScale}
+        value={false}
+      />,
+    );
+    const [no, yes] = screen.getAllByRole("button");
+    expect(no).toHaveTextContent("No");
+    expect(yes).toHaveTextContent("Yes");
+    expect(no).toHaveClass("bg-purple-600");
+    expect(yes).not.toHaveClass("bg-green-600");
+  });
+
+  it("keeps the usual colour on an option nobody picked one for", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        binaryScale={binaryScale}
+        value
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveClass(
+      "bg-green-600",
+    );
+  });
+
+  it("gives a picked rating option its own colour, whatever its score", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        ratingScale={[
+          { value: 2, name: "Good", color: "blue" },
+          { value: 1, name: "Bad", color: "#dc2626" },
+        ]}
+        value={2}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Good/ })).toHaveClass(
+      "bg-blue-600",
+    );
+  });
+
+  it("shows a finished Yes/No answer in its colour, without a cross", () => {
+    const { container } = render(
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Eval"
+        outputType="binary"
+        falseLabel="No"
+        binaryScale={binaryScale}
+        match={false}
+      />,
+    );
+    const pill = screen.getByText("No");
+    expect(pill).toHaveClass("text-purple-600");
+    expect(pill.querySelector("svg")).toBeNull();
+    expect(container.firstChild).toHaveClass("bg-purple-500/[0.12]");
+  });
+
+  it("shows a finished rating in its colour, and ignores a stored hex code", () => {
+    const scale = [
+      { value: 2, name: "Good", color: "pink" },
+      { value: 1, name: "Bad", color: "#00ff00" },
+    ];
+    const card = (score: number) => (
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        ratingScale={scale}
+        score={score}
+      />
+    );
+    const { rerender } = render(card(2));
+    expect(screen.getByText("Good")).toHaveClass("text-pink-600");
+    rerender(card(1));
+    expect(screen.getByText("Bad")).toHaveClass("text-red-600");
   });
 });
 

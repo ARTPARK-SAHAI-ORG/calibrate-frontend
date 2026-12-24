@@ -2020,6 +2020,7 @@ function EvaluatorsPane({
               reasoning={typeof f?.comment === "string" ? f.comment : null}
               trueLabel={trueLabel}
               falseLabel={falseLabel}
+              binaryScale={outputType === "binary" ? scale : null}
               ratingScale={ratingScale}
             />
           );
@@ -2056,6 +2057,7 @@ function EvaluatorsPane({
               onCommentChange={(s) => setField(k, { comment: s })}
               trueLabel={trueLabel}
               falseLabel={falseLabel}
+              binaryScale={outputType === "binary" ? scale : null}
               trueDescription={trueDescription}
               falseDescription={falseDescription}
               ratingScale={ratingScale}

@@ -1,6 +1,7 @@
 import { signOut } from "next-auth/react";
 import { loginPathAfterSignOut } from "@/lib/postLoginRedirect";
-import { getBackendUrl, getDefaultHeaders, unwrapList } from "@/lib/api";
+import { apiPut, getBackendUrl, getDefaultHeaders, unwrapList } from "@/lib/api";
+import type { ScaleRow } from "@/lib/evaluatorScale";
 import { createRequestCache } from "@/lib/requestCache";
 import type { EvaluatorType } from "@/components/EvaluatorPills";
 
@@ -177,6 +178,7 @@ export type EvaluatorVersionDetail = {
       value: boolean | number | string;
       name: string;
       description?: string;
+      color?: string | null;
     }[];
   } | null;
   variables?: EvaluatorVariableDef[] | null;
@@ -342,6 +344,25 @@ export async function deleteEvaluatorVersion(
       await getEvaluatorErrorMessage(response, "Failed to delete version"),
     );
   }
+}
+
+/** Saves the order and colours of a version's options on that same version. */
+export function saveScaleDisplay(
+  evaluatorId: string,
+  versionId: string,
+  rows: readonly ScaleRow[],
+  accessToken: string,
+): Promise<EvaluatorVersionDetail> {
+  return apiPut(
+    `/evaluators/${evaluatorId}/versions/${versionId}/scale-display`,
+    accessToken,
+    {
+      scale: rows.map(({ value, color }) => ({
+        value,
+        ...(color ? { color } : {}),
+      })),
+    },
+  );
 }
 
 /**

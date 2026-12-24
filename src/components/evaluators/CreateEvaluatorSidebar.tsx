@@ -231,7 +231,7 @@ export function CreateEvaluatorSidebar({
               rows={evaluatorScale}
               onChange={setEvaluatorScale}
               validationAttempted={validationAttempted}
-              description="Set the labels for the rating scale. Add at least two rating levels."
+              description="Set the labels for the rating scale. Add at least two rating levels"
               descriptionPlaceholder="(optional) Criteria for the response to receive this rating. A detailed rubric helps the LLM judge evaluate more reliably."
             />
           )}
