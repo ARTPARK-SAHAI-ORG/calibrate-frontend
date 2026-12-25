@@ -57,6 +57,49 @@ jest.mock("../../traces/ConvertTracesToTestsDialog", () => ({
     ) : null,
 }));
 
+jest.mock("../../traces/TraceLabellingEvaluatorsDialog", () => ({
+  TraceLabellingEvaluatorsDialog: (props: {
+    agentUuid: string;
+    agentNature: string;
+    traces: { uuid: string; label: string }[];
+    onClose: () => void;
+    onChosen: (evaluators: { uuid: string; name?: string }[]) => void;
+  }) => (
+    <div data-testid="evaluators-dialog">
+      <pre data-testid="evaluators-props">
+        {JSON.stringify({
+          agentUuid: props.agentUuid,
+          agentNature: props.agentNature,
+          traces: props.traces,
+        })}
+      </pre>
+      <button onClick={() => props.onChosen([{ uuid: "e1", name: "Correct" }])}>
+        Choose evaluators
+      </button>
+      <button onClick={props.onClose}>Close evaluators</button>
+    </div>
+  ),
+}));
+
+jest.mock("../../human-labelling/AddRunToLabellingTaskDialog", () => ({
+  ...jest.requireActual("../../human-labelling/AddRunToLabellingTaskDialog"),
+  AddRunToLabellingTaskDialog: (props: {
+    source: unknown;
+    openTaskInNewTab?: boolean;
+    onClose: () => void;
+  }) => (
+    <div data-testid="task-dialog">
+      <pre data-testid="task-props">
+        {JSON.stringify({
+          source: props.source,
+          openTaskInNewTab: props.openTaskInNewTab,
+        })}
+      </pre>
+      <button onClick={props.onClose}>Close task</button>
+    </div>
+  ),
+}));
+
 jest.mock("../../../lib/orgs", () => ({
   ...jest.requireActual("../../../lib/orgs"),
   setActiveOrgUuid: jest.fn(),
@@ -237,7 +280,7 @@ it("locks the box when the chat is too long until a new chat", async () => {
   ).toBeInTheDocument();
   expect(screen.getByLabelText("Message")).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  await user.click(screen.getAllByRole("button", { name: "New chat" })[0]);
+  await user.click(screen.getAllByRole("link", { name: "New chat" })[0]);
   expect(screen.getByLabelText("Message")).toBeEnabled();
   expect(screen.queryByText("Hi")).toBeNull();
 });
@@ -251,7 +294,7 @@ it("locks the box once the agent ends the conversation", async () => {
     await screen.findByText("The agent ended the conversation"),
   ).toBeInTheDocument();
   expect(screen.getByLabelText("Message")).toBeDisabled();
-  await user.click(screen.getAllByRole("button", { name: "New chat" })[0]);
+  await user.click(screen.getAllByRole("link", { name: "New chat" })[0]);
   expect(screen.getByLabelText("Message")).toBeEnabled();
   mockSend.mockResolvedValue(reply());
   await sendMessage(user);
@@ -446,7 +489,7 @@ it("starts a new chat from the ended note", async () => {
   mockSend.mockResolvedValue(reply({ ended: true }));
   await sendMessage(user);
   await screen.findByText("The agent ended the conversation");
-  const buttons = screen.getAllByRole("button", { name: "New chat" });
+  const buttons = screen.getAllByRole("link", { name: "New chat" });
   await user.click(buttons[buttons.length - 1]);
   expect(screen.queryByText("The agent ended the conversation")).toBeNull();
   expect(screen.getByLabelText("Message")).toBeEnabled();
@@ -471,7 +514,7 @@ it("says when the agent was stopped after too many tool calls", async () => {
 it("keeps New chat usable, and does nothing before a message is sent", async () => {
   const user = setupUser();
   await open();
-  const newChat = screen.getByRole("button", { name: "New chat" });
+  const newChat = screen.getByRole("link", { name: "New chat" });
   expect(newChat).toBeEnabled();
   await user.type(screen.getByLabelText("Message"), "Half typed");
   await user.click(newChat);
@@ -487,7 +530,7 @@ it("starts a new chat while a reply is on its way, and drops that reply", async 
   await sendMessage(user, "First chat");
   expect(screen.getByText("First chat")).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.click(screen.getByRole("link", { name: "New chat" }));
   expect(screen.queryByText("First chat")).toBeNull();
   expect(screen.getByLabelText("Message")).toBeEnabled();
 
@@ -854,5 +897,142 @@ describe("Add to tests", () => {
     expect(screen.getByText("Add to tests")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByText("Added to tests")).not.toBeInTheDocument();
+  });
+});
+
+describe("Submit for labelling", () => {
+  const member = { agent_id: "a1", org_uuid: "o1" };
+  const props = (id: string) => JSON.parse(screen.getByTestId(id).textContent!);
+
+  // Signed in, since a member's login is what the task window sends.
+  beforeEach(() => {
+    localStorage.setItem("access_token", "jwt");
+  });
+  afterEach(() => {
+    localStorage.removeItem("access_token");
+  });
+
+  it("is not offered to a visitor outside the workspace", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(reply());
+    await open("conversation", { agent_id: null, org_uuid: null });
+    await sendMessage(user);
+    await user.click(await screen.findByLabelText("Good reply"));
+    await screen.findByLabelText(/What was good/);
+    expect(screen.queryByText("Submit for labelling")).not.toBeInTheDocument();
+  });
+
+  it("appears for a member once a thumb is picked", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(reply());
+    await open("conversation", member);
+    await sendMessage(user);
+    await screen.findByLabelText("Good reply");
+    expect(screen.queryByText("Submit for labelling")).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Bad reply"));
+    expect(await screen.findByText("Submit for labelling")).toBeInTheDocument();
+  });
+
+  it("picks evaluators, then opens the task window with the reply's trace id", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(reply());
+    await open("conversation", member);
+    await sendMessage(user);
+    await user.click(await screen.findByLabelText("Good reply"));
+    await user.click(await screen.findByText("Submit for labelling"));
+
+    expect(setActiveOrgUuid).toHaveBeenCalledWith("o1");
+    expect(props("evaluators-props")).toEqual({
+      agentUuid: "a1",
+      agentNature: "conversation",
+      traces: [{ uuid: "t1", label: "Hi" }],
+    });
+    await user.click(screen.getByText("Choose evaluators"));
+    expect(screen.queryByTestId("evaluators-dialog")).not.toBeInTheDocument();
+    expect(props("task-props")).toEqual({
+      openTaskInNewTab: true,
+      source: {
+        type: "traces",
+        agentUuid: "a1",
+        agentNature: "conversation",
+        evaluators: [{ uuid: "e1", name: "Correct" }],
+        traceIds: ["t1"],
+      },
+    });
+    await user.click(screen.getByText("Close task"));
+    expect(screen.queryByTestId("task-dialog")).not.toBeInTheDocument();
+  });
+
+  it("is not offered for a reply with neither text nor tool calls", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(reply({ reply: null, tool_calls: [] }));
+    await open("conversation", member);
+    await sendMessage(user);
+    await user.click(await screen.findByLabelText("Good reply"));
+    expect(await screen.findByText("Add to tests")).toBeInTheDocument();
+    expect(screen.queryByText("Submit for labelling")).not.toBeInTheDocument();
+  });
+
+  it("skips the evaluators for a reply with only tool calls", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(
+      reply({
+        reply: null,
+        tool_calls: [{ tool: "lookup", arguments: {}, output: "ok" }],
+      }),
+    );
+    await open("conversation", member);
+    await sendMessage(user);
+    await user.click(await screen.findByLabelText("Good reply"));
+    await user.click(await screen.findByText("Submit for labelling"));
+    await screen.findByTestId("task-dialog");
+    expect(screen.queryByTestId("evaluators-dialog")).not.toBeInTheDocument();
+    expect(props("task-props").source).toMatchObject({
+      traceIds: ["t1"],
+      evaluators: [],
+    });
+  });
+
+  it("saves a comment typed but not saved first", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(reply());
+    await open("conversation", member);
+    await sendMessage(user);
+    await user.click(await screen.findByLabelText("Bad reply"));
+    await user.type(
+      await screen.findByLabelText(
+        "What was wrong with this reply? (optional)",
+      ),
+      "Too short",
+    );
+    mockFeedback.mockClear();
+    await user.click(screen.getByText("Submit for labelling"));
+    expect(mockFeedback).toHaveBeenCalledWith(
+      "tok",
+      "t1",
+      { is_correct: false, comment: "Too short" },
+      expect.any(String),
+    );
+    expect(await screen.findByTestId("evaluators-dialog")).toBeInTheDocument();
+  });
+
+  it("opens nothing when the comment cannot be saved", async () => {
+    const user = setupUser();
+    mockSend.mockResolvedValue(reply());
+    await open("conversation", member);
+    await sendMessage(user);
+    await user.click(await screen.findByLabelText("Bad reply"));
+    await user.type(
+      await screen.findByLabelText(
+        "What was wrong with this reply? (optional)",
+      ),
+      "Too short",
+    );
+    mockFeedback.mockResolvedValueOnce({ ok: false, error: "network" });
+    await user.click(screen.getByText("Submit for labelling"));
+    expect(
+      await screen.findByText("Your feedback could not be saved. Try again"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("evaluators-dialog")).not.toBeInTheDocument();
   });
 });

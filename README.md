@@ -1,6 +1,6 @@
 # Calibrate Frontend
 
-[![component coverage][component-badge]][codecov] [![e2e coverage][e2e-badge]][codecov] [![CC BY-SA 4.0][cc-by-sa-shield]][cc-by-sa]
+[![component coverage][component-badge]][codecov] [![e2e coverage][e2e-badge]][codecov] [![License: AGPL v3][agpl-shield]][agpl]
 
 Frontend for [Calibrate](https://calibrate.artpark.ai), a framework for evaluating AI agents which let you move from slow, manual testing to a fast, automated, and repeatable testing process for your entire agent stack.
 
@@ -88,16 +88,12 @@ If you use Calibrate in your work, please cite it:
 
 ## License
 
-This work is licensed under a
-[Creative Commons Attribution-ShareAlike 4.0 International License][cc-by-sa].
-
-[![CC BY-SA 4.0][cc-by-sa-image]][cc-by-sa]
+This project is licensed under the [GNU Affero General Public License v3.0][agpl]. See [LICENSE.md](LICENSE.md).
 
 [calibrate-backend]: https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend
 [calibrate-cli]: https://github.com/ARTPARK-SAHAI-ORG/calibrate
-[cc-by-sa]: http://creativecommons.org/licenses/by-sa/4.0/
-[cc-by-sa-image]: https://licensebuttons.net/l/by-sa/4.0/88x31.png
-[cc-by-sa-shield]: https://img.shields.io/badge/License-CC%20BY--SA%204.0-lightgrey.svg
+[agpl]: https://www.gnu.org/licenses/agpl-3.0
+[agpl-shield]: https://img.shields.io/badge/License-AGPL_v3-blue.svg
 [codecov]: https://codecov.io/gh/ARTPARK-SAHAI-ORG/calibrate-frontend
 [component-badge]: https://img.shields.io/codecov/c/github/ARTPARK-SAHAI-ORG/calibrate-frontend/main?flag=component&label=component%20coverage&logo=codecov
 [e2e-badge]: https://img.shields.io/codecov/c/github/ARTPARK-SAHAI-ORG/calibrate-frontend/main?flag=e2e&label=e2e%20coverage&logo=codecov

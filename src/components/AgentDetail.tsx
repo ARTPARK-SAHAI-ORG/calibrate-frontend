@@ -349,7 +349,6 @@ export function AgentDetail({
 
   // Save state
   const [isSaving, setIsSaving] = useState(false);
-  const [showSaveToast, setShowSaveToast] = useState(false);
   // Resolves to true when the save landed. Duplicating waits on this so the
   // copy carries what is on screen, not the older version on the server.
   const saveRef = useRef<(options?: { silent?: boolean }) => Promise<boolean>>(
@@ -859,7 +858,7 @@ export function AgentDetail({
         }
 
         if (!silent) {
-          setShowSaveToast(true);
+          toast.success("Saved successfully");
         }
         setSaveCount((n) => n + 1);
         return true;
@@ -1068,7 +1067,7 @@ export function AgentDetail({
       // Update local state with new name
       setAgent({ ...agent, name: editedName.trim() });
       setIsEditNameDialogOpen(false);
-      setShowSaveToast(true);
+      toast.success("Saved successfully");
     } catch (err) {
       reportError("Error saving agent name:", err);
       alert(err instanceof Error ? err.message : "Failed to save agent name");
@@ -1106,16 +1105,6 @@ export function AgentDetail({
       setPendingTab(null);
     }
   };
-
-  // Auto-dismiss toast after 3 seconds
-  useEffect(() => {
-    if (showSaveToast) {
-      const timer = setTimeout(() => {
-        setShowSaveToast(false);
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [showSaveToast]);
 
   // Notify parent of header state changes
   useEffect(() => {
@@ -1750,46 +1739,6 @@ export function AgentDetail({
                 {isSaving ? "Saving..." : "Save"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Success Toast */}
-      {showSaveToast && (
-        <div className="fixed top-16 right-6 z-50 animate-in slide-in-from-top-4 fade-in duration-300">
-          <div className="flex items-center gap-3 bg-foreground text-background px-4 py-3 rounded-lg shadow-lg">
-            <svg
-              className="w-5 h-5 text-green-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            <span className="text-sm font-medium">Saved successfully</span>
-            <button
-              onClick={() => setShowSaveToast(false)}
-              className="ml-2 hover:opacity-70 transition-opacity cursor-pointer"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
           </div>
         </div>
       )}

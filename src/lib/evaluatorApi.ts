@@ -1,6 +1,7 @@
 import { signOut } from "next-auth/react";
 import { loginPathAfterSignOut } from "@/lib/postLoginRedirect";
-import { getBackendUrl, getDefaultHeaders, unwrapList } from "@/lib/api";
+import { apiPut, getBackendUrl, getDefaultHeaders, unwrapList } from "@/lib/api";
+import type { ScaleRow } from "@/lib/evaluatorScale";
 import { createRequestCache } from "@/lib/requestCache";
 import type { EvaluatorType } from "@/components/EvaluatorPills";
 
@@ -177,6 +178,7 @@ export type EvaluatorVersionDetail = {
       value: boolean | number | string;
       name: string;
       description?: string;
+      color?: string | null;
     }[];
   } | null;
   variables?: EvaluatorVariableDef[] | null;
@@ -344,10 +346,30 @@ export async function deleteEvaluatorVersion(
   }
 }
 
+/** Saves the order and colours of a version's options on that same version. */
+export function saveScaleDisplay(
+  evaluatorId: string,
+  versionId: string,
+  rows: readonly ScaleRow[],
+  accessToken: string,
+): Promise<EvaluatorVersionDetail> {
+  return apiPut(
+    `/evaluators/${evaluatorId}/versions/${versionId}/scale-display`,
+    accessToken,
+    {
+      scale: rows.map(({ value, color }) => ({
+        value,
+        ...(color ? { color } : {}),
+      })),
+    },
+  );
+}
+
 /**
  * Whether an evaluator of this type can carry `{{variable}}` placeholders in
- * its judge prompt. Only the two LLM-judged types can: the STT/TTS/conversation
- * judges have no per-test place to fill values in. This is the ONE place the
+ * its judge prompt. The LLM-judged types and the tool call judge can, since a
+ * test or a trace can fill each value in; the STT/TTS/conversation judges have
+ * no per-test place to fill values in. This is the ONE place the
  * rule lives. The create flow and the new-version form on the evaluator detail
  * page both call it, so they cannot drift apart. They did: edit used to accept
  * `llm` only, which hid the variable fields on an `llm-general` evaluator and
@@ -357,7 +379,7 @@ export async function deleteEvaluatorVersion(
 export function supportsEvaluatorVariables(
   type: EvaluatorType | undefined | null,
 ): boolean {
-  return type === "llm" || type === "llm-general";
+  return type === "llm" || type === "llm-general" || type === "tool-call";
 }
 
 /**

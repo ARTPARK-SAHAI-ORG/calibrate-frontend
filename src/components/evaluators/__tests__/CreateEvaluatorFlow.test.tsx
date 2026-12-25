@@ -495,7 +495,7 @@ describe("CreateEvaluatorFlow", () => {
       });
     });
 
-    it("carries a binary source's labels and variable descriptions into the copy", async () => {
+    it("carries a binary source's labels, order, colours and variable descriptions into the copy", async () => {
       const user = setupUser();
       const onCreated = jest.fn();
       const binarySource: EvaluatorDetail = {
@@ -506,9 +506,9 @@ describe("CreateEvaluatorFlow", () => {
             system_prompt: "Was the reply polite to {{caller}}?",
             variables: [{ name: "caller", description: "Who called" }],
             output_config: {
-              // The false row first, to check the copy puts true first.
+              // The false row first, to check the copy keeps that order.
               scale: [
-                { value: false, name: "Rude" },
+                { value: false, name: "Rude", color: "purple" },
                 { value: true, name: "Polite", description: "Greets them" },
               ],
             },
@@ -533,11 +533,45 @@ describe("CreateEvaluatorFlow", () => {
         variables: [{ name: "caller", description: "Who called" }],
         output_config: {
           scale: [
+            { value: false, name: "Rude", color: "purple" },
             { value: true, name: "Polite", description: "Greets them" },
-            { value: false, name: "Rude" },
           ],
         },
       });
+    });
+
+    it("keeps a tool call evaluator's variables, so a trace can fill them", async () => {
+      const user = setupUser();
+      const onCreated = jest.fn();
+      const toolCallSource: EvaluatorDetail = {
+        ...source,
+        evaluator_type: "tool-call",
+        versions: [
+          {
+            ...source.versions![0],
+            system_prompt: "Is {{gt_diagnosis}} in the top 5?",
+            variables: [{ name: "gt_diagnosis", description: "The doctor's diagnosis" }],
+          },
+        ],
+      };
+
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={onCreated}
+          duplicateOf={toolCallSource}
+        />,
+      );
+
+      await user.click(await screen.findByText("Submit create"));
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(postBody().evaluator_type).toBe("tool-call");
+      expect(postBody().version.variables).toEqual([
+        { name: "gt_diagnosis", description: "The doctor's diagnosis" },
+      ]);
     });
 
     it("carries a rating source's scale rows into the copy", async () => {

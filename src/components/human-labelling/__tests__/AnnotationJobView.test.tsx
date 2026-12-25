@@ -112,6 +112,15 @@ function jobResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// The progress bar is drawn twice: above the questions, and at the bottom of
+// the screen on a phone. jsdom has no screen width, so both are on the page.
+const progressBox = (tutorialId: string) =>
+  within(
+    document.querySelector(`[data-tutorial="${tutorialId}"]`) as HTMLElement,
+  );
+const aboveQuestions = () => progressBox("job-progress");
+const phoneBar = () => progressBox("job-progress-phone");
+
 describe("jobStatusPillClass / jobStatusLabel", () => {
   it("maps every status to a pill class and label", () => {
     expect(jobStatusLabel("pending")).toBe("Pending");
@@ -317,6 +326,46 @@ describe("AnnotationJobView", () => {
     await waitFor(() =>
       expect(screen.getByText("No cases in this job.")).toBeInTheDocument(),
     );
+  });
+
+  it("shows a rating question's options by name alone only when the job hides the scores", async () => {
+    const named = {
+      ...evaluators[1],
+      scale_min: 1,
+      scale_max: 3,
+      output_config: {
+        scale: ["Not an emergency", "Unclear", "Emergency"].map((name, i) => ({
+          value: i + 1,
+          name,
+        })),
+      },
+    };
+    const optionNames = async (showRatingScores?: boolean) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          jobResponse({
+            job: { ...jobResponse().job, show_rating_scores: showRatingScores },
+            evaluators: [named],
+          }),
+        ),
+      );
+      const view = render(<AnnotationJobView token="tok" mode="public" />);
+      await screen.findByText("My Task");
+      const names = screen
+        .getAllByRole("button")
+        .map((b) => b.textContent ?? "")
+        .filter((t) => /emergency|Unclear/i.test(t));
+      view.unmount();
+      return names;
+    };
+    expect(await optionNames(false)).toEqual([
+      "Not an emergency",
+      "Unclear",
+      "Emergency",
+    ]);
+    const withNumbers = ["1Not an emergency", "2Unclear", "3Emergency"];
+    expect(await optionNames()).toEqual(withNumbers);
+    expect(await optionNames(true)).toEqual(withNumbers);
   });
 
   it("disables Submit until every evaluator is answered, then submits and advances", async () => {
@@ -2347,7 +2396,9 @@ describe("AnnotationJobView message versions", () => {
       jsonResponse(jobResponse({ items: [withVersions] })),
     );
     render(<AnnotationJobView token="tok" mode="public" />);
-    await waitFor(() => expect(screen.getByText("namaste")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("namaste")).toBeInTheDocument(),
+    );
     expect(screen.queryByText("All versions")).not.toBeInTheDocument();
     expect(screen.queryByText("Default only")).not.toBeInTheDocument();
   });
@@ -2374,17 +2425,19 @@ describe("AnnotationJobView message versions", () => {
       fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
-      await screen.findByText("Answer the questions below");
+      await screen.findByLabelText("Question 1 of 2");
       expect(
-        screen.queryByRole("progressbar", { name: "Questions answered" }),
+        aboveQuestions().queryByRole("progressbar", {
+          name: "Questions answered",
+        }),
       ).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Correct" }));
-      const bar = screen.getByRole("progressbar", {
+      const bar = aboveQuestions().getByRole("progressbar", {
         name: "Questions answered",
       });
       expect(bar).toHaveAttribute("aria-valuenow", "1");
       expect(bar.firstElementChild).toHaveStyle({ width: "50%" });
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      expect(aboveQuestions().getByText("1/2")).toBeInTheDocument();
     });
 
     it("keeps the question number and its button agreeing while a required reason is missing", async () => {
@@ -2427,16 +2480,21 @@ describe("AnnotationJobView message versions", () => {
       fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
-      await screen.findByText("Answer the questions below");
-      expect(screen.queryByText("0/2")).not.toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Correct" }));
-      expect(screen.getByText("1/2")).toBeInTheDocument();
+      await screen.findByLabelText("Question 1 of 2");
       expect(
-        screen.queryByText("Answer the questions below"),
+        aboveQuestions().getByText("Answer the questions below"),
+      ).toBeInTheDocument();
+      expect(aboveQuestions().queryByText("0/2")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Correct" }));
+      expect(aboveQuestions().getByText("1/2")).toBeInTheDocument();
+      expect(
+        aboveQuestions().queryByText("Answer the questions below"),
       ).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "3" }));
-      expect(screen.getByText("All questions answered")).toBeInTheDocument();
-      expect(screen.queryByText("2/2")).not.toBeInTheDocument();
+      expect(
+        aboveQuestions().getByText("All questions answered"),
+      ).toBeInTheDocument();
+      expect(aboveQuestions().queryByText("2/2")).not.toBeInTheDocument();
     });
 
     it("says the same when the item has one question", async () => {
@@ -2446,7 +2504,100 @@ describe("AnnotationJobView message versions", () => {
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
       await user.click(await screen.findByRole("button", { name: "Correct" }));
-      expect(screen.getByText("All questions answered")).toBeInTheDocument();
+      expect(
+        aboveQuestions().getByText("All questions answered"),
+      ).toBeInTheDocument();
+    });
+
+      it("counts the answers in the bar at the bottom of a phone, then says when every question is answered", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await user.click(await screen.findByRole("button", { name: "Correct" }));
+        expect(phoneBar().getByText("1/2")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "3" }));
+        expect(
+          phoneBar().getByText("All questions answered"),
+        ).toBeInTheDocument();
+      });
+
+    describe("the bar at the bottom of a phone", () => {
+      // Hands the test the page's watcher, so it can say a question came fully
+      // on screen or left it.
+      let watch: (ratio: number) => void;
+      beforeEach(() => {
+        window.IntersectionObserver = jest.fn(
+          (callback: IntersectionObserverCallback) => {
+            const watched: Element[] = [];
+            watch = (ratio) =>
+              act(() =>
+                callback(
+                  watched.map(
+                    (target) =>
+                      ({ target, intersectionRatio: ratio }) as IntersectionObserverEntry,
+                  ),
+                  {} as IntersectionObserver,
+                ),
+              );
+            return {
+              observe: (el: Element) => watched.push(el),
+              disconnect: jest.fn(),
+            } as unknown as IntersectionObserver;
+          },
+        ) as unknown as typeof IntersectionObserver;
+      });
+      afterEach(() => {
+        delete (window as { IntersectionObserver?: unknown })
+          .IntersectionObserver;
+      });
+
+      it("points down to the questions, and goes to the first one when tapped", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await screen.findByLabelText("Question 1 of 2");
+        const scroll = jest.spyOn(
+          document.getElementById("question-ev-1") as HTMLElement,
+          "scrollIntoView",
+        );
+        await user.click(
+          phoneBar().getByRole("button", { name: "Answer the questions below" }),
+        );
+        expect(scroll).toHaveBeenCalledWith({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+
+      it("swaps the pointer for an empty bar while a question is fully on screen", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await screen.findByLabelText("Question 1 of 2");
+        watch(1);
+        expect(
+          phoneBar().queryByText("Answer the questions below"),
+        ).not.toBeInTheDocument();
+        expect(phoneBar().getByText("0/2")).toBeInTheDocument();
+        expect(
+          phoneBar().getByRole("progressbar", { name: "Questions answered" }),
+        ).toHaveAttribute("aria-valuenow", "0");
+
+        watch(0.5);
+        expect(
+          phoneBar().getByText("Answer the questions below"),
+        ).toBeInTheDocument();
+      });
+
+      it("is not drawn on the read-only view", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        render(
+          <AnnotationJobView token="tok" mode="admin" fillViewport={false} />,
+        );
+        await screen.findByText("Case 1 of 2");
+        expect(
+          document.querySelector('[data-tutorial="job-progress-phone"]'),
+        ).toBeNull();
+      });
     });
 
     it("steps through the items with the up and down arrows, but not while typing", async () => {
@@ -2471,7 +2622,9 @@ describe("AnnotationJobView message versions", () => {
       fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
       const user = setupUser();
       render(<AnnotationJobView token="tok" mode="public" />);
-      const bar = await screen.findByRole("progressbar", { name: "Cases done" });
+      const bar = await screen.findByRole("progressbar", {
+        name: "Cases done",
+      });
       expect(bar).toHaveAttribute("aria-valuenow", "0");
 
       await user.click(screen.getByRole("button", { name: "Correct" }));
@@ -2628,7 +2781,10 @@ describe("AnnotationJobView message versions", () => {
           jobResponse({
             evaluators: [toolEvaluator],
             items: [
-              toolCallItem({ agent_response: "Call us", actual_tool_calls: [] }),
+              toolCallItem({
+                agent_response: "Call us",
+                actual_tool_calls: [],
+              }),
             ],
           }),
         ),
@@ -2830,21 +2986,29 @@ describe("AnnotationJobView intro and walkthrough", () => {
   it("opens on a labeller's first visit, and Skip is remembered", async () => {
     const user = setupUser();
     const first = render(<AnnotationJobView token="tok" mode="public" />);
-    expect(await screen.findByRole("dialog", { name: introName })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("dialog", { name: introName }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip" }));
-    expect(screen.queryByRole("dialog", { name: introName })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: introName }),
+    ).not.toBeInTheDocument();
     expect(runTourMock).not.toHaveBeenCalled();
     first.unmount();
 
     render(<AnnotationJobView token="tok" mode="public" />);
     await screen.findByText("Correctness");
-    expect(screen.queryByRole("dialog", { name: introName })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: introName }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not open for someone only reading the job, or on a finished job", async () => {
     const reading = render(<AnnotationJobView token="tok" mode="admin" />);
     await screen.findByText("Correctness");
-    expect(screen.queryByRole("dialog", { name: introName })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: introName }),
+    ).not.toBeInTheDocument();
     reading.unmount();
 
     fetchMock.mockResolvedValue(
@@ -2854,7 +3018,9 @@ describe("AnnotationJobView intro and walkthrough", () => {
     );
     render(<AnnotationJobView token="tok" mode="public" />);
     await screen.findByText("Correctness");
-    expect(screen.queryByRole("dialog", { name: introName })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: introName }),
+    ).not.toBeInTheDocument();
   });
 
   it("starts the walkthrough from what this item actually has", async () => {
@@ -2862,17 +3028,25 @@ describe("AnnotationJobView intro and walkthrough", () => {
       jsonResponse(
         jobResponse({
           items: [
-            { ...items[0], payload: { ...items[0].payload, description: "Context" } },
+            {
+              ...items[0],
+              payload: { ...items[0].payload, description: "Context" },
+            },
           ],
           comments_enabled: true,
-          evaluators: [{ ...evaluators[0], reasoning_mode: "required" }, evaluators[1]],
+          evaluators: [
+            { ...evaluators[0], reasoning_mode: "required" },
+            evaluators[1],
+          ],
         }),
       ),
     );
     const user = setupUser();
     render(<AnnotationJobView token="tok" mode="public" />);
     await user.click(await screen.findByRole("button", { name: "Begin" }));
-    expect(screen.queryByRole("dialog", { name: introName })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: introName }),
+    ).not.toBeInTheDocument();
     const titles = runTourMock.mock.calls[0][0].steps.map((step) => step.title);
     expect(titles).toEqual([
       "Read the conversation",
@@ -2884,6 +3058,50 @@ describe("AnnotationJobView intro and walkthrough", () => {
       "Check your progress",
       "Submit your answers",
     ]);
+  });
+
+  it("leaves the lowest and highest out of the rating step only when the job hides the scores", async () => {
+    const rating = (names: (string | null)[]) => ({
+      ...evaluators[1],
+      scale_min: 1,
+      scale_max: 3,
+      output_config: {
+        scale: names.map((name, i) => ({ value: i + 1, name })),
+      },
+    });
+    const ratingStep = async (
+      names: (string | null)[],
+      showRatingScores?: boolean,
+    ) => {
+      runTourMock.mockClear();
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          jobResponse({
+            job: { ...jobResponse().job, show_rating_scores: showRatingScores },
+            evaluators: [rating(names)],
+          }),
+        ),
+      );
+      const user = setupUser();
+      const view = render(<AnnotationJobView token="tok" mode="public" />);
+      await user.click(await screen.findByRole("button", { name: "Begin" }));
+      const step = runTourMock.mock.calls[0][0].steps.find(
+        (s) => s.title === "Rating questions",
+      );
+      view.unmount();
+      return step?.description;
+    };
+    const named = ["Not an emergency", "Unclear", "Emergency"];
+    const withEnds =
+      "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.";
+    expect(await ratingStep(named, false)).toBe(
+      "Select the right rating. Click it again to unselect it.",
+    );
+    expect(await ratingStep(named)).toBe(withEnds);
+    expect(await ratingStep(named, true)).toBe(withEnds);
+    expect(
+      await ratingStep(["Not an emergency", null, "Emergency"], false),
+    ).toBe(withEnds);
   });
 
   it("uses the tool-call steps on a tool-call item, and the tool-call intro when every item is one", async () => {
@@ -2899,7 +3117,9 @@ describe("AnnotationJobView intro and walkthrough", () => {
     render(<AnnotationJobView token="tok" mode="public" />);
     expect(await screen.findByText("Is the answer right?")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Begin" }));
-    expect(runTourMock.mock.calls[0][0].steps[0].title).toBe("Compare the two answers");
+    expect(runTourMock.mock.calls[0][0].steps[0].title).toBe(
+      "Compare the two answers",
+    );
   });
 
   it.each([
@@ -2909,7 +3129,9 @@ describe("AnnotationJobView intro and walkthrough", () => {
     ["llm-general", "Is the output correct?"],
   ])("shows a %s job its own intro", async (type, question) => {
     fetchMock.mockResolvedValue(
-      jsonResponse(jobResponse({ task: { uuid: "task-1", name: "My Task", type } })),
+      jsonResponse(
+        jobResponse({ task: { uuid: "task-1", name: "My Task", type } }),
+      ),
     );
     render(<AnnotationJobView token="tok" mode="public" />);
     expect(await screen.findByText(question)).toBeInTheDocument();
@@ -2919,7 +3141,10 @@ describe("AnnotationJobView intro and walkthrough", () => {
     fetchMock.mockResolvedValue(
       jsonResponse(
         jobResponse({
-          evaluators: evaluators.map((ev) => ({ ...ev, reasoning_mode: "optional" })),
+          evaluators: evaluators.map((ev) => ({
+            ...ev,
+            reasoning_mode: "optional",
+          })),
         }),
       ),
     );
@@ -2929,13 +3154,17 @@ describe("AnnotationJobView intro and walkthrough", () => {
     const step = runTourMock.mock.calls[0][0].steps.find(
       (s) => s.title === "Add a reason",
     );
-    expect(screen.queryByPlaceholderText("Add your reasoning")).not.toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText("Add your reasoning"),
+    ).not.toBeInTheDocument();
     fetchMock.mockClear();
 
     await act(async () => {
       await step?.prepare?.();
     });
-    expect(screen.getByPlaceholderText("Add your reasoning")).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Add your reasoning"),
+    ).toBeInTheDocument();
     expect(document.querySelector(step?.anchor ?? "")).toContainElement(
       screen.getByPlaceholderText("Add your reasoning"),
     );
@@ -2944,12 +3173,14 @@ describe("AnnotationJobView intro and walkthrough", () => {
       "true",
     );
     expect(
-      screen.getByRole("progressbar", { name: "Questions answered" }),
+      aboveQuestions().getByRole("progressbar", { name: "Questions answered" }),
     ).toHaveAttribute("aria-valuenow", "1");
 
     act(() => step?.leave?.());
     expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("Add your reasoning")).not.toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText("Add your reasoning"),
+    ).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -2957,8 +3188,12 @@ describe("AnnotationJobView intro and walkthrough", () => {
     window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
     const user = setupUser();
     render(<AnnotationJobView token="tok" mode="public" />);
-    await user.click(await screen.findByRole("button", { name: "Submit & Next" }));
-    expect(screen.getAllByText("This question needs an answer")).toHaveLength(2);
+    await user.click(
+      await screen.findByRole("button", { name: "Submit & Next" }),
+    );
+    expect(screen.getAllByText("This question needs an answer")).toHaveLength(
+      2,
+    );
     await user.click(screen.getByRole("button", { name: "How this works" }));
     await user.click(screen.getByRole("button", { name: "Begin" }));
     expect(
@@ -2969,7 +3204,9 @@ describe("AnnotationJobView intro and walkthrough", () => {
   it("marks the comment box for the walkthrough even on a job with no evaluators", async () => {
     window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
     fetchMock.mockResolvedValue(jsonResponse(jobResponse({ evaluators: [] })));
-    const { container } = render(<AnnotationJobView token="tok" mode="public" />);
+    const { container } = render(
+      <AnnotationJobView token="tok" mode="public" />,
+    );
     await screen.findByText("Comments (optional)");
     expect(
       container.querySelector('[data-tutorial="job-comments"]'),
@@ -2980,7 +3217,9 @@ describe("AnnotationJobView intro and walkthrough", () => {
     window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
     const user = setupUser();
     render(<AnnotationJobView token="tok" mode="public" />);
-    await user.click(await screen.findByRole("button", { name: "How this works" }));
+    await user.click(
+      await screen.findByRole("button", { name: "How this works" }),
+    );
     expect(screen.getByRole("dialog", { name: introName })).toBeInTheDocument();
     expect(runTourMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Begin" }));
@@ -2996,8 +3235,12 @@ describe("AnnotationJobView intro and walkthrough", () => {
       ),
     );
     render(<AnnotationJobView token="tok" mode="public" />);
-    expect(await screen.findByRole("dialog", { name: introName })).toBeInTheDocument();
-    window.localStorage.removeItem("calibrate:onboarding:v1:labelling-job:job-2");
+    expect(
+      await screen.findByRole("dialog", { name: introName }),
+    ).toBeInTheDocument();
+    window.localStorage.removeItem(
+      "calibrate:onboarding:v1:labelling-job:job-2",
+    );
   });
 
   it("keeps the arrow keys from moving items while the intro or walkthrough is up", async () => {

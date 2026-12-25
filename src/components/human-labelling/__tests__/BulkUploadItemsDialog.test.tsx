@@ -12,6 +12,7 @@ import { toolCallColumns } from "../bulk-upload-shared";
 // (imported transitively, un-mocked so we exercise the real preview/shell
 // components) pulls it in for `generateGuidelinesPdf` — stub with a minimal
 // fake so clicking the guidelines button doesn't crash.
+const mockPdfLines: string[] = [];
 jest.mock("jspdf", () => {
   class FakeJsPDF {
     internal = { pageSize: { getWidth: () => 595, getHeight: () => 842 } };
@@ -24,7 +25,9 @@ jest.mock("jspdf", () => {
     line() {}
     roundedRect() {}
     addPage() {}
-    text() {}
+    text(line: string) {
+      mockPdfLines.push(line);
+    }
     splitTextToSize(text: string) {
       return String(text).split("\n");
     }
@@ -490,6 +493,43 @@ describe("BulkUploadItemsDialog", () => {
       await user.click(screen.getByLabelText("Select annotator"));
       await user.click(screen.getByRole("option", { name: "Alice" }));
     }
+
+    it("lists the options of a rating in the guidelines", async () => {
+      apiClient.mockImplementation((endpoint: string) =>
+        Promise.resolve(
+          endpoint === "/annotators" ? [{ uuid: "a1", name: "Alice" }] : [],
+        ),
+      );
+      const user = setupUser();
+      render(
+        <BulkUploadItemsDialog
+          {...defaultProps({
+            linkedEvaluators: [
+              {
+                uuid: "ev-r",
+                name: "Quality",
+                slug: null,
+                variables: [],
+                output_type: "rating",
+                scale_min: 1,
+                scale_max: 5,
+                scale_values: [1, 3, 5],
+              },
+            ],
+          })}
+        />,
+      );
+      await selectAnnotator(user);
+      mockPdfLines.length = 0;
+      await user.click(
+        await screen.findByRole("button", {
+          name: /Download CSV format guidelines/,
+        }),
+      );
+      expect(mockPdfLines.join(" ")).toContain(
+        'Value for the "Quality" evaluator (1, 3 or 5)',
+      );
+    });
 
     it("shows the annotation opt-in and loads annotators on toggling Yes", async () => {
       apiClient.mockResolvedValueOnce([{ uuid: "a1", name: "Alice" }]);

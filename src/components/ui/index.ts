@@ -31,6 +31,7 @@ export {
 export { CopyCodeButton } from "./CopyCodeButton";
 export { ViewMoreToggle } from "./ViewMoreToggle";
 export { CopyLinkButton } from "./CopyLinkButton";
+export { OpenLinkButton } from "./OpenLinkButton";
 export { Switch } from "./Switch";
 export { SegmentedFilter, type SegmentedFilterOption } from "./SegmentedFilter";
 export { ConfirmDialog } from "./ConfirmDialog";

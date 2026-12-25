@@ -20,7 +20,12 @@ import { Tooltip } from "@/components/Tooltip";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { EmptyState } from "@/components/ui/LoadingState";
 import { SpinnerIcon } from "@/components/icons";
-import { Breadcrumbs, CopyLinkButton, type Crumb } from "@/components/ui";
+import {
+  Breadcrumbs,
+  CopyLinkButton,
+  OpenLinkButton,
+  type Crumb,
+} from "@/components/ui";
 import { useAccessToken, usePageErrorState } from "@/hooks";
 import { useIsNameClipped } from "@/hooks/useIsNameClipped";
 import { apiClient } from "@/lib/api";
@@ -497,6 +502,7 @@ function AnnotatorJobsList({ jobs }: { jobs: AnnotatorJob[] }) {
                   </span>,
                 )}
                 <CopyLinkButton value={url} />
+                <OpenLinkButton href={url} />
               </div>
             )}
             {cell(

@@ -83,6 +83,17 @@ export type OrganizationSettings = {
      *  workspace that has no number of its own. */
     default_messages_per_day?: number;
   };
+  /** What a new labelling job starts with. */
+  labelling_jobs?: Partial<LabellingDefaults>;
+};
+
+export type ReasoningMode = "optional" | "required" | "hidden";
+
+export type LabellingDefaults = {
+  comments_enabled: boolean;
+  show_rating_scores: boolean;
+  /** One choice, used for every label. */
+  reasoning_mode: ReasoningMode;
 };
 
 export type Organization = {
@@ -116,6 +127,18 @@ export function workspaceDefaultMessagesPerDay(
     org?.settings?.talk_to_agent?.default_messages_per_day ??
     LIMITS.DEFAULT_MAX_CHAT_REPLIES_PER_DAY
   );
+}
+
+/** What a new labelling job starts with in this workspace. */
+export function workspaceLabellingDefaults(
+  org: Organization | undefined,
+): LabellingDefaults {
+  return {
+    comments_enabled: true,
+    show_rating_scores: true,
+    reasoning_mode: "optional",
+    ...org?.settings?.labelling_jobs,
+  };
 }
 
 export type OrganizationMember = {

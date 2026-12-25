@@ -4,7 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   binaryScaleFor,
   coerceBinaryValue,
+  binaryValues,
   getBinaryLabel,
+  ratingOptions,
   toRatingScale,
   type BinaryScaleEntryLike,
 } from "@/lib/binaryLabels";
@@ -73,10 +75,9 @@ export function valueFilterOptions(
     if (typeof min !== "number" || typeof max !== "number" || max < min) {
       return [];
     }
-    const named = toRatingScale(scale);
-    return Array.from({ length: max - min + 1 }, (_, i) => {
-      const value = min + i;
-      const name = named?.find((e) => e.value === value)?.name?.trim();
+    return ratingOptions(toRatingScale(scale), min, max).map((option) => {
+      const { value } = option;
+      const name = option.name?.trim();
       return {
         value,
         label: name ? `${value} — ${name}` : String(value),
@@ -85,7 +86,7 @@ export function valueFilterOptions(
     });
   }
   const binaryScale = binaryScaleFor(ev.output_type, scale);
-  return [true, false].map((value) => {
+  return binaryValues(binaryScale).map((value) => {
     const label = getBinaryLabel(binaryScale, value);
     return { value, label, shortLabel: label };
   });

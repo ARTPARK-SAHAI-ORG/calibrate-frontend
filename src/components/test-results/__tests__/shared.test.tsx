@@ -167,6 +167,15 @@ describe("normalizeToolCall", () => {
 });
 
 describe("ToolCallCard", () => {
+  it("lets a long tool name break after each underscore, keeping the name whole", () => {
+    const { container } = render(
+      <ToolCallCard toolName="record_differential_diagnosis" args={{}} />,
+    );
+    expect(screen.getByText(/record_differential_diagnosis/)).toBeInTheDocument();
+    // One break point per underscore, none inside the words.
+    expect(container.querySelectorAll("wbr")).toHaveLength(2);
+  });
+
   it("renders tool name, params, and a multi-line param as monospace", () => {
     render(
       <ToolCallCard

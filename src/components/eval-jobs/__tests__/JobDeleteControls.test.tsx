@@ -12,6 +12,18 @@ import {
 } from "@/components/eval-jobs/JobDeleteControls";
 
 describe("JobBulkDeleteBar", () => {
+  it("counts the word it is given", () => {
+    render(
+      <JobBulkDeleteBar
+        count={2}
+        selectedCount={0}
+        onBulkDelete={jest.fn()}
+        noun={["task", "tasks"]}
+      />,
+    );
+    expect(screen.getByText("2 tasks")).toBeInTheDocument();
+  });
+
   it("pluralises the count and hides the button with no selection", () => {
     const { rerender } = render(
       <JobBulkDeleteBar count={1} selectedCount={0} onBulkDelete={jest.fn()} />,

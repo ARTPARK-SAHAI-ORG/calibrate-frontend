@@ -24,6 +24,7 @@ import {
   duplicateEvaluatorNames,
   evaluatorReasoningColumn,
   evaluatorValueColumn,
+  evaluatorValueHint,
   findHeaderKey,
   generateGuidelinesPdf,
   humaniseDetailObject,
@@ -409,6 +410,26 @@ describe("parseAnnotationCell", () => {
   it("errors when the rating value is outside the scale", () => {
     const result = parseAnnotationCell("10", ratingEval);
     expect("error" in result && result.error).toMatch(/outside the 1–5 range/);
+  });
+
+  it("refuses a rating score that is not one of the options", () => {
+    const gaps = { ...ratingEval, scale_values: [1, 3, 5] };
+    expect(parseAnnotationCell("2", gaps)).toEqual({
+      error: '2 is not an option for "Score". Use 1, 3 or 5',
+    });
+    expect(parseAnnotationCell("3", gaps)).toEqual({ value: 3 });
+    expect(evaluatorValueHint(gaps)).toBe("1, 3 or 5");
+  });
+
+  it("puts a real option in the sample file", () => {
+    // The midpoint of 1 and 6 is 4, which this rating does not offer.
+    expect(
+      sampleEvaluatorValue({
+        ...ratingEval,
+        scale_max: 6,
+        scale_values: [1, 2, 6],
+      }),
+    ).toBe("2");
   });
 
   it("accepts any finite number when no scale is configured", () => {

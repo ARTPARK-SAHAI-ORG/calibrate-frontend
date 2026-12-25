@@ -800,7 +800,164 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     }
   });
 
-  it("renders per-level labels beneath the numbers when ratingScale has names", () => {
+  it("renders per-level labels beneath the numbers when a level has no name", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Bad" },
+          { value: 2, name: "  " },
+          { value: 3, name: "Good" },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "1 Bad" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3 Good" })).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("Bad")).toHaveClass("text-[10px]");
+    expect(screen.getByText("Good")).toHaveClass("text-[10px]");
+  });
+
+  it("shows only the names when the scores are hidden and every level has one", async () => {
+    const user = setupUser();
+    const onValueChange = jest.fn();
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Unclear" },
+          { value: 3, name: "Emergency" },
+        ]}
+        showRatingScores={false}
+        onValueChange={onValueChange}
+      />,
+    );
+    for (const name of ["Not an emergency", "Unclear", "Emergency"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveTextContent(name);
+      expect(button).toHaveClass("min-h-9", "h-auto", "px-4", "text-sm", "font-medium");
+      expect(button.querySelector(".text-\\[10px\\]")).toBeNull();
+    }
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.textContent).not.toMatch(/[123]/);
+    }
+    await user.click(screen.getByRole("button", { name: "Emergency" }));
+    expect(onValueChange).toHaveBeenCalledWith(3);
+  });
+
+  it("keeps the numbers beside named levels unless the scores are hidden", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Unclear" },
+          { value: 3, name: "Emergency" },
+        ]}
+        onValueChange={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "1 Not an emergency" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3 Emergency" })).toBeInTheDocument();
+  });
+});
+
+describe("EvaluatorVerdictCard - a rating scale that skips numbers", () => {
+  const buttons = (props: { okay?: string; showRatingScores?: boolean }) => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={5}
+        ratingScale={[
+          { value: 5, name: "Good" },
+          { value: 1, name: "Bad" },
+          { value: 3, name: props.okay ?? "Okay" },
+        ]}
+        showRatingScores={props.showRatingScores}
+      />,
+    );
+    return screen.getAllByRole("button").map((b) => b.textContent);
+  };
+
+  it("draws only the options on the scale, in the order they were listed", () => {
+    expect(buttons({})).toEqual(["5Good", "1Bad", "3Okay"]);
+  });
+
+  it("shows only their names when the scores are hidden", () => {
+    expect(buttons({ showRatingScores: false })).toEqual([
+      "Good",
+      "Bad",
+      "Okay",
+    ]);
+  });
+
+  it("keeps the scores when an option has no name", () => {
+    expect(buttons({ okay: " ", showRatingScores: false })).toEqual([
+      "5Good",
+      "1Bad",
+      "3",
+    ]);
+  });
+});
+
+describe("EvaluatorVerdictCard - picked order and colours", () => {
+  const binaryScale = [
+    { value: false, name: "No", color: "purple" },
+    { value: true, name: "Yes" },
+  ];
+
+  it("draws a Yes/No question's options in their saved order", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        trueLabel="Yes"
+        falseLabel="No"
+        binaryScale={binaryScale}
+        value={false}
+      />,
+    );
+    const [no, yes] = screen.getAllByRole("button");
+    expect(no).toHaveTextContent("No");
+    expect(yes).toHaveTextContent("Yes");
+    expect(no).toHaveClass("bg-purple-600");
+    expect(yes).not.toHaveClass("bg-green-600");
+  });
+
+  it("keeps the usual colour on an option nobody picked one for", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        binaryScale={binaryScale}
+        value
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveClass(
+      "bg-green-600",
+    );
+  });
+
+  it("gives a picked rating option its own colour, whatever its score", () => {
     render(
       <EvaluatorVerdictCard
         mode="write"
@@ -809,13 +966,54 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
         scaleMin={1}
         scaleMax={2}
         ratingScale={[
-          { value: 1, name: "Bad" },
-          { value: 2, name: "Good" },
+          { value: 2, name: "Good", color: "blue" },
+          { value: 1, name: "Bad", color: "#dc2626" },
         ]}
+        value={2}
       />,
     );
-    expect(screen.getByText("Bad")).toBeInTheDocument();
-    expect(screen.getByText("Good")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Good/ })).toHaveClass(
+      "bg-blue-600",
+    );
+  });
+
+  it("shows a finished Yes/No answer in its colour, without a cross", () => {
+    const { container } = render(
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Eval"
+        outputType="binary"
+        falseLabel="No"
+        binaryScale={binaryScale}
+        match={false}
+      />,
+    );
+    const pill = screen.getByText("No");
+    expect(pill).toHaveClass("text-purple-600");
+    expect(pill.querySelector("svg")).toBeNull();
+    expect(container.firstChild).toHaveClass("bg-purple-500/[0.12]");
+  });
+
+  it("shows a finished rating in its colour, and ignores a stored hex code", () => {
+    const scale = [
+      { value: 2, name: "Good", color: "pink" },
+      { value: 1, name: "Bad", color: "#00ff00" },
+    ];
+    const card = (score: number) => (
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        ratingScale={scale}
+        score={score}
+      />
+    );
+    const { rerender } = render(card(2));
+    expect(screen.getByText("Good")).toHaveClass("text-pink-600");
+    rerender(card(1));
+    expect(screen.getByText("Bad")).toHaveClass("text-red-600");
   });
 });
 
@@ -892,6 +1090,30 @@ describe("EvaluatorVerdictCard - per-option descriptions", () => {
     expect(screen.getByText("Answers it fully.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Answers it fully/ }));
     expect(onValueChange).toHaveBeenCalledWith(2);
+  });
+
+  it("titles each described level by its name alone when the scores are hidden", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Wrong" },
+          { value: 2, name: "Partly" },
+          { value: 3, name: "Clear", description: "Answers it fully." },
+        ]}
+        showRatingScores={false}
+      />,
+    );
+    expect(screen.getByText("Clear")).toBeInTheDocument();
+    expect(screen.queryByText("3 · Clear")).not.toBeInTheDocument();
+    expect(screen.getByText("Answers it fully.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Clear/ })).toHaveClass(
+      "text-left",
+    );
   });
 
   it("never shows a level's rubric in read mode", () => {

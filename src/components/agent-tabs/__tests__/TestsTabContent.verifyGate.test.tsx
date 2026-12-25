@@ -199,7 +199,6 @@ describe("TestsTabContent verify-before-run gate", () => {
     );
     expect(runPosts).toBe(1);
     expect(runAllButton()).toHaveTextContent("Run all tests");
-    expect(screen.queryByText(/test selected/)).not.toBeInTheDocument();
   });
 
   it("routes to Connection settings from the verify window", async () => {

@@ -145,6 +145,37 @@ describe("buildLabellingJobTour", () => {
     expect(onPreviewAnswer).toHaveBeenLastCalledWith(null);
   });
 
+  it("points at the bar above the questions on a computer, where each question has a number", () => {
+    const steps = build({ questions: [binary, rating] });
+    expect(steps.find((s) => s.title === "Check your progress")).toMatchObject({
+      anchor: '[data-tutorial="job-progress"]',
+      side: "bottom",
+      description:
+        "This bar fills as you answer. Click a number to go to that question.",
+    });
+    expect(
+      steps.find((s) => s.anchor === '[data-tutorial="job-save"]')?.side,
+    ).toBe("bottom");
+  });
+
+  it("points at the bars at the bottom of a phone, with no numbers to click", () => {
+    window.matchMedia = jest.fn(() => ({ matches: true })) as never;
+    try {
+      const steps = build({ questions: [binary, rating] });
+      const progress = steps.find((s) => s.title === "Check your progress");
+      expect(progress).toMatchObject({
+        anchor: '[data-tutorial="job-progress-phone"]',
+        side: "top",
+        description: "This bar fills as you answer",
+      });
+      expect(
+        steps.find((s) => s.anchor === '[data-tutorial="job-save"]')?.side,
+      ).toBe("top");
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+
   it("leaves reasons out when every question hides them", () => {
     expect(titles(build())).not.toContain("Add a reason");
   });
@@ -188,6 +219,21 @@ describe("buildLabellingJobTour", () => {
       "1 is the lowest and 5 is the highest",
     );
     expect(rated({})).not.toContain("lowest");
+  });
+
+  it("keeps which end is which unless the options are shown by name alone", () => {
+    const rated = (scale: Partial<LabellingTourQuestion>) =>
+      build({ questions: [{ ...rating, scaleMin: 1, scaleMax: 3, ...scale }] })[1]
+        .description;
+    expect(rated({ namesOnly: false })).toBe(
+      "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.",
+    );
+    expect(rated({})).toBe(
+      "Select the right rating. 1 is the lowest and 3 is the highest. Click it again to unselect it.",
+    );
+    expect(rated({ namesOnly: true })).toBe(
+      "Select the right rating. Click it again to unselect it.",
+    );
   });
 
   it("does not offer progress on an item with no questions, and ends on saving", () => {

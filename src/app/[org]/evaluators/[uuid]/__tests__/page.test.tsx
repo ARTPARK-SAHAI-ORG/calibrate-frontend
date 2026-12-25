@@ -309,6 +309,94 @@ describe("a new version of a tool call evaluator", () => {
   });
 });
 
+describe("changing only the order and colours of the options", () => {
+  const json = (body: unknown, status = 200) => ({
+    ok: status < 400,
+    status,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  });
+  const [version] = TOOL_CALL_EVALUATOR.versions;
+  const moveSecondRowUp = async (user: ReturnType<typeof setupUser>) => {
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    screen.getAllByRole("button", { name: /Drag to change/ })[1].focus();
+    await user.keyboard("{ArrowUp}");
+  };
+  const note =
+    "Only the order and colours changed, so this saves to the current version";
+
+  it("saves to the current version instead of making a new one", async () => {
+    const user = setupUser();
+    const [yes, no] = version.output_config.scale;
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(json(TOOL_CALL_EVALUATOR))
+      .mockResolvedValue(
+        json({ ...version, output_config: { scale: [no, yes] } }),
+      );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(<EvaluatorDetailPage />);
+
+    await moveSecondRowUp(user);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/Summary of change/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.queryByText("Judge prompt")).toBeNull());
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toContain("/evaluators/eval-1/versions/ver-1/scale-display");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({
+      scale: [{ value: false }, { value: true }],
+    });
+    // The page behind shows the new order without loading again.
+    const badges = screen.getAllByText(/^(True|False)$/);
+    expect(badges.map((b) => b.textContent)).toEqual(["False", "True"]);
+  });
+
+  it("keeps the window open and says why when the save fails", async () => {
+    const user = setupUser();
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(json(TOOL_CALL_EVALUATOR))
+      .mockResolvedValue(
+        json({ detail: "Not yours" }, 400),
+      ) as unknown as typeof fetch;
+    render(<EvaluatorDetailPage />);
+
+    await moveSecondRowUp(user);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Not yours"));
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("still makes a new version when the prompt changed too", async () => {
+    const user = setupUser();
+    mockToolCallSave();
+    render(<EvaluatorDetailPage />);
+
+    await moveSecondRowUp(user);
+    await user.type(screen.getByDisplayValue("Check the tool calls"), "!");
+    expect(screen.queryByText(note)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Create and mark live" }),
+    ).toBeInTheDocument();
+  });
+
+  it("still makes a new version when starting from an older one", async () => {
+    const user = setupUser();
+    render(<EvaluatorDetailPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit, starting from v2" }),
+    );
+    screen.getAllByRole("button", { name: /Drag to change/ })[1].focus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.queryByText(note)).toBeNull();
+  });
+});
+
 describe("evaluator page header actions", () => {
   it("opens the name and description form from the pencil next to the name", async () => {
     const user = setupUser();

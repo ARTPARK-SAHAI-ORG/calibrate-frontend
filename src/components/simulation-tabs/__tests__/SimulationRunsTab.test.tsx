@@ -2,6 +2,11 @@ import { render, screen, setupUser, waitFor } from "@/test-utils";
 import { SimulationRunsTab } from "../SimulationRunsTab";
 import { signOut } from "next-auth/react";
 
+jest.mock("sonner", () => ({ toast: { success: jest.fn() } }));
+const { toast } = jest.requireMock("sonner") as {
+  toast: { success: jest.Mock };
+};
+
 jest.mock("../../../lib/reportError", () => ({
   reportError: jest.fn(),
 }));
@@ -429,4 +434,203 @@ describe("SimulationRunsTab", () => {
       ),
     );
   });
+});
+
+describe("SimulationRunsTab deleting and filtering", () => {
+  const originalBackendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
+  let fetchMock: jest.Mock;
+
+  const RUNS = [
+    {
+      uuid: "r1",
+      name: "Run 1",
+      status: "done",
+      type: "text",
+      created_at: "2024-01-01 10:00:00",
+    },
+    {
+      uuid: "r2",
+      name: "Run 2",
+      status: "failed",
+      type: "audio",
+      created_at: "2024-01-02 10:00:00",
+    },
+    {
+      uuid: "r3",
+      name: "Run 3",
+      status: "in_progress",
+      type: "audio",
+      created_at: "2024-01-03 10:00:00",
+    },
+    {
+      uuid: "r4",
+      name: "Run 4",
+      status: "failed",
+      type: "text",
+      created_at: "2024-01-04 10:00:00",
+    },
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAccessToken.mockReturnValue("tok");
+    process.env.NEXT_PUBLIC_BACKEND_URL = "https://backend.example.com";
+    fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    process.env.NEXT_PUBLIC_BACKEND_URL = originalBackendUrl;
+  });
+
+  async function renderWithRuns(runs = RUNS) {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ runs }));
+    render(<SimulationRunsTab simulationUuid="sim-1" />);
+    await screen.findByText(`${runs.length} runs`);
+  }
+
+  async function applyStatus(label: string) {
+    const user = setupUser();
+    await user.click(screen.getByRole("button", { name: "Filter runs" }));
+    await user.click(screen.getByRole("button", { name: label }));
+    await user.click(screen.getByRole("button", { name: /^Apply/ }));
+  }
+
+  /** The desktop row's delete button; the phone card draws a second one. */
+  function deleteButtonFor(name: string) {
+    const row = screen
+      .getAllByText(name)[0]
+      .closest("div.grid") as HTMLElement;
+    return row.querySelector('button[aria-label="Delete run"]') as HTMLElement;
+  }
+
+  it("filters the runs by status, and says so when none match", async () => {
+    await renderWithRuns();
+    await applyStatus("Failed");
+
+    expect(screen.getByText("2 of 4 runs")).toBeInTheDocument();
+    expect(screen.queryAllByText("Run 1")).toHaveLength(0);
+    expect(screen.getAllByText("Run 2").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Run 4").length).toBeGreaterThan(0);
+
+    await applyStatus("Queued");
+    expect(screen.getByText("No runs match your filters")).toBeInTheDocument();
+    expect(
+      screen.getByText("Remove the filters to see the other runs"),
+    ).toBeInTheDocument();
+  });
+
+  it("deletes one run, keeping the confirmation open until the list is read again", async () => {
+    const user = setupUser();
+    await renderWithRuns();
+
+    await user.click(deleteButtonFor("Run 2"));
+    expect(
+      screen.getByText(/Are you sure you want to delete "Run 2"\?/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/This cannot be undone\./)).toBeInTheDocument();
+
+    let answerList: (r: Response) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ message: "ok" }))
+      .mockReturnValueOnce(new Promise<Response>((r) => (answerList = r)));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://backend.example.com/simulations/run/r2",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(screen.getByText(/delete "Run 2"/)).toBeInTheDocument();
+
+    answerList(jsonResponse({ runs: RUNS.filter((r) => r.uuid !== "r2") }));
+    await waitFor(() =>
+      expect(screen.queryByText(/delete "Run 2"/)).not.toBeInTheDocument(),
+    );
+    expect(screen.queryAllByText("Run 2")).toHaveLength(0);
+    expect(toast.success).toHaveBeenCalledWith("Run 2 deleted");
+  });
+
+  it("says a running run will be stopped first", async () => {
+    const user = setupUser();
+    await renderWithRuns();
+    await user.click(deleteButtonFor("Run 3"));
+    expect(
+      screen.getByText(
+        /"Run 3" is still running\. Deleting it stops the run and deletes what it has finished so far\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("deletes the ticked runs together", async () => {
+    const user = setupUser();
+    await renderWithRuns();
+    await applyStatus("Failed");
+
+    await user.click(
+      screen.getByRole("button", { name: "Select all runs shown" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete selected (2)" }),
+    );
+    expect(screen.getByText("Delete 2 runs")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Are you sure you want to delete these 2 runs\? Any that are still running are stopped first\./,
+      ),
+    ).toBeInTheDocument();
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ deleted_count: 2 }))
+      .mockResolvedValueOnce(
+        jsonResponse({ runs: RUNS.filter((r) => r.status !== "failed") }),
+      );
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("2 runs deleted"),
+    );
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe("https://backend.example.com/simulations/runs/bulk-delete");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body).run_uuids.sort()).toEqual(["r2", "r4"]);
+    expect(screen.getByText("No runs match your filters")).toBeInTheDocument();
+  });
+
+  it("names one ticked run in the singular", async () => {
+    const user = setupUser();
+    await renderWithRuns();
+    const row = screen.getAllByText("Run 1")[0].closest("div.grid")!;
+    await user.click(row.querySelector('button[aria-label="Select run"]')!);
+    await user.click(
+      screen.getByRole("button", { name: "Delete selected (1)" }),
+    );
+    expect(screen.getByText("Delete 1 run")).toBeInTheDocument();
+    expect(
+      screen.getByText(/delete this run\? Any that are still running/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ message: "Some runs were not found." }, "Some runs were not found."],
+    [{ not_found: ["r2"] }, "Nothing was deleted."],
+  ])(
+    "shows why a bulk delete was refused and keeps the confirmation open",
+    async (detail, shown) => {
+      const user = setupUser();
+      await renderWithRuns();
+      await user.click(
+        screen.getByRole("button", { name: "Select all runs shown" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Delete selected (4)" }),
+      );
+      fetchMock.mockResolvedValueOnce(jsonResponse({ detail }, 400));
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+
+      expect(await screen.findByText(shown)).toBeInTheDocument();
+      expect(screen.getByText("Delete 4 runs")).toBeInTheDocument();
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
 });

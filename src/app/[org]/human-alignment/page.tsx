@@ -18,10 +18,16 @@ import { EvaluatorPillList } from "@/components/EvaluatorPillList";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { AddAnnotatorDialog } from "@/components/human-labelling/AddAnnotatorDialog";
 import { CreateLabellingTaskDialog } from "@/components/human-labelling/CreateLabellingTaskDialog";
+import { LabellingDefaultsSection } from "@/components/human-labelling/LabellingDefaultsSection";
 import { EmptyState } from "@/components/ui/LoadingState";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
 import { useAccessToken } from "@/hooks";
+import { useBulkDeletion } from "@/hooks/useBulkDeletion";
+import { DeleteIconButton } from "@/components/ui";
+import { SelectCheckbox } from "@/components/ui/SelectCheckbox";
+import { toast } from "sonner";
+import { JobBulkDeleteBar } from "@/components/eval-jobs/JobDeleteControls";
 import { createAnnotator, renameAnnotator } from "@/lib/annotatorApi";
 import { apiClient, unwrapList } from "@/lib/api";
 import { useSidebarState } from "@/lib/sidebar";
@@ -46,7 +52,7 @@ import {
   type TaskAgreementResponse,
 } from "@/lib/taskOverviewData";
 
-type Tab = "overview" | "tasks" | "annotators";
+type Tab = "overview" | "tasks" | "annotators" | "settings";
 
 type Annotator = KappaByKindFields & {
   uuid: string;
@@ -108,10 +114,15 @@ const ALL_TASKS = "all";
 
 const taskHref = (uuid: string) => `/human-alignment/tasks/${uuid}`;
 
-const TABS: Tab[] = ["overview", "tasks", "annotators"];
+const TABS: Tab[] = ["overview", "tasks", "annotators", "settings"];
 
+const pluralCount = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+const TASK_GRID =
+  "grid grid-cols-[40px_minmax(0,1fr)_200px_100px_260px_40px] gap-4 [&>*:nth-child(4)]:pl-6 px-4";
 const ANNOTATOR_GRID =
-  "grid grid-cols-[minmax(0,1fr)_80px_170px_minmax(0,1fr)_minmax(0,1fr)_88px] gap-4 px-4";
+  "grid grid-cols-[40px_minmax(0,1fr)_80px_170px_minmax(0,1fr)_minmax(0,1fr)_88px] gap-4 px-4";
 const KIND_KAPPA_COLUMNS: Record<AnswerKind, { title: string; help: string }> =
   {
     binary: {
@@ -160,14 +171,6 @@ function HumanLabellingPageInner() {
     useState(false);
 
   const [addAnnotatorOpen, setAddAnnotatorOpen] = useState(false);
-  const [removeAnnotatorError, setRemoveAnnotatorError] = useState<
-    string | null
-  >(null);
-
-  const [annotatorToDelete, setAnnotatorToDelete] = useState<Annotator | null>(
-    null,
-  );
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const [editingAnnotatorUuid, setEditingAnnotatorUuid] = useState<
     string | null
@@ -177,9 +180,6 @@ function HumanLabellingPageInner() {
   const [annotatorEditError, setAnnotatorEditError] = useState<string | null>(
     null,
   );
-
-  const [taskToDelete, setTaskToDelete] = useState<LabellingTask | null>(null);
-  const [isDeletingTask, setIsDeletingTask] = useState(false);
 
   const [agreement, setAgreement] = useState<TaskAgreementResponse | null>(null);
   const [agreementLoading, setAgreementLoading] = useState(false);
@@ -327,49 +327,52 @@ function HumanLabellingPageInner() {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!annotatorToDelete || !accessToken) return;
-    setIsDeleting(true);
-    try {
-      await apiClient<{ message: string }>(
-        `/annotators/${annotatorToDelete.uuid}`,
-        accessToken,
-        { method: "DELETE" },
-      );
-      setAnnotators((prev) =>
-        prev.filter((a) => a.uuid !== annotatorToDelete.uuid),
-      );
-      setAnnotatorToDelete(null);
-    } catch (err) {
-      setRemoveAnnotatorError(parseApiError(err, "Failed to remove annotator"));
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const handleConfirmDeleteTask = async () => {
-    if (!taskToDelete || !accessToken) return;
-    setIsDeletingTask(true);
-    try {
-      await apiClient<{ message: string }>(
-        `/annotation-tasks/${taskToDelete.uuid}`,
-        accessToken,
-        { method: "DELETE" },
-      );
-      setTasks((prev) => prev.filter((t) => t.uuid !== taskToDelete.uuid));
-      setTaskToDelete(null);
-    } catch (err) {
-      setTasksError(parseApiError(err, "Failed to delete task"));
-    } finally {
-      setIsDeletingTask(false);
-    }
-  };
-
   const tasksCount = tasks.length;
   const annotatorsCount = annotators.length;
   const visibleAnnotators = annotators.filter((a) =>
     a.name.toLowerCase().includes(annotatorSearch.trim().toLowerCase()),
   );
+
+  const taskDeletion = useBulkDeletion<LabellingTask>({
+    items: sortedTasks,
+    onDeleted: (uuids) => {
+      setTasks((prev) => prev.filter((t) => !uuids.includes(t.uuid)));
+      toast.success(
+        `Deleted ${pluralCount(uuids.length, "labelling task", "labelling tasks")}`,
+      );
+    },
+    accessToken,
+    selectLabel: "Select task",
+    buildBulkRequest: (backendUrl, uuids) => ({
+      url: `${backendUrl}/annotation-tasks/bulk-delete`,
+      method: "POST",
+      body: JSON.stringify({ task_uuids: uuids }),
+    }),
+    buildSingleRequest: (backendUrl, uuid) => ({
+      url: `${backendUrl}/annotation-tasks/${uuid}`,
+      method: "DELETE",
+    }),
+  });
+  const annotatorDeletion = useBulkDeletion<Annotator>({
+    items: visibleAnnotators,
+    onDeleted: (uuids) => {
+      setAnnotators((prev) => prev.filter((a) => !uuids.includes(a.uuid)));
+      toast.success(
+        `Removed ${pluralCount(uuids.length, "annotator", "annotators")}`,
+      );
+    },
+    accessToken,
+    selectLabel: "Select annotator",
+    buildBulkRequest: (backendUrl, uuids) => ({
+      url: `${backendUrl}/annotators/bulk-delete`,
+      method: "POST",
+      body: JSON.stringify({ annotator_uuids: uuids }),
+    }),
+    buildSingleRequest: (backendUrl, uuid) => ({
+      url: `${backendUrl}/annotators/${uuid}`,
+      method: "DELETE",
+    }),
+  });
 
   // Lets the page switch off the Overview tab when it would show only its
   // empty state.
@@ -442,12 +445,15 @@ function HumanLabellingPageInner() {
                   ? `Annotators (${annotatorsCount})`
                   : "Annotators",
             },
+            { id: "settings", label: "Settings" },
           ]}
           active={activeTab}
           onChange={handleTabChange}
         />
 
         {/* Tab Content */}
+        {activeTab === "settings" && <LabellingDefaultsSection />}
+
         {activeTab === "overview" && (
           <AgreementOverview
             agreement={agreement}
@@ -513,10 +519,25 @@ function HumanLabellingPageInner() {
               }}
             />
           ) : (
-            <>
+            <div>
+              <JobBulkDeleteBar
+                count={tasksCount}
+                selectedCount={taskDeletion.selectedUuids.size}
+                onBulkDelete={taskDeletion.openBulkDeleteDialog}
+                noun={["task", "tasks"]}
+              />
+
               {/* Desktop table */}
               <div className="hidden md:block border border-border rounded-xl overflow-hidden">
-                <div className="grid grid-cols-[minmax(0,1fr)_200px_100px_260px_40px] gap-4 [&>*:nth-child(3)]:pl-6 px-4 py-2 border-b border-border bg-muted/30">
+                <div className={`${TASK_GRID} py-2 border-b border-border bg-muted/30 items-center`}>
+                  <div className="flex items-center">
+                    <SelectCheckbox
+                      checked={taskDeletion.allSelected}
+                      onToggle={taskDeletion.toggleSelectAll}
+                      disabled={!taskDeletion.hasSelectableItems}
+                      label="Select all labelling tasks"
+                    />
+                  </div>
                   <div className="text-sm font-medium text-muted-foreground">
                     Name
                   </div>
@@ -538,8 +559,11 @@ function HumanLabellingPageInner() {
                   return (
                     <div
                       key={task.uuid}
-                      className="grid grid-cols-[minmax(0,1fr)_200px_100px_260px_40px] gap-4 [&>*:nth-child(3)]:pl-6 px-4 border-b border-border last:border-b-0 hover:bg-muted/20 transition-colors items-stretch"
+                      className={`${TASK_GRID} border-b border-border last:border-b-0 hover:bg-muted/20 transition-colors items-stretch`}
                     >
+                      <div className="flex items-center">
+                        <SelectCheckbox {...taskDeletion.checkboxProps(task)} />
+                      </div>
                       <Link
                         href={taskHref(task.uuid)}
                         className="flex items-center py-3 min-w-0 cursor-pointer"
@@ -573,30 +597,11 @@ function HumanLabellingPageInner() {
                         <EvaluatorPillList evaluators={evaluators} />
                       </Link>
                       <div className="flex items-center">
-                        <Tooltip content="Delete task" position="top">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTaskToDelete(task);
-                            }}
-                            aria-label={`Delete ${task.name}`}
-                            className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                          >
-                            <svg
-                              className="w-4 h-4"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              strokeWidth={1.8}
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                              />
-                            </svg>
-                          </button>
-                        </Tooltip>
+                        <DeleteIconButton
+                          onClick={() => taskDeletion.openDeleteDialog(task)}
+                          title="Delete task"
+                          ariaLabel={`Delete ${task.name}`}
+                        />
                       </div>
                     </div>
                   );
@@ -614,9 +619,12 @@ function HumanLabellingPageInner() {
                       key={task.uuid}
                       className="border border-border rounded-xl hover:bg-muted/20 transition-colors flex items-start"
                     >
+                      <div className="pl-4 pt-4">
+                        <SelectCheckbox {...taskDeletion.checkboxProps(task)} />
+                      </div>
                       <Link
                         href={taskHref(task.uuid)}
-                        className="flex-1 min-w-0 p-4 cursor-pointer"
+                        className="flex-1 min-w-0 p-4 pl-3 cursor-pointer"
                       >
                         <div className="flex items-center gap-2 flex-wrap mb-1">
                           <p className="text-sm font-medium text-foreground truncate">
@@ -636,41 +644,21 @@ function HumanLabellingPageInner() {
                           </div>
                         )}
                       </Link>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setTaskToDelete(task);
-                        }}
-                        aria-label={`Delete ${task.name}`}
-                        className="w-8 h-8 mt-3 mr-3 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={1.8}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                          />
-                        </svg>
-                      </button>
+                      <DeleteIconButton
+                        onClick={() => taskDeletion.openDeleteDialog(task)}
+                        title="Delete task"
+                        ariaLabel={`Delete ${task.name}`}
+                        className="mt-3 mr-3 flex-shrink-0"
+                      />
                     </div>
                   );
                 })}
               </div>
-            </>
+            </div>
           ))}
 
         {activeTab === "annotators" && (
           <div className="space-y-4">
-            {removeAnnotatorError && (
-              <p className="text-sm text-red-500">{removeAnnotatorError}</p>
-            )}
-
             {annotators.length > 0 && (
               <div className="flex flex-wrap items-center gap-3">
                 <SearchInput
@@ -679,12 +667,22 @@ function HumanLabellingPageInner() {
                   placeholder="Search annotators"
                   className="flex-1 min-w-0 max-w-md"
                 />
-                <button
-                  onClick={() => setAddAnnotatorOpen(true)}
-                  className="ml-auto h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer flex-shrink-0"
-                >
-                  Add annotator
-                </button>
+                <div className="ml-auto flex items-center gap-3">
+                  {annotatorDeletion.selectedUuids.size > 0 && (
+                    <button
+                      onClick={annotatorDeletion.openBulkDeleteDialog}
+                      className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-red-500 text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
+                    >
+                      Remove selected ({annotatorDeletion.selectedUuids.size})
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setAddAnnotatorOpen(true)}
+                    className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    Add annotator
+                  </button>
+                </div>
               </div>
             )}
 
@@ -748,6 +746,12 @@ function HumanLabellingPageInner() {
                   </p>
                 )}
 
+                {visibleAnnotators.length > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    {pluralCount(visibleAnnotators.length, "annotator", "annotators")}
+                  </p>
+                )}
+
                 {/* Desktop table */}
                 <div
                   className={`${
@@ -759,6 +763,14 @@ function HumanLabellingPageInner() {
                   <div
                     className={`${ANNOTATOR_GRID} py-2 border-b border-border bg-muted/30 items-center`}
                   >
+                    <div className="flex items-center">
+                      <SelectCheckbox
+                        checked={annotatorDeletion.allSelected}
+                        onToggle={annotatorDeletion.toggleSelectAll}
+                        disabled={!annotatorDeletion.hasSelectableItems}
+                        label="Select all annotators"
+                      />
+                    </div>
                     {["Name", "Jobs", "Agreement with others"].map(
                       (heading) => (
                         <div
@@ -804,6 +816,11 @@ function HumanLabellingPageInner() {
                           isEditing ? "bg-muted/20" : "hover:bg-muted/20"
                         }`}
                       >
+                        <div className="flex items-center">
+                          <SelectCheckbox
+                            {...annotatorDeletion.checkboxProps(annotator)}
+                          />
+                        </div>
                         {isEditing ? (
                           <div className="flex flex-col justify-center gap-1 py-3 min-w-0">
                             <input
@@ -946,32 +963,13 @@ function HumanLabellingPageInner() {
                                   </svg>
                                 </button>
                               </Tooltip>
-                              <Tooltip
-                                content="Remove annotator"
-                                position="top"
-                              >
-                                <button
-                                  onClick={() =>
-                                    setAnnotatorToDelete(annotator)
-                                  }
-                                  aria-label={`Remove ${annotator.name}`}
-                                  className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                                >
-                                  <svg
-                                    className="w-4 h-4"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    strokeWidth={1.8}
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                                    />
-                                  </svg>
-                                </button>
-                              </Tooltip>
+                              <DeleteIconButton
+                                onClick={() =>
+                                  annotatorDeletion.openDeleteDialog(annotator)
+                                }
+                                title="Remove annotator"
+                                ariaLabel={`Remove ${annotator.name}`}
+                              />
                             </>
                           )}
                         </div>
@@ -1056,14 +1054,19 @@ function HumanLabellingPageInner() {
                           isEditing ? "bg-muted/20" : "hover:bg-muted/20"
                         }`}
                       >
+                        <div className="pl-4 pt-4">
+                          <SelectCheckbox
+                            {...annotatorDeletion.checkboxProps(annotator)}
+                          />
+                        </div>
                         {isEditing ? (
-                          <div className="flex-1 min-w-0 py-4 pl-4 pr-3">
+                          <div className="flex-1 min-w-0 py-4 pl-3 pr-3">
                             {details}
                           </div>
                         ) : (
                           <Link
                             href={`/human-alignment/annotators/${annotator.uuid}`}
-                            className="flex-1 min-w-0 py-4 pl-4 pr-3 cursor-pointer"
+                            className="flex-1 min-w-0 py-4 pl-3 pr-3 cursor-pointer"
                           >
                             {details}
                           </Link>
@@ -1135,25 +1138,14 @@ function HumanLabellingPageInner() {
                                 />
                               </svg>
                             </button>
-                            <button
-                              onClick={() => setAnnotatorToDelete(annotator)}
-                              aria-label={`Remove ${annotator.name}`}
-                              className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
-                            >
-                              <svg
-                                className="w-4 h-4"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={1.8}
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                                />
-                              </svg>
-                            </button>
+                            <DeleteIconButton
+                              onClick={() =>
+                                annotatorDeletion.openDeleteDialog(annotator)
+                              }
+                              title="Remove annotator"
+                              ariaLabel={`Remove ${annotator.name}`}
+                              className="flex-shrink-0"
+                            />
                           </div>
                         )}
                       </div>
@@ -1184,35 +1176,39 @@ function HumanLabellingPageInner() {
       />
 
       <DeleteConfirmationDialog
-        isOpen={!!taskToDelete}
-        onClose={() => {
-          if (!isDeletingTask) setTaskToDelete(null);
-        }}
-        onConfirm={handleConfirmDeleteTask}
-        title="Delete labelling task"
+        isOpen={taskDeletion.deleteDialogOpen}
+        onClose={taskDeletion.closeDeleteDialog}
+        onConfirm={taskDeletion.deleteItems}
+        title={
+          taskDeletion.itemToDelete
+            ? "Delete labelling task"
+            : "Delete labelling tasks"
+        }
         message={
-          taskToDelete
-            ? `Delete "${taskToDelete.name}"? All items, jobs, and annotations in this task will be lost. This cannot be undone.`
-            : ""
+          taskDeletion.itemToDelete
+            ? `Delete "${taskDeletion.itemToDelete.name}"? This cannot be undone.`
+            : `Delete ${pluralCount(taskDeletion.itemsToDeleteBulk.length, "labelling task", "labelling tasks")}? This cannot be undone.`
         }
         confirmText="Delete"
-        isDeleting={isDeletingTask}
+        isDeleting={taskDeletion.isDeleting}
+        error={taskDeletion.deleteError}
       />
 
       <DeleteConfirmationDialog
-        isOpen={!!annotatorToDelete}
-        onClose={() => {
-          if (!isDeleting) setAnnotatorToDelete(null);
-        }}
-        onConfirm={handleConfirmDelete}
-        title="Remove annotator"
+        isOpen={annotatorDeletion.deleteDialogOpen}
+        onClose={annotatorDeletion.closeDeleteDialog}
+        onConfirm={annotatorDeletion.deleteItems}
+        title={
+          annotatorDeletion.itemToDelete ? "Remove annotator" : "Remove annotators"
+        }
         message={
-          annotatorToDelete
-            ? `Are you sure you want to remove "${annotatorToDelete.name}"?`
-            : ""
+          annotatorDeletion.itemToDelete
+            ? `Are you sure you want to remove "${annotatorDeletion.itemToDelete.name}"?`
+            : `Are you sure you want to remove ${pluralCount(annotatorDeletion.itemsToDeleteBulk.length, "annotator", "annotators")}?`
         }
         confirmText="Remove"
-        isDeleting={isDeleting}
+        isDeleting={annotatorDeletion.isDeleting}
+        error={annotatorDeletion.deleteError}
       />
     </AppLayout>
   );

@@ -63,6 +63,33 @@ describe("PublicPageLayout", () => {
     );
   });
 
+  it("draws an action with an address as a link: a plain click runs it, a Cmd-click leaves it to the browser", async () => {
+    const onNewChat = jest.fn();
+    const user = setupUser();
+    render(
+      <PublicPageLayout
+        actions={[{ label: "New chat", onClick: onNewChat, href: "/public/chat/t" }]}
+      >
+        <div>content</div>
+      </PublicPageLayout>,
+    );
+    const inBar = await screen.findByRole("link", { name: "New chat" });
+    expect(inBar).toHaveAttribute("href", "/public/chat/t");
+    await user.click(inBar);
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Meta>}");
+    await user.click(inBar);
+    await user.keyboard("{/Meta}");
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const inMenu = screen.getByRole("menuitem", { name: "New chat" });
+    expect(inMenu).toHaveAttribute("href", "/public/chat/t");
+    await user.click(inMenu);
+    expect(onNewChat).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("puts the page's own buttons in the bar on a wide screen, and behind a menu on a phone", async () => {
     const onNewChat = jest.fn();
     const user = setupUser();

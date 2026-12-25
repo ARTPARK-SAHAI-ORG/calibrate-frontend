@@ -45,33 +45,26 @@ function variablesOf(evaluator: EvaluatorData) {
 }
 
 /** What each trace holds for each evaluator's variables, by trace, then
- *  evaluator, then variable, and the same with a blank where a trace holds
- *  nothing. A trace with no label is named by what the user said in it, else
- *  by its id. */
+ *  evaluator, then variable. A trace with no label is named by what the user
+ *  said in it, else by its id. */
 function indexTraceValues(items: TraceVariableValuesItem[]) {
   const values: Record<string, MissingValues["traces"][number]["values"]> = {};
-  const filled: Record<string, Record<string, Record<string, string>>> = {};
   const previews: Record<string, string> = {};
   for (const item of items) {
     if (item.input_preview) previews[item.trace_id] = item.input_preview;
     const forTrace = (values[item.trace_id] ??= {});
     const forEvaluator = (forTrace[item.evaluator_id] ??= {});
-    const filledForEvaluator = ((filled[item.trace_id] ??= {})[
-      item.evaluator_id
-    ] ??= {});
     for (const v of item.values) {
       forEvaluator[v.variable] = v.value;
-      filledForEvaluator[v.variable] = v.value ?? "";
     }
   }
   const labelOf = (t: StepTrace) => t.label || previews[t.uuid] || t.uuid;
-  return { values, filled, labelOf };
+  return { values, labelOf };
 }
 
 /**
- * Reads what each evaluator's variables hold in each trace. `filled` has a
- * blank where a trace holds nothing. `missing` is set when any of them holds
- * nothing, ready for MissingValuesDialog.
+ * Reads what each evaluator's variables hold in each trace. `missing` is set
+ * when any of them holds nothing, ready for MissingValuesDialog.
  */
 export async function readTraceValues(
   accessToken: string,
@@ -79,7 +72,6 @@ export async function readTraceValues(
   evaluators: EvaluatorData[],
   traces: StepTrace[],
 ): Promise<{
-  filled: Record<string, Record<string, Record<string, string>>>;
   missing: MissingValues | null;
 }> {
   const items = await fetchTraceVariableValues(
@@ -88,10 +80,9 @@ export async function readTraceValues(
     traces.map((t) => t.uuid),
     evaluators.map((e) => e.uuid),
   );
-  const { values, filled, labelOf } = indexTraceValues(items);
+  const { values, labelOf } = indexTraceValues(items);
   const anyMissing = items.some((i) => i.values.some((v) => v.value === null));
   return {
-    filled,
     missing: anyMissing
       ? {
           evaluators: evaluators.map((e) => ({

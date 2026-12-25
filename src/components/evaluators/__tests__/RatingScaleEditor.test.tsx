@@ -32,7 +32,9 @@ describe("RatingScaleEditor", () => {
     setup();
     expect(screen.getByText("Rating scale")).toBeInTheDocument();
     expect(screen.getByText("*")).toBeInTheDocument();
-    expect(screen.getByText("Describe the scale")).toBeInTheDocument();
+    expect(screen.getByText(
+        "Describe the scale. Drag a row to change the order annotators see.",
+      )).toBeInTheDocument();
   });
 
   it("renders a number input, name input, and remove button per row", () => {
