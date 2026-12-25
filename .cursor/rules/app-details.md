@@ -722,7 +722,7 @@ Keep route files focused on data loading, API calls, URL state, and orchestratio
 
 **Pills** (`src/components/EvaluatorPills.tsx`) — list rows and the detail header show small status pills near the evaluator name. Components:
 
-- `EvaluatorTypePill` — shows `Text to Speech` / `Speech to Text` / `Conversational reply` (`llm`) / `LLM response` (`llm-general`) / `Full conversation` with a hover `Tooltip` containing the `EVALUATOR_TYPE_TOOLTIPS` blurb. Use this whenever `evaluator.evaluator_type` is present.
+- `EvaluatorTypePill` — an icon in a small tinted square, with its own icon and colour for each evaluator type. The type's name (`EVALUATOR_TYPE_LABELS`) and what it judges (`EVALUATOR_TYPE_TOOLTIPS`) show in its hover `Tooltip`, and the name is its `aria-label`. Use this whenever `evaluator.evaluator_type` is present.
 - `DataTypePill` — legacy `audio`/`text` pill. Kept as a fallback for evaluators returned without `evaluator_type` (e.g. older defaults). Pattern: `evaluator.evaluator_type ? <EvaluatorTypePill /> : <DataTypePill />`.
 - `KindPill` — `Single` / `Side by side` (with tooltip). **Currently unused on the list and detail pages** while kind is hard-coded to `"single"`; left in place for future use.
 - `OutputTypePill` — `Binary` / `Rating` (with tooltip).

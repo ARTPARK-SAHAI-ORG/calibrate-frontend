@@ -18,14 +18,16 @@ it.each([
   ["tool-call", "Tool call"],
 ] as const)("shows the %s type as %s", (type, label) => {
   render(<EvaluatorCard evaluator={evaluator({ evaluator_type: type })} />);
-  expect(screen.getByText(label)).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: label })).toBeInTheDocument();
 });
 
-it("lets the mouse reach the type pill, so its tooltip can show", () => {
+it("lets the mouse reach the type icon, so its tooltip can show", () => {
   render(
     <EvaluatorCard evaluator={evaluator({ evaluator_type: "tool-call" })} />,
   );
   expect(
-    screen.getByText("Tool call").closest(".pointer-events-auto"),
+    screen
+      .getByRole("img", { name: "Tool call" })
+      .closest(".pointer-events-auto"),
   ).not.toBeNull();
 });

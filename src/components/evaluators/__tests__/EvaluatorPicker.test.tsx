@@ -358,7 +358,7 @@ describe("EvaluatorPicker hidden types", () => {
     expect(screen.queryByText("Whole chat judge")).not.toBeInTheDocument();
   });
 
-  it("shows the type pill beside the name, but no scoring pill", () => {
+  it("shows the type icon beside the name, but no scoring pill", () => {
     render(
       <EvaluatorPicker
         evaluators={[
@@ -373,7 +373,9 @@ describe("EvaluatorPicker hidden types", () => {
         onToggle={jest.fn()}
       />,
     );
-    expect(screen.getByText("Conversation reply")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Conversation reply" }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Binary")).not.toBeInTheDocument();
   });
 

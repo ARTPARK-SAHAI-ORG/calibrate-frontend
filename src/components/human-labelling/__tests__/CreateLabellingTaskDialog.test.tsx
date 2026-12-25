@@ -265,8 +265,10 @@ describe("CreateLabellingTaskDialog", () => {
     await waitFor(() =>
       expect(screen.queryByText("Loading evaluators")).not.toBeInTheDocument(),
     );
-    expect(screen.getAllByText("Conversation reply").length).toBeGreaterThan(0);
-    expect(screen.getByText("Tool call")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("img", { name: "Conversation reply" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByRole("img", { name: "Tool call" })).toBeInTheDocument();
   });
 
   it.each([
