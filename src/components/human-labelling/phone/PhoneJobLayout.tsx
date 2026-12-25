@@ -128,6 +128,29 @@ const DRAG_START = 6;
 const CLOSE_BELOW = 72;
 // The most of the screen the questions may take when dragged up.
 const MAX_SHARE = 0.8;
+// A finger moving faster than this when it lets go, in pixels per
+// millisecond, flicked the panel: it carries on to full height or closes.
+const FLICK = 0.5;
+
+/** Follows the finger so that letting go can tell a flick from a drag. */
+function fingerSpeed() {
+  let prev = { y: 0, t: 0 };
+  let last = { y: 0, t: 0 };
+  return {
+    start(y: number) {
+      prev = last = { y, t: performance.now() };
+    },
+    at(y: number) {
+      prev = last;
+      last = { y, t: performance.now() };
+    },
+    /** Upward positive; nothing once the finger rested before letting go. */
+    atRelease() {
+      if (performance.now() - last.t > 100 || last.t === prev.t) return 0;
+      return (prev.y - last.y) / (last.t - prev.t);
+    },
+  };
+}
 
 /** The white panel at the bottom of the page holding the questions. Closed,
  *  it shows only its handle and `footer`; its handle and heading drag it to
@@ -197,6 +220,18 @@ export function PhoneQuestionsPanel({
   // at that height; let go with almost nothing showing and it closes. Null is
   // the height it opens at, before anyone drags it.
   const [height, setHeight] = useState<number | null>(null);
+  // While a finger moves the panel it follows exactly; once let go, it slides.
+  const [moving, setMoving] = useState(false);
+  // Letting go: a flick up carries on to full height, a flick down or almost
+  // nothing showing closes, and anything else stays where it was let go.
+  const letGo = (speed: number, last: number) => {
+    setMoving(false);
+    if (speed > FLICK) setHeight(tallestNow());
+    else if (speed < -FLICK || last < CLOSE_BELOW) {
+      setHeight(null);
+      onCollapse();
+    }
+  };
   // A drag ends in a click on the handle, which must not toggle the panel.
   const dragged = useRef(false);
   // Opening swaps the closed handle for the open one, so the drag follows the
@@ -213,10 +248,14 @@ export function PhoneQuestionsPanel({
     let opened = expanded;
     let last = start;
     const max = tallestNow();
+    const speed = fingerSpeed();
+    speed.start(fromY);
     dragged.current = false;
     const move = (ev: PointerEvent) => {
       const up = fromY - ev.clientY;
+      speed.at(ev.clientY);
       if (!moved && Math.abs(up) < DRAG_START) return;
+      if (!moved) setMoving(true);
       moved = true;
       dragged.current = true;
       if (!opened) {
@@ -230,10 +269,7 @@ export function PhoneQuestionsPanel({
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
-      if (moved && last < CLOSE_BELOW) {
-        setHeight(null);
-        onCollapse();
-      }
+      if (moved) letGo(speed.atRelease(), last);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
@@ -246,9 +282,9 @@ export function PhoneQuestionsPanel({
   // shrinks it while the questions are scrolled to the top. Any other swipe is
   // left to the phone, which scrolls the questions itself. A short tap is left
   // alone too, so it still picks an answer.
-  const collapseRef = useRef(onCollapse);
+  const letGoRef = useRef(letGo);
   useEffect(() => {
-    collapseRef.current = onCollapse;
+    letGoRef.current = letGo;
   });
   useEffect(() => {
     const el = scrollRef.current;
@@ -258,15 +294,19 @@ export function PhoneQuestionsPanel({
     let start = 0;
     let last = 0;
     let mode: "resize" | "scroll" | null = null;
+    const speed = fingerSpeed();
     const onStart = (e: TouchEvent) => {
       fromY = e.touches[0].clientY;
+      speed.start(fromY);
       start = last = el.getBoundingClientRect().height;
       max = tallestNow();
       mode = null;
     };
     const onMove = (e: TouchEvent) => {
       if (mode === "scroll") return;
-      const up = fromY - e.touches[0].clientY;
+      const y = e.touches[0].clientY;
+      const up = fromY - y;
+      speed.at(y);
       if (mode === null) {
         if (Math.abs(up) < DRAG_START) return;
         mode =
@@ -274,16 +314,14 @@ export function PhoneQuestionsPanel({
             ? "resize"
             : "scroll";
         if (mode === "scroll") return;
+        setMoving(true);
       }
       if (e.cancelable) e.preventDefault();
       last = Math.min(Math.max(0, start + up), max);
       setHeight(last);
     };
     const onEnd = () => {
-      if (mode === "resize" && last < CLOSE_BELOW) {
-        setHeight(null);
-        collapseRef.current();
-      }
+      if (mode === "resize") letGoRef.current(speed.atRelease(), last);
       mode = null;
     };
     el.addEventListener("touchstart", onStart, { passive: true });
@@ -372,7 +410,9 @@ export function PhoneQuestionsPanel({
             ref={scrollRef}
             onScroll={measure}
             data-testid="questions-scroll"
-            className="min-h-0 max-h-[55dvh] overflow-y-auto overscroll-contain -mx-4 px-4"
+            className={`min-h-0 max-h-[55dvh] overflow-y-auto overscroll-contain -mx-4 px-4 ${
+              moving ? "" : "transition-[height] duration-300 ease-out"
+            }`}
             style={height !== null ? { height, maxHeight: "none" } : undefined}
           >
             <div ref={contentRef}>{children}</div>

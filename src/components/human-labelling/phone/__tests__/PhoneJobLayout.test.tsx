@@ -146,6 +146,15 @@ describe("PhoneQuestionsPanel", () => {
     ).toHaveClass("shrink-0");
   });
 
+  // Letting go reads how fast the finger was moving, so the tests keep the
+  // clock: each movement below takes `ms`, slow unless a test says otherwise.
+  let clock = 0;
+  beforeEach(() => {
+    clock = 1000;
+    jest.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
   describe("dragging", () => {
     // jsdom has no pointer events of its own; a mouse event carries clientY.
     beforeAll(() => {
@@ -161,9 +170,11 @@ describe("PhoneQuestionsPanel", () => {
         { configurable: true, value: px },
       );
     // The press lands on the handle; the finger then moves over the window.
-    const dragBy = (el: HTMLElement, from: number, to: number) => {
+    const dragBy = (el: HTMLElement, from: number, to: number, ms = 200) => {
       fireEvent.pointerDown(el, { clientY: from });
+      clock += ms;
       fireEvent.pointerMove(window, { clientY: (from + to) / 2 });
+      clock += ms;
       fireEvent.pointerMove(window, { clientY: to });
       fireEvent.pointerUp(window, { clientY: to });
     };
@@ -184,6 +195,30 @@ describe("PhoneQuestionsPanel", () => {
       expect(screen.getByTestId("questions-scroll").style.height).toBe(
         "150px",
       );
+    });
+
+    it("carries on to full height when the handle is flicked up", () => {
+      panel(true);
+      questionsLong(1000);
+      window.innerHeight = 1000;
+      dragBy(screen.getByTestId("questions-drag"), 600, 560, 16);
+      expect(screen.getByTestId("questions-scroll").style.height).toBe(
+        "800px",
+      );
+    });
+
+    it("follows the finger exactly while moving, and slides once let go", () => {
+      panel(true);
+      questionsLong(1000);
+      const scroll = screen.getByTestId("questions-scroll");
+      fireEvent.pointerDown(screen.getByTestId("questions-drag"), {
+        clientY: 600,
+      });
+      clock += 200;
+      fireEvent.pointerMove(window, { clientY: 500 });
+      expect(scroll.className).not.toContain("transition-[height]");
+      fireEvent.pointerUp(window, { clientY: 500 });
+      expect(scroll.className).toContain("transition-[height]");
     });
 
     it("closes when let go with almost nothing showing", () => {
@@ -249,9 +284,11 @@ describe("PhoneQuestionsPanel", () => {
       window.innerHeight = 1000;
       return { ...view, scroll };
     };
-    const swipe = (el: HTMLElement, from: number, to: number) => {
+    const swipe = (el: HTMLElement, from: number, to: number, ms = 200) => {
       fireEvent.touchStart(el, { touches: [{ clientY: from }] });
+      clock += ms;
       fireEvent.touchMove(el, { touches: [{ clientY: (from + to) / 2 }] });
+      clock += ms;
       fireEvent.touchMove(el, { touches: [{ clientY: to }] });
       fireEvent.touchEnd(el, { touches: [] });
     };
@@ -260,6 +297,31 @@ describe("PhoneQuestionsPanel", () => {
       const { scroll } = setUp();
       swipe(scroll, 600, 500);
       expect(scroll.style.height).toBe("400px");
+    });
+
+    it("carries on to full height when flicked up", () => {
+      const { scroll } = setUp();
+      swipe(scroll, 600, 560, 16);
+      expect(scroll.style.height).toBe("800px");
+    });
+
+    it("closes when flicked down with the questions at the top", () => {
+      const { scroll, onCollapse } = setUp(0);
+      swipe(scroll, 400, 440, 16);
+      expect(onCollapse).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays where it is let go when the finger rested before lifting", () => {
+      const { scroll, onCollapse } = setUp();
+      fireEvent.touchStart(scroll, { touches: [{ clientY: 600 }] });
+      clock += 16;
+      fireEvent.touchMove(scroll, { touches: [{ clientY: 580 }] });
+      clock += 16;
+      fireEvent.touchMove(scroll, { touches: [{ clientY: 560 }] });
+      clock += 300;
+      fireEvent.touchEnd(scroll, { touches: [] });
+      expect(scroll.style.height).toBe("340px");
+      expect(onCollapse).not.toHaveBeenCalled();
     });
 
     it("stops growing at the tallest it can be, leaving the questions where they were", () => {
