@@ -1,0 +1,182 @@
+import { act } from "@testing-library/react";
+import { render, screen, setupUser } from "@/test-utils";
+import {
+  PhoneFooter,
+  PhoneQuestionsPanel,
+  PhoneTopBar,
+} from "../PhoneJobLayout";
+
+// jsdom lays nothing out, so the resize callback is captured and the scroll
+// sizes are set by hand.
+let resizeCallbacks: (() => void)[] = [];
+beforeEach(() => {
+  resizeCallbacks = [];
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+    constructor(cb: () => void) {
+      resizeCallbacks.push(cb);
+    }
+    observe() {}
+    disconnect() {}
+  };
+});
+
+function setScroll(
+  el: HTMLElement,
+  { top, client, total }: { top: number; client: number; total: number },
+) {
+  Object.defineProperty(el, "scrollTop", { configurable: true, value: top });
+  Object.defineProperty(el, "clientHeight", { configurable: true, value: client });
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: total });
+}
+
+describe("PhoneTopBar", () => {
+  it("shows the job, where the reader is, the list button and the job's details", async () => {
+    const user = setupUser();
+    const onInfo = jest.fn();
+    render(
+      <PhoneTopBar
+        title="Health helpline calls"
+        positionText="Item 4 of 12"
+        listButton={<button type="button">Open the list of items</button>}
+        onInfo={onInfo}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Health helpline calls" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Item 4 of 12")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open the list of items" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Completed")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "About this job" }));
+    expect(onInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the job is completed", () => {
+    render(
+      <PhoneTopBar
+        title="Calls"
+        positionText="Item 1 of 2"
+        completed
+        listButton={null}
+        onInfo={() => {}}
+      />,
+    );
+    expect(screen.getByText("Completed")).toBeInTheDocument();
+  });
+});
+
+describe("PhoneQuestionsPanel", () => {
+  const panel = (expanded: boolean, extra: { error?: string } = {}) => {
+    const onExpand = jest.fn();
+    const onCollapse = jest.fn();
+    const view = render(
+      <PhoneQuestionsPanel
+        expanded={expanded}
+        onExpand={onExpand}
+        onCollapse={onCollapse}
+        answered={1}
+        total={3}
+        answeredFlags={[true, false, false]}
+        footer={<button type="button">Submit &amp; Next</button>}
+        {...extra}
+      >
+        <p>Question one</p>
+      </PhoneQuestionsPanel>,
+    );
+    return { ...view, onExpand, onCollapse };
+  };
+
+  it("shows only the handle and the footer while closed, and opens from the handle", async () => {
+    const user = setupUser();
+    const { onExpand } = panel(false);
+    expect(screen.queryByText("Question one")).not.toBeInTheDocument();
+    expect(screen.queryByText("Questions")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Submit & Next" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show the questions" }));
+    expect(onExpand).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the questions, the count and one bar per question when open", async () => {
+    const user = setupUser();
+    const { container, onCollapse } = panel(true);
+    expect(screen.getByText("Question one")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 answered")).toBeInTheDocument();
+    const bars = container.querySelector("[data-tutorial='job-progress']")!
+      .children;
+    expect(bars).toHaveLength(3);
+    expect(bars[0]).toHaveClass("bg-green-500");
+    expect(bars[1]).not.toHaveClass("bg-green-500");
+    expect(
+      screen.queryByRole("button", { name: "Show the questions" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hide the questions" }));
+    expect(onCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a save error above the heading", () => {
+    panel(true, { error: "Save failed (500)" });
+    const error = screen.getByRole("alert");
+    expect(error).toHaveTextContent("Save failed (500)");
+    expect(
+      error.compareDocumentPosition(screen.getByText("Questions")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("fades the bottom of the questions only while there is more below", () => {
+    panel(true);
+    const scroll = screen.getByTestId("questions-scroll");
+    expect(scroll.style.maskImage).toBe("");
+
+    setScroll(scroll, { top: 0, client: 300, total: 800 });
+    act(() => resizeCallbacks.forEach((cb) => cb()));
+    expect(scroll.style.maskImage).toContain("linear-gradient");
+
+    setScroll(scroll, { top: 500, client: 300, total: 800 });
+    act(() => {
+      scroll.dispatchEvent(new Event("scroll"));
+    });
+    expect(scroll.style.maskImage).toBe("");
+  });
+});
+
+describe("PhoneFooter", () => {
+  it("steps between items around the page's main button", async () => {
+    const user = setupUser();
+    const onPrev = jest.fn();
+    const onNext = jest.fn();
+    render(
+      <PhoneFooter
+        onPrev={onPrev}
+        onNext={onNext}
+        main={<button type="button">Answer 2 questions</button>}
+      />,
+    );
+    const [prev, main, next] = screen.getAllByRole("button");
+    expect(prev).toHaveAccessibleName("Previous item");
+    expect(main).toHaveTextContent("Answer 2 questions");
+    expect(next).toHaveAccessibleName("Next item");
+    await user.click(prev);
+    await user.click(next);
+    expect(onPrev).toHaveBeenCalledTimes(1);
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("greys out the arrows at either end of the list", () => {
+    render(
+      <PhoneFooter
+        onPrev={() => {}}
+        onNext={() => {}}
+        prevDisabled
+        nextDisabled
+        main={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Previous item" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next item" })).toBeDisabled();
+  });
+});

@@ -5,8 +5,10 @@ import {
   itemDescriptionOf,
 } from "../ItemDetailsBlock";
 
+const bar = () => screen.getByRole("button", { name: "View more details" });
+
 describe("ItemDetailsBlock", () => {
-  it("draws the trimmed description and the metadata", () => {
+  it("draws the trimmed description and each metadata field with its value", () => {
     render(
       <ItemDetailsBlock
         payload={{ description: "  Mother asks about a vaccine  " }}
@@ -14,12 +16,12 @@ describe("ItemDetailsBlock", () => {
         defaultOpen
       />,
     );
-    expect(screen.getByText("Description")).toBeInTheDocument();
     expect(screen.getByText("Mother asks about a vaccine")).toBeInTheDocument();
     expect(screen.getByText("district")).toBeInTheDocument();
+    expect(screen.getByText("Pune")).toBeInTheDocument();
   });
 
-  it("holds the description and the metadata in one box with one heading", () => {
+  it("holds the description and the metadata under one purple bar that keeps its tutorial anchor", () => {
     render(
       <ItemDetailsBlock
         payload={{ description: "Mother asks" }}
@@ -27,29 +29,43 @@ describe("ItemDetailsBlock", () => {
         defaultOpen
       />,
     );
-    const box = screen
-      .getByRole("button", { name: "Item details" })
-      .closest("section");
+    const box = bar().closest("section");
+    expect(box).toHaveAttribute("data-tutorial", "item-details");
+    expect(box).toHaveClass("bg-violet-200");
     expect(box).toContainElement(screen.getByText("Mother asks"));
     expect(box).toContainElement(screen.getByText("district"));
   });
 
-  it("starts closed, opens and closes from its heading, and says so on hover", async () => {
+  it("starts closed, and opens and closes from the bar", async () => {
     const user = setupUser();
     render(<ItemDetailsBlock payload={{ description: "Mother asks" }} />);
-    const heading = screen.getByRole("button", { name: "Item details" });
+    expect(bar()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Mother asks")).not.toBeInTheDocument();
-    await user.hover(heading);
-    expect(await screen.findByText("Show the details")).toBeInTheDocument();
 
-    await user.click(heading);
+    await user.click(bar());
+    expect(bar()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Mother asks")).toBeInTheDocument();
-    await user.unhover(heading);
-    await user.hover(heading);
-    expect(await screen.findByText("Hide the details")).toBeInTheDocument();
 
-    await user.click(heading);
+    await user.click(bar());
     expect(screen.queryByText("Mother asks")).not.toBeInTheDocument();
+  });
+
+  it("puts the metadata in two columns on a wide screen unless told one", () => {
+    const grid = (columns?: 1 | 2) => {
+      const { unmount } = render(
+        <ItemDetailsBlock
+          payload={{}}
+          metadata={[{ key: "district", value: "Pune" }]}
+          defaultOpen
+          columns={columns}
+        />,
+      );
+      const classes = screen.getByText("district").closest("dl")!.className;
+      unmount();
+      return classes;
+    };
+    expect(grid()).toContain("md:grid-cols-2");
+    expect(grid(1)).not.toContain("md:grid-cols-2");
   });
 
   it("draws nothing for an item with neither", () => {
@@ -64,17 +80,5 @@ describe("ItemDetailsBlock", () => {
     expect(itemDescriptionOf({ description: 3 })).toBe("");
     expect(hasItemDetails({}, [{ key: "a", value: "b" }])).toBe(true);
     expect(hasItemDetails({ description: " " }, null)).toBe(false);
-  });
-
-  it("uses the heading it is given", () => {
-    render(
-      <ItemDetailsBlock
-        heading="Case details"
-        payload={{ description: "D" }}
-      />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Case details" }),
-    ).toBeInTheDocument();
   });
 });

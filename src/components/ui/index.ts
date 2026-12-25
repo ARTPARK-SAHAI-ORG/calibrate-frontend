@@ -45,4 +45,5 @@ export {
 export { MetadataTable, type MetadataEntry } from "./MetadataTable";
 export { InfoNote } from "./InfoNote";
 export { ErrorNote } from "./ErrorNote";
+export { AutoGrowTextarea } from "./AutoGrowTextarea";
 export { DialogStepper, type DialogStep } from "./DialogStepper";

@@ -83,8 +83,11 @@ export function buildLabellingJobTour({
   kind,
   onPreviewAnswer,
   hasItemDetails,
+  hasItemList,
   questions,
   commentsEnabled,
+  onPhone,
+  onShowQuestions,
 }: {
   jobUuid: string;
   kind: LabellingJobKind;
@@ -92,21 +95,29 @@ export function buildLabellingJobTour({
    *  is there to point at. Null ends it. */
   onPreviewAnswer: (questionUuid: string | null) => void;
   hasItemDetails: boolean;
+  /** The job has more than one item, so there is a list of them to open. */
+  hasItemList: boolean;
   questions: LabellingTourQuestion[];
   commentsEnabled: boolean;
+  /** A phone keeps the questions in a panel that opens from the bottom. */
+  onPhone: boolean;
+  /** Opens that panel, for the steps that point inside it. */
+  onShowQuestions?: () => void;
 }): Tour {
   const anchorOf = (q: LabellingTourQuestion) => `#question-${q.uuid}`;
-  // A phone shows the progress bar and the save button at the bottom of the
-  // screen, with no number per question.
-  const onPhone =
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(max-width: 767px)").matches === true;
+  const click = onPhone ? "Tap" : "Click";
+  const select = onPhone ? "Tap" : "Select";
+  const questionSide = onPhone ? "top" : "left";
   const firstChoice = questions.find((q) => q.outputType === "binary");
   const firstRating = questions.find((q) => q.outputType === "rating");
   const reason = reasonDescription(questions);
   const reasonQuestion = questions.find((q) => q.reasoningMode !== "hidden");
 
+  const showQuestions = () => {
+    if (onPhone) onShowQuestions?.();
+  };
   const previewAnswer = async (uuid: string) => {
+    showQuestions();
     onPreviewAnswer(uuid);
     // Let the page redraw before the highlight measures it.
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -116,37 +127,54 @@ export function buildLabellingJobTour({
   const steps: TourStep[] = [
     { anchor: '[data-tutorial="job-item"]', side: "right", ...READ_STEP[kind] },
   ];
+  if (hasItemList)
+    steps.push({
+      anchor: '[data-tutorial="job-item-list"]',
+      side: onPhone ? "bottom" : "right",
+      title: "See all items",
+      description: `${click} this to open the list of items. You can search it, and show only the items you have not finished.`,
+    });
   if (hasItemDetails)
     steps.push({
       anchor: '[data-tutorial="item-details"]',
-      side: "left",
-      title: "Case details",
-      description: "Click to see more about the case",
+      side: "bottom",
+      title: "Item details",
+      description: `${click} to see more about the item`,
+    });
+  if (onPhone && questions.length > 0)
+    steps.push({
+      anchor: '[data-tutorial="job-answer"]',
+      side: "top",
+      title: "Answer the questions",
+      description:
+        "Tap this to open the questions. The end of the conversation stays in view above them.",
     });
   if (firstChoice)
     steps.push({
       anchor: anchorOf(firstChoice),
-      side: "left",
+      side: questionSide,
       title: "Binary questions",
-      description: `Select ${pageButton(firstChoice.trueLabel ?? "Correct")} or ${pageButton(firstChoice.falseLabel ?? "Wrong")}. Click it again to unselect it.`,
+      description: `${select} ${pageButton(firstChoice.trueLabel ?? "Correct")} or ${pageButton(firstChoice.falseLabel ?? "Wrong")}. ${click} it again to unselect it.`,
+      prepare: showQuestions,
     });
   if (firstRating)
     steps.push({
       anchor: anchorOf(firstRating),
-      side: "left",
+      side: questionSide,
       title: "Rating questions",
-      description: `Select the right rating.${
+      description: `${select} the right rating.${
         !firstRating.namesOnly &&
         firstRating.scaleMin !== undefined &&
         firstRating.scaleMax !== undefined
           ? ` ${firstRating.scaleMin} is the lowest and ${firstRating.scaleMax} is the highest.`
           : ""
-      } Click it again to unselect it.`,
+      } ${click} it again to unselect it.`,
+      prepare: showQuestions,
     });
   if (reason && reasonQuestion)
     steps.push({
       anchor: `${anchorOf(reasonQuestion)} [data-tutorial="reason-box"]`,
-      side: "left",
+      side: questionSide,
       title: "Add a reason",
       description: reason,
       prepare: () => previewAnswer(reasonQuestion.uuid),
@@ -155,16 +183,15 @@ export function buildLabellingJobTour({
   if (commentsEnabled)
     steps.push({
       anchor: '[data-tutorial="job-comments"]',
-      side: "left",
+      side: questionSide,
       title: "Leave a comment",
-      description: "Add any notes about the case here",
+      description: "Add any notes about the item here",
+      prepare: showQuestions,
     });
   if (questions.length > 0)
     steps.push({
-      anchor: onPhone
-        ? '[data-tutorial="job-progress-phone"]'
-        : '[data-tutorial="job-progress"]',
-      side: onPhone ? "top" : "bottom",
+      anchor: '[data-tutorial="job-progress"]',
+      side: "bottom",
       title: "Check your progress",
       description:
         questions.length > 1 && !onPhone
@@ -179,7 +206,7 @@ export function buildLabellingJobTour({
     side: onPhone ? "top" : "bottom",
     align: "end",
     title: "Submit your answers",
-    description: "Press this to submit your answers and go to the next case",
+    description: `${onPhone ? "Tap" : "Press"} this to submit your answers and go to the next item`,
     actionLabel: "Start labelling",
   });
   return {

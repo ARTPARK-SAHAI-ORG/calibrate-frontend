@@ -1,0 +1,263 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ErrorNote } from "@/components/ui";
+
+// The pieces of the labelling page on a phone. They only draw: the page hands
+// them their content and decides what every button does.
+
+const ICON_BUTTON =
+  "w-11 h-11 shrink-0 flex items-center justify-center text-foreground cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 rounded-md";
+
+const SIDE_BUTTON =
+  "w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-foreground/20 bg-background text-foreground cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+
+/** Classes for the big black button the page puts in `PhoneFooter`'s `main`. */
+export const PHONE_MAIN_BUTTON =
+  "flex-1 min-w-0 h-12 rounded-xl bg-foreground text-background text-base font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+
+/** The small bar at the top of a panel that slides up from the bottom. */
+export function GrabHandle() {
+  return (
+    <span
+      aria-hidden
+      className="block w-9 h-[5px] rounded-full bg-foreground/25 mx-auto"
+    />
+  );
+}
+
+function Icon({ d, size = 20 }: { d: string; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** The row across the top: the list button, the job's name with where the
+ *  reader is in it, and the "i" that opens what the job is. */
+export function PhoneTopBar({
+  title,
+  positionText,
+  completed,
+  listButton,
+  onInfo,
+}: {
+  title: string;
+  positionText: ReactNode;
+  completed?: boolean;
+  listButton: ReactNode;
+  onInfo: () => void;
+}) {
+  return (
+    <header className="h-[60px] shrink-0 flex items-center px-1.5">
+      {listButton}
+      <div className="flex-1 min-w-0 text-center">
+        <h1 className="text-base leading-[22px] font-semibold truncate">
+          {title}
+        </h1>
+        <div className="flex items-center justify-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
+          {positionText}
+          {completed && (
+            <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/20 dark:text-green-400">
+              <svg
+                className="w-3 h-3"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={3}
+                aria-hidden
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M5 13l4 4L19 7"
+                />
+              </svg>
+              Completed
+            </span>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="About this job"
+        onClick={onInfo}
+        className={ICON_BUTTON}
+      >
+        <svg
+          className="w-[18px] h-[18px]"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={1.75}
+          aria-hidden
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"
+          />
+        </svg>
+      </button>
+    </header>
+  );
+}
+
+/** The white panel at the bottom of the page holding the questions. Closed,
+ *  it shows only its handle and `footer`. Put it last in a full-height
+ *  column: it overlaps what is above it by 16px. */
+export function PhoneQuestionsPanel({
+  expanded,
+  onExpand,
+  onCollapse,
+  answered,
+  total,
+  answeredFlags,
+  error,
+  footer,
+  children,
+}: {
+  expanded: boolean;
+  onExpand: () => void;
+  onCollapse: () => void;
+  answered: number;
+  total: number;
+  /** One per question, true once it has an answer. */
+  answeredFlags: boolean[];
+  error?: ReactNode;
+  footer: ReactNode;
+  children: ReactNode;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Fades the bottom of the questions only while there is more below.
+  const [moreBelow, setMoreBelow] = useState(false);
+  const measure = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  }, []);
+  useEffect(() => {
+    if (!expanded) return;
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    if (contentRef.current) observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [expanded, measure]);
+
+  const fade = moreBelow
+    ? "linear-gradient(to bottom, #000 80%, transparent)"
+    : undefined;
+
+  return (
+    <section
+      aria-label="Questions"
+      className="relative z-[2] shrink-0 -mt-4 bg-background rounded-t-[20px] shadow-[0_-6px_24px_rgba(20,30,60,0.16)] px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
+    >
+      {expanded ? (
+        <div className="py-1">
+          <GrabHandle />
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label="Show the questions"
+          onClick={onExpand}
+          className="block w-full py-1 cursor-pointer"
+        >
+          <GrabHandle />
+        </button>
+      )}
+      {expanded && (
+        <>
+          {error && <ErrorNote className="mt-1.5 mb-1">{error}</ErrorNote>}
+          <div className="flex items-center justify-between -mr-3 mt-0.5">
+            <h2 className="text-lg leading-6 font-semibold">Questions</h2>
+            <div className="flex items-center text-[13px] font-medium text-muted-foreground">
+              {answered} of {total} answered
+              <button
+                type="button"
+                aria-label="Hide the questions"
+                onClick={onCollapse}
+                className={ICON_BUTTON}
+              >
+                <Icon d="m6 9 6 6 6-6" size={18} />
+              </button>
+            </div>
+          </div>
+          <div data-tutorial="job-progress" className="flex gap-1 mt-0.5 mb-1.5">
+            {answeredFlags.map((done, i) => (
+              <span
+                key={i}
+                className={`flex-1 h-1 rounded-sm ${
+                  done ? "bg-green-500" : "bg-foreground/10"
+                }`}
+              />
+            ))}
+          </div>
+          <div
+            ref={scrollRef}
+            onScroll={measure}
+            data-testid="questions-scroll"
+            className="max-h-[55dvh] overflow-y-auto -mx-4 px-4"
+            style={{ maskImage: fade, WebkitMaskImage: fade }}
+          >
+            <div ref={contentRef}>{children}</div>
+          </div>
+        </>
+      )}
+      <div className="mt-3 pt-3 border-t border-border">{footer}</div>
+    </section>
+  );
+}
+
+/** The row at the very bottom: previous item, the page's main button, next item. */
+export function PhoneFooter({
+  onPrev,
+  onNext,
+  prevDisabled,
+  nextDisabled,
+  main,
+}: {
+  onPrev: () => void;
+  onNext: () => void;
+  prevDisabled?: boolean;
+  nextDisabled?: boolean;
+  main: ReactNode;
+}) {
+  return (
+    <div className="flex gap-2">
+      <button
+        type="button"
+        aria-label="Previous item"
+        onClick={onPrev}
+        disabled={prevDisabled}
+        className={SIDE_BUTTON}
+      >
+        <Icon d="m15 6-6 6 6 6" />
+      </button>
+      {main}
+      <button
+        type="button"
+        aria-label="Next item"
+        onClick={onNext}
+        disabled={nextDisabled}
+        className={SIDE_BUTTON}
+      >
+        <Icon d="m9 6 6 6-6 6" />
+      </button>
+    </div>
+  );
+}
