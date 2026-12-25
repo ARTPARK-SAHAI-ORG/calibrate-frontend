@@ -1,4 +1,6 @@
 import { render, screen, waitFor, setupUser } from "@/test-utils";
+import { useState } from "react";
+import { within } from "@testing-library/react";
 import { EvaluatorLibraryPanel } from "../EvaluatorLibraryPanel";
 import {
   fetchAllEvaluators,
@@ -7,6 +9,7 @@ import {
 } from "@/lib/evaluatorApi";
 
 jest.mock("../../../hooks", () => ({
+  ...jest.requireActual("../../../hooks"),
   useAccessToken: () => "test-token",
 }));
 
@@ -52,7 +55,7 @@ jest.mock("../../evaluators/CreateEvaluatorFlow", () => ({
 }));
 
 // Duplicate reads the evaluator and opens the create form on its own; here we
-// only care that every card offers it and that a finished copy re-reads the
+// only care that every row offers it and that a finished copy re-reads the
 // list.
 jest.mock("../../evaluators/DuplicateEvaluatorButton", () => ({
   ...jest.requireActual("../../evaluators/DuplicateEvaluatorButton"),
@@ -89,6 +92,27 @@ const evaluator = (
   evaluator_type,
 });
 
+// Drawn the way the Speech-to-Text page draws it: the page holds the Create
+// evaluator button and tells the panel when the form is open.
+function PanelInTab(props: {
+  evaluatorTypes: React.ComponentProps<
+    typeof EvaluatorLibraryPanel
+  >["evaluatorTypes"];
+  description: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Create evaluator</button>
+      <EvaluatorLibraryPanel
+        {...props}
+        createOpen={open}
+        onCreateOpenChange={setOpen}
+      />
+    </>
+  );
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
 });
@@ -100,7 +124,7 @@ test("offers no Delete on an evaluator that cannot be deleted", async () => {
   ]);
 
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
@@ -120,7 +144,7 @@ test("lists only the evaluators of this kind", async () => {
   ]);
 
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
@@ -143,15 +167,13 @@ test("shows the empty state with a create action when there are none", async () 
 
   const user = setupUser();
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
   );
 
   expect(await screen.findByText("No evaluators yet")).toBeInTheDocument();
-  // The create action lives in the header row, which is on screen whether or
-  // not there are any evaluators.
   await user.click(screen.getByRole("button", { name: "Create evaluator" }));
   expect(screen.getByTestId("create-flow")).toBeInTheDocument();
 });
@@ -160,7 +182,7 @@ test("re-reads the list after an evaluator is created", async () => {
   mockFetch.mockResolvedValue([]);
   const user = setupUser();
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
@@ -179,14 +201,14 @@ test("deletes an evaluator after confirmation", async () => {
 
   const user = setupUser();
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
   );
 
   await user.click(await screen.findByRole("button", { name: "Delete" }));
-  // The card and the confirmation dialog both have a "Delete" button; the
+  // The row and the confirmation dialog both have a "Delete" button; the
   // dialog's is the one added last.
   const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
   await user.click(deleteButtons[deleteButtons.length - 1]);
@@ -205,14 +227,14 @@ test("keeps the dialog open and says what failed when a delete fails", async () 
 
   const user = setupUser();
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
   );
 
   await user.click(await screen.findByRole("button", { name: "Delete" }));
-  // The card and the confirmation dialog both have a "Delete" button; the
+  // The row and the confirmation dialog both have a "Delete" button; the
   // dialog's is the one added last.
   const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
   await user.click(deleteButtons[deleteButtons.length - 1]);
@@ -227,7 +249,7 @@ test("offers a retry when the list cannot be loaded", async () => {
 
   const user = setupUser();
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
@@ -246,7 +268,7 @@ test("lists every kind it is given", async () => {
   ]);
 
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["llm", "llm-general"]}
       description="Judge replies"
     />,
@@ -265,7 +287,7 @@ test("narrows the list by the search box", async () => {
 
   const user = setupUser();
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
@@ -286,6 +308,7 @@ test("narrows the list by the search box", async () => {
 
 test("draws the page header when it is the whole page", async () => {
   mockFetch.mockResolvedValue([evaluator("ev-1", "Word accuracy", "stt")]);
+  const user = setupUser();
 
   render(
     <EvaluatorLibraryPanel
@@ -298,12 +321,15 @@ test("draws the page header when it is the whole page", async () => {
   expect(
     await screen.findByRole("heading", { name: "Evaluators", level: 1 }),
   ).toBeInTheDocument();
+  // Its own Create evaluator button opens the form.
+  await user.click(screen.getByRole("button", { name: "Create evaluator" }));
+  expect(screen.getByTestId("create-flow")).toBeInTheDocument();
 });
 
-// The same card the agent Evaluators tab draws: clicking it, or View, opens
+// The same table the agent Evaluators tab draws: clicking it, or View, opens
 // how the evaluator judges over the list, with a link to its own page.
 test.each([
-  ["the card itself", "Open Word accuracy"],
+  ["the row itself", "Open Word accuracy"],
   ["View", "View"],
 ])(
   "opens the evaluator preview from %s, linking to the evaluator page",
@@ -312,7 +338,7 @@ test.each([
     const user = setupUser();
 
     render(
-      <EvaluatorLibraryPanel
+      <PanelInTab
         evaluatorTypes={["stt"]}
         description="Score transcripts"
       />,
@@ -335,7 +361,7 @@ test.each([
   },
 );
 
-test("every card offers Duplicate, and a finished copy re-reads the list", async () => {
+test("every row offers Duplicate, and a finished copy re-reads the list", async () => {
   mockFetch.mockResolvedValue([
     evaluator("ev-1", "Word accuracy", "stt"),
     // Pre-built, so it cannot be deleted, but it can still be copied.
@@ -344,7 +370,7 @@ test("every card offers Duplicate, and a finished copy re-reads the list", async
   const user = setupUser();
 
   render(
-    <EvaluatorLibraryPanel
+    <PanelInTab
       evaluatorTypes={["stt"]}
       description="Score transcripts"
     />,
@@ -358,4 +384,124 @@ test("every card offers Duplicate, and a finished copy re-reads the list", async
   );
 
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+});
+
+describe("deleting several evaluators at once", () => {
+  const fetchMock = jest.fn();
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_BACKEND_URL = "http://backend";
+    global.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
+    mockFetch.mockResolvedValue([
+      evaluator("ev-1", "Word accuracy", "stt"),
+      evaluator("ev-2", "Number reading", "stt"),
+      evaluator("ev-3", "Number order", "stt"),
+      { ...evaluator("ev-4", "Clarity", "stt"), is_protected: true },
+    ]);
+  });
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  const confirm = async (
+    user: ReturnType<typeof setupUser>,
+    heading: string,
+  ) =>
+    user.click(
+      within(screen.getByText(heading).parentElement!).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+
+  async function openPanel() {
+    const user = setupUser();
+    render(<PanelInTab evaluatorTypes={["stt"]} description="Score" />);
+    await screen.findByText("Word accuracy");
+    return user;
+  }
+
+  test("deletes the ticked ones in one call and drops their rows", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    const user = await openPanel();
+    await user.click(
+      screen.getByRole("button", { name: "Select Word accuracy" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Select Number order" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete selected (2)" }),
+    );
+    expect(
+      screen.getByText(
+        "Permanently deleting these 2 evaluators will remove them from everywhere they are used and cannot be undone.",
+      ),
+    ).toBeInTheDocument();
+    await confirm(user, "Delete 2 evaluators");
+
+    await waitFor(() =>
+      expect(screen.queryByText("Word accuracy")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Number order")).not.toBeInTheDocument();
+    expect(screen.getByText("Number reading")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://backend/evaluators/bulk-delete");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ evaluator_ids: ["ev-1", "ev-3"] });
+  });
+
+  test("tick all covers only what the search shows, never a protected one", async () => {
+    const user = await openPanel();
+    const all = () =>
+      screen.getByRole("button", { name: "Select all evaluators" });
+    await user.click(all());
+    // Four on screen, one of which cannot be deleted.
+    expect(
+      screen.getByRole("button", { name: "Delete selected (3)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Select Clarity" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await user.type(
+      screen.getByPlaceholderText("Search evaluators"),
+      "number",
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete selected (2)" }),
+    ).toBeInTheDocument();
+  });
+
+  test("says on hover why an evaluator cannot be ticked", async () => {
+    const user = await openPanel();
+    await user.hover(screen.getByRole("button", { name: "Select Clarity" }));
+    expect(
+      await screen.findByText("This evaluator cannot be deleted"),
+    ).toBeInTheDocument();
+  });
+
+  test("names the evaluator when one is ticked, and keeps it when the call fails", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    const user = await openPanel();
+    await user.click(
+      screen.getByRole("button", { name: "Select Word accuracy" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Delete selected (1)" }),
+    );
+    expect(
+      screen.getByText(
+        'Permanently deleting "Word accuracy" will remove it from everywhere it is used and cannot be undone.',
+      ),
+    ).toBeInTheDocument();
+    await confirm(user, "Delete evaluator");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not delete these evaluators. Nothing was deleted. Please try again.",
+    );
+    expect(screen.getByText("Word accuracy")).toBeInTheDocument();
+  });
 });

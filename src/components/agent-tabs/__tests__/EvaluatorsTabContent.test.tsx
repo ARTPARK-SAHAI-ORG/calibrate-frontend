@@ -482,20 +482,17 @@ describe("EvaluatorsTabContent", () => {
   });
 
   it("swaps 'responses' for 'output' in copy for a general agent", async () => {
-    mockFetchAgentEvaluators.mockResolvedValue([evaluator()]);
+    mockFetchAgentEvaluators.mockResolvedValue([]);
     mockFetchAllEvaluators.mockResolvedValue([evaluator()]);
 
     render(
       <EvaluatorsTabContent agentUuid="agent-1" agentNature="general" />,
     );
 
-    await screen.findByText("Follows Refund Policy");
+    await screen.findByText("No evaluators added yet");
     expect(
-      screen.getByText("Evaluators that score the agent’s output and tool calls"),
+      screen.getByText(/score the agent’s output and tool calls/),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/evaluating the agent.s responses/),
-    ).not.toBeInTheDocument();
   });
 
   it("uses the llm-general and tool-call use-case types for a general agent", async () => {
@@ -558,10 +555,6 @@ describe("EvaluatorsTabContent", () => {
     render(<EvaluatorsTabContent agentUuid="agent-1" />);
 
     await screen.findByText("Follows Refund Policy");
-    expect(
-      screen.getByText("Evaluators that score the agent’s responses and tool calls"),
-    ).toBeInTheDocument();
-
     await user.click(screen.getByRole("button", { name: "Create evaluator" }));
     expect(screen.getByTestId("use-case-types").textContent).toBe(
       "llm,tool-call",
@@ -617,10 +610,9 @@ describe("EvaluatorsTabContent", () => {
       ).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Select Tone check" }));
-      // One on a computer (header row) and one on a phone (above the list).
       expect(
-        screen.getAllByRole("button", { name: "Remove selected (1)" }),
-      ).toHaveLength(2);
+        screen.getByRole("button", { name: "Remove selected (1)" }),
+      ).toBeInTheDocument();
     });
 
     it("ticks every evaluator from the header box, and unticks them again", async () => {
@@ -632,8 +624,8 @@ describe("EvaluatorsTabContent", () => {
         screen.getByRole("button", { name: "Select all evaluators" }),
       );
       expect(
-        screen.getAllByRole("button", { name: "Remove selected (3)" }),
-      ).toHaveLength(2);
+        screen.getByRole("button", { name: "Remove selected (3)" }),
+      ).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Select Tone check" }),
       ).toHaveAttribute("aria-pressed", "true");
@@ -668,7 +660,7 @@ describe("EvaluatorsTabContent", () => {
         screen.getByRole("button", { name: "Select Language check" }),
       );
       await user.click(
-        screen.getAllByRole("button", { name: "Remove selected (2)" })[0],
+        screen.getByRole("button", { name: "Remove selected (2)" }),
       );
 
       expect(screen.getByText("Remove 2 evaluators")).toBeInTheDocument();
@@ -705,7 +697,7 @@ describe("EvaluatorsTabContent", () => {
 
       await user.click(screen.getByRole("button", { name: "Select Tone check" }));
       await user.click(
-        screen.getAllByRole("button", { name: "Remove selected (1)" })[0],
+        screen.getByRole("button", { name: "Remove selected (1)" }),
       );
       expect(screen.getByText("Remove evaluator")).toBeInTheDocument();
       expect(
@@ -726,7 +718,7 @@ describe("EvaluatorsTabContent", () => {
         screen.getByRole("button", { name: "Select Language check" }),
       );
       await user.click(
-        screen.getAllByRole("button", { name: "Remove selected (2)" })[0],
+        screen.getByRole("button", { name: "Remove selected (2)" }),
       );
       await user.click(
         within(screen.getByText("Remove 2 evaluators").parentElement!).getByRole(

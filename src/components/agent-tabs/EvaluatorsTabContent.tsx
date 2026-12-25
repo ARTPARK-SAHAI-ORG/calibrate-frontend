@@ -7,7 +7,11 @@ import { Tooltip } from "@/components/Tooltip";
 import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog";
 import { AddEvaluatorsDialog } from "@/components/agent-tabs/AddEvaluatorsDialog";
 import { CreateEvaluatorFlow } from "@/components/evaluators/CreateEvaluatorFlow";
-import { AgentEvaluatorsTable } from "@/components/agent-tabs/AgentEvaluatorsTable";
+import {
+  AddEvaluatorsButton,
+  CreateEvaluatorButton,
+} from "@/components/evaluators/EvaluatorListButtons";
+import { EvaluatorsTable } from "@/components/evaluators/EvaluatorsTable";
 import {
   DuplicateEvaluatorButton,
   EVALUATOR_CARD_BUTTON_CLASS,
@@ -32,20 +36,13 @@ import {
   needsTraceValues,
   takesTraceValues,
 } from "@/lib/traceScoring";
+import { ErrorNote } from "@/components/ui";
 import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 // Two remove flavours share one confirmation dialog:
 //   "remove"     → detach from this agent only (evaluator stays in library).
 //   "permanent"  → permanently delete the evaluator record.
 type DeleteMode = "remove" | "permanent";
-
-// Attach-existing action → indigo tint; Create → emerald tint. Mirrors the
-// fixed-tint convention used by the Tests tab header so the two "add" actions
-// read as distinct.
-const ADD_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-indigo-500/12 border-indigo-500/45 text-indigo-950 dark:text-indigo-100 hover:bg-indigo-500/22 dark:hover:bg-indigo-500/18";
-const CREATE_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-emerald-500/12 border-emerald-500/45 text-emerald-950 dark:text-emerald-100 hover:bg-emerald-500/22 dark:hover:bg-emerald-500/18";
 
 export function EvaluatorsTabContent({
   agentUuid,
@@ -61,7 +58,7 @@ export function EvaluatorsTabContent({
 }) {
   const backendAccessToken = useAccessToken();
 
-  // Attached list (rendered as cards) + full library (Add dialog +
+  // Attached list (the table) + full library (Add dialog +
   // duplicate-name validation for the create/duplicate flows).
   const [attachedEvaluators, setAttachedEvaluators] = useState<EvaluatorData[]>(
     [],
@@ -308,42 +305,15 @@ export function EvaluatorsTabContent({
   const canPermanentlyDelete =
     !!deleteTarget && canDeleteEvaluator(deleteTarget);
 
-  const renderHeaderButtons = () => (
-    <div className="flex flex-wrap items-center gap-2 md:gap-3">
-      <button
-        type="button"
-        data-tour="evaluators-add"
-        onClick={() => setAddDialogOpen(true)}
-        className={ADD_BUTTON_CLASS}
-      >
-        Add evaluators
-      </button>
-      <button
-        type="button"
-        onClick={() => setCreateFlowOpen(true)}
-        className={CREATE_BUTTON_CLASS}
-      >
-        Create evaluator
-      </button>
-    </div>
+  const addButtons = (
+    <>
+      <AddEvaluatorsButton onClick={() => setAddDialogOpen(true)} />
+      <CreateEvaluatorButton onClick={() => setCreateFlowOpen(true)} />
+    </>
   );
 
   return (
     <div className="flex flex-col">
-      {/* Header — title/subtitle on the left, add/create actions on the right.
-          Only shown once at least one evaluator is attached; the empty state
-          carries its own call-to-action. */}
-      {attachedEvaluators.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 md:mb-6">
-          {/* No heading: the tab strip above already says Evaluators. */}
-          <p className="text-sm md:text-base text-muted-foreground">
-            Evaluators that score the agent&rsquo;s{" "}
-            {agentNature === "general" ? "output" : "responses"} and tool calls
-          </p>
-          {renderHeaderButtons()}
-        </div>
-      )}
-
       {/* List / Loading / Error / Empty state */}
       {loading ? (
         <div className="flex-1 border border-border rounded-xl p-6 md:p-12 flex flex-col items-center justify-center bg-muted/20">
@@ -400,31 +370,18 @@ export function EvaluatorsTabContent({
             existing one from your list of evaluators or create a new one.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3">
-            <button
-              type="button"
-              data-tour="evaluators-add"
-              onClick={() => setAddDialogOpen(true)}
-              className={ADD_BUTTON_CLASS}
-            >
-              Add evaluators
-            </button>
-            <button
-              type="button"
-              onClick={() => setCreateFlowOpen(true)}
-              className={CREATE_BUTTON_CLASS}
-            >
-              Create evaluator
-            </button>
+            {addButtons}
           </div>
         </div>
       ) : (
-        <AgentEvaluatorsTable
+        <EvaluatorsTable
           evaluators={attachedEvaluators}
-          checkboxProps={bulkRemoval.checkboxProps}
-          allSelected={bulkRemoval.allSelected}
-          onToggleAll={bulkRemoval.toggleSelectAll}
-          selectedCount={bulkRemoval.selectedUuids.size}
-          onRemoveSelected={bulkRemoval.openBulkDeleteDialog}
+          bulk={{
+            selection: bulkRemoval,
+            verb: "Remove",
+            onClick: bulkRemoval.openBulkDeleteDialog,
+          }}
+          toolbar={addButtons}
           renderActions={(evaluator) => (
             <>
               <DuplicateEvaluatorButton
@@ -500,9 +457,7 @@ export function EvaluatorsTabContent({
         isDeleting={bulkRemoval.isDeleting}
         extraContent={
           bulkRemoval.deleteError && (
-            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-              {bulkRemoval.deleteError}
-            </p>
+            <ErrorNote>{bulkRemoval.deleteError}</ErrorNote>
           )
         }
       />
@@ -537,14 +492,7 @@ export function EvaluatorsTabContent({
                 </span>
               </label>
             )}
-            {deleteError && (
-              <p
-                role="alert"
-                className="text-sm text-red-600 dark:text-red-400"
-              >
-                {deleteError}
-              </p>
-            )}
+            {deleteError && <ErrorNote>{deleteError}</ErrorNote>}
           </div>
         }
       />
