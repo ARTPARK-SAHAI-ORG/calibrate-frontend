@@ -1,5 +1,6 @@
 ## December 2026
 
+- You can now delete several labelling tasks or several annotators at once from the Human alignment page ([#342](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/342))
 - When deleting a labelling task or removing an annotator fails, the error now shows inside the confirmation window and the list stays on screen ([#962](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/962))
 - You can now change the order and colours of an evaluator's options without making a new version of the evaluator ([#345](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/345))
 - A workspace can now set its own defaults for new labelling jobs, covering comments, rating scores and reasoning ([#344](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/344))
