@@ -165,10 +165,12 @@ export function PhoneQuestionsPanel({
   return (
     <section
       aria-label="Questions"
-      className="relative z-[2] shrink-0 -mt-4 bg-background rounded-t-[20px] shadow-[0_-6px_24px_rgba(20,30,60,0.16)] px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className="relative z-[2] min-h-0 flex flex-col -mt-4 bg-background rounded-t-[20px] shadow-[0_-6px_24px_rgba(20,30,60,0.16)] px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
+      {/* On a short screen only the questions give way: the heading and the
+          arrows below them always stay on screen. */}
       {expanded ? (
-        <div className="py-1">
+        <div className="py-1 shrink-0">
           <GrabHandle />
         </div>
       ) : (
@@ -176,17 +178,17 @@ export function PhoneQuestionsPanel({
           type="button"
           aria-label="Show the questions"
           onClick={onExpand}
-          className="block w-full py-1 cursor-pointer"
+          className="block w-full py-1 shrink-0 cursor-pointer"
         >
           <GrabHandle />
         </button>
       )}
       {/* Shown with the questions down too: a save can fail on the way to
           another item, and the reader is kept on this one. */}
-      {error && <ErrorNote className="mt-1.5 mb-1">{error}</ErrorNote>}
+      {error && <ErrorNote className="mt-1.5 mb-1 shrink-0">{error}</ErrorNote>}
       {expanded && (
         <>
-          <div className="flex items-center justify-between -mr-3 mt-0.5">
+          <div className="shrink-0 flex items-center justify-between -mr-3 mt-0.5">
             <h2 className="text-lg leading-6 font-semibold">Questions</h2>
             <div className="flex items-center text-[13px] font-medium text-muted-foreground">
               {answered} of {total} answered
@@ -200,7 +202,10 @@ export function PhoneQuestionsPanel({
               </button>
             </div>
           </div>
-          <div data-tutorial="job-progress" className="flex gap-1 mt-0.5 mb-1.5">
+          <div
+            data-tutorial="job-progress"
+            className="shrink-0 flex gap-1 mt-0.5 mb-1.5"
+          >
             {answeredFlags.map((done, i) => (
               <span
                 key={i}
@@ -214,14 +219,14 @@ export function PhoneQuestionsPanel({
             ref={scrollRef}
             onScroll={measure}
             data-testid="questions-scroll"
-            className="max-h-[55dvh] overflow-y-auto -mx-4 px-4"
+            className="min-h-0 max-h-[55dvh] overflow-y-auto -mx-4 px-4"
             style={{ maskImage: fade, WebkitMaskImage: fade }}
           >
             <div ref={contentRef}>{children}</div>
           </div>
         </>
       )}
-      <div className="mt-3 pt-3 border-t border-border">{footer}</div>
+      <div className="shrink-0 mt-3 pt-3 border-t border-border">{footer}</div>
     </section>
   );
 }

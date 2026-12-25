@@ -133,6 +133,19 @@ describe("PhoneQuestionsPanel", () => {
     expect(screen.getByText("Questions")).toBeInTheDocument();
   });
 
+  it("lets only the questions give way on a short screen, keeping the arrows in reach", () => {
+    panel(true);
+    // jsdom lays nothing out, so this checks the rules that do it: the panel
+    // may shrink, the questions may shrink, the footer may not.
+    expect(screen.getByRole("region", { name: "Questions" })).toHaveClass(
+      "min-h-0",
+    );
+    expect(screen.getByTestId("questions-scroll")).toHaveClass("min-h-0");
+    expect(
+      screen.getByRole("button", { name: "Submit & Next" }).closest(".border-t"),
+    ).toHaveClass("shrink-0");
+  });
+
   it("shows a save error with the questions down too", () => {
     panel(false, { error: "Save failed (500)" });
     expect(screen.getByRole("alert")).toHaveTextContent("Save failed (500)");
