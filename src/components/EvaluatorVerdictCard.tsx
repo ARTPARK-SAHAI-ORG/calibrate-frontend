@@ -861,8 +861,9 @@ type PhoneOption = {
 };
 
 /** A question's options on a phone: big buttons side by side, one per line
- *  when a label is long or an option has a description, and five to a row
- *  when a long rating shows only numbers. */
+ *  when a label is long, an option has a description or more than three
+ *  options show only their names, and five to a row when a long rating shows
+ *  its scores. */
 function PhoneOptions({
   options,
   disabled,
@@ -870,11 +871,16 @@ function PhoneOptions({
   options: PhoneOption[];
   disabled?: boolean;
 }) {
-  const stack = options.some((o) => o.description || o.label.length > 14);
+  // More than three names side by side do not fit a phone's width.
+  const shownByName = options.some((o) => o.score === undefined);
+  const stack =
+    options.some((o) => o.description || o.label.length > 14) ||
+    (shownByName && options.length > 3);
+  // Scores sit above their names in narrow buttons, five to a row.
   const wrap =
     !stack &&
     options.length > 5 &&
-    options.every((o) => o.score !== undefined && !o.label);
+    options.every((o) => o.score !== undefined);
   return (
     <div
       className={`flex gap-2 ${stack ? "flex-col" : wrap ? "flex-wrap" : ""}`}

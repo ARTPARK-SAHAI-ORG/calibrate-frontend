@@ -1762,6 +1762,48 @@ describe("EvaluatorVerdictCard - phone layout", () => {
     expect(optionRow("3").firstElementChild).toHaveClass("flex-1");
   });
 
+  it("stacks more than three options shown by name alone, and keeps three in a row", () => {
+    const names = ["Very poor", "Poor", "Okay", "Good", "Great"];
+    const drawRating = (count: number) =>
+      render(
+        <EvaluatorVerdictCard
+          mode="write"
+          layout="phone"
+          name="Eval"
+          outputType="rating"
+          scaleMin={1}
+          scaleMax={count}
+          showRatingScores={false}
+          ratingScale={names
+            .slice(0, count)
+            .map((name, i) => ({ value: i + 1, name }))}
+        />,
+      );
+    const { unmount } = drawRating(5);
+    expect(optionRow("Very poor")).toHaveClass("flex-col");
+    unmount();
+    drawRating(3);
+    expect(optionRow("Very poor")).not.toHaveClass("flex-col");
+  });
+
+  it("wraps a long rating with names under its scores five to a row", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={7}
+        ratingScale={Array.from({ length: 7 }, (_, i) => ({
+          value: i + 1,
+          name: `Level ${i + 1}`,
+        }))}
+      />,
+    );
+    expect(optionRow("1 Level 1")).toHaveClass("flex-wrap");
+  });
+
   it("shows a rating's score above its name and colours the picked one as on a computer", () => {
     render(
       <EvaluatorVerdictCard
