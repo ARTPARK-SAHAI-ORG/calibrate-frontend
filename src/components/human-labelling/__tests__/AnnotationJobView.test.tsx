@@ -2604,6 +2604,30 @@ describe("AnnotationJobView message versions", () => {
         expect(await screen.findByText("Item 2 of 2")).toBeInTheDocument();
       });
 
+      it("starts the walkthrough from the item, with the questions down", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        expect(await screen.findByText("0 of 2 answered")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "About this job" }));
+        await user.click(screen.getByRole("button", { name: "How this works" }));
+        await user.click(await screen.findByRole("button", { name: "Begin" }));
+        expect(
+          screen.getByRole("button", { name: "Answer 2 questions" }),
+        ).toBeInTheDocument();
+      });
+
+      it("keeps the saved answers apart for someone only reading them", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        render(
+          <AnnotationJobView token="tok" mode="admin" fillViewport={false} />,
+        );
+        // The box holding both answers is the one that spaces them.
+        let box = (await screen.findByText("Correctness")).parentElement!;
+        while (!box.textContent?.includes("Quality")) box = box.parentElement!;
+        expect(box).toHaveClass("space-y-3");
+      });
+
       it("opens About this job from the i button, and How this works from there", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();
@@ -2636,6 +2660,18 @@ describe("AnnotationJobView message versions", () => {
         expect(
           screen.queryByRole("dialog", { name: "List of items" }),
         ).not.toBeInTheDocument();
+      });
+
+      it("leaves the arrow keys to the list while it is open", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await screen.findByText("Item One");
+        await user.click(
+          screen.getByRole("button", { name: "Open the list of items" }),
+        );
+        await user.keyboard("{ArrowDown}");
+        expect(screen.getByText("Item 1 of 2")).toBeInTheDocument();
       });
 
       it("narrows the numbers and Next to what the list shows, keeping the open item and its number", async () => {

@@ -127,6 +127,11 @@ describe("PhoneQuestionsPanel", () => {
     ).toBeTruthy();
   });
 
+  it("shows a save error with the questions down too", () => {
+    panel(false, { error: "Save failed (500)" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Save failed (500)");
+  });
+
   it("fades the bottom of the questions only while there is more below", () => {
     panel(true);
     const scroll = screen.getByTestId("questions-scroll");

@@ -865,6 +865,7 @@ function AnnotateView({
     (uuid) => statusByItem.get(uuid) === "completed",
   );
   const [listOpen, setListOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const isPhone = useIsPhone();
   const shown = itemList.shown;
   const currentIndex = currentItem ? items.indexOf(currentItem) : -1;
@@ -1217,12 +1218,15 @@ function AnnotateView({
     // Red marks from an earlier Submit would read as part of the walkthrough.
     setMissingAnswerKeys(new Set());
     if (!currentItem) return;
+    // On a phone the walkthrough starts from the item, with the questions down.
+    if (isPhone) setQuestionsUp(false);
     void runTour(
       buildLabellingJobTour({
         jobUuid: data.job.uuid,
         onPhone: isPhone,
         hasItemList: items.length > 1,
         onShowQuestions: () => setQuestionsUp(true),
+        onHideQuestions: () => setQuestionsUp(false),
         onPreviewAnswer: setPreviewAnswerUuid,
         kind: currentItem.is_tool_call === true ? "tool-call" : introKind(data),
         hasItemDetails: hasItemDetails(
@@ -1266,7 +1270,7 @@ function AnnotateView({
 
   // The arrows belong to the page only while nothing is on top of it.
   useDialogNavKeys({
-    isOpen: pendingNav === null && !introOpen,
+    isOpen: pendingNav === null && !introOpen && !listOpen && !infoOpen,
     vertical: true,
     hasPrev: !!prevItem,
     onPrev: () => {
@@ -1296,7 +1300,6 @@ function AnnotateView({
   // kind of item opens with them up.
   const questionsUpOnOpen = data.task.type !== "conversation";
   const [questionsUp, setQuestionsUp] = useState(questionsUpOnOpen);
-  const [infoOpen, setInfoOpen] = useState(false);
   const phoneMainRef = useRef<HTMLElement | null>(null);
   // The end of the item stays in view above the questions.
   useEffect(() => {
@@ -1919,7 +1922,11 @@ function EvaluatorsPane({
   const nextQuestion = questions.find((ev) => !looksAnswered(ev));
 
   return (
-    <div className={phone ? "pb-2" : "space-y-3 pb-4 md:pb-6"}>
+    <div
+      className={
+        phone && !readOnly ? "pb-2" : `space-y-3 ${phone ? "pb-2" : "pb-4 md:pb-6"}`
+      }
+    >
       {showGuidance && (
         <div
           data-tutorial="job-progress"

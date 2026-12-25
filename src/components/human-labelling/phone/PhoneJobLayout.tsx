@@ -180,9 +180,11 @@ export function PhoneQuestionsPanel({
           <GrabHandle />
         </button>
       )}
+      {/* Shown with the questions down too: a save can fail on the way to
+          another item, and the reader is kept on this one. */}
+      {error && <ErrorNote className="mt-1.5 mb-1">{error}</ErrorNote>}
       {expanded && (
         <>
-          {error && <ErrorNote className="mt-1.5 mb-1">{error}</ErrorNote>}
           <div className="flex items-center justify-between -mr-3 mt-0.5">
             <h2 className="text-lg leading-6 font-semibold">Questions</h2>
             <div className="flex items-center text-[13px] font-medium text-muted-foreground">

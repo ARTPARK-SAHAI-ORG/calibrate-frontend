@@ -274,6 +274,16 @@ describe("buildLabellingJobTour", () => {
     expect(await run(false)).toEqual([]);
   });
 
+  it("closes the questions on a phone when the Answer the questions card is shown, so its button is there", async () => {
+    const onHideQuestions = jest.fn();
+    const steps = build({ onPhone: true, onHideQuestions });
+    const answer = steps.find((s) => s.title === "Answer the questions")!;
+    await answer.prepare?.();
+    expect(onHideQuestions).toHaveBeenCalledTimes(1);
+    for (const s of steps.filter((s) => s !== answer)) await s.prepare?.();
+    expect(onHideQuestions).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves reasons out when every question hides them", () => {
     expect(titles(build())).not.toContain("Add a reason");
   });

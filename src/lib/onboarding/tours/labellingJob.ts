@@ -88,6 +88,7 @@ export function buildLabellingJobTour({
   commentsEnabled,
   onPhone,
   onShowQuestions,
+  onHideQuestions,
 }: {
   jobUuid: string;
   kind: LabellingJobKind;
@@ -103,6 +104,8 @@ export function buildLabellingJobTour({
   onPhone: boolean;
   /** Opens that panel, for the steps that point inside it. */
   onShowQuestions?: () => void;
+  /** Closes it, so the button that opens it is there to point at. */
+  onHideQuestions?: () => void;
 }): Tour {
   const anchorOf = (q: LabellingTourQuestion) => `#question-${q.uuid}`;
   const click = onPhone ? "Tap" : "Click";
@@ -148,6 +151,11 @@ export function buildLabellingJobTour({
       title: "Answer the questions",
       description:
         "Tap this to open the questions. The end of the conversation stays in view above them.",
+      // Going back to this card from a question closes the questions again.
+      prepare: async () => {
+        onHideQuestions?.();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      },
     });
   if (firstChoice)
     steps.push({
