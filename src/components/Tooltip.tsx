@@ -18,10 +18,10 @@ const TAP_TARGETS =
  *  - "openRow": the row or card opens as before, and the hover text shows only
  *    when it sits in nothing that opens. For a name cut short in a row.
  *  - "ignore": shows nothing, as before. For something with its own click. */
-export type TooltipPhoneTap = "show" | "openRow" | "ignore";
+type TooltipPhoneTap = "show" | "openRow" | "ignore";
 
 /** Whether a tap on `target`, inside `trigger`, should show the hover text. */
-export function tapShowsHoverText(
+function tapShowsHoverText(
   target: Element,
   trigger: Element,
   onPhoneTap: TooltipPhoneTap,
