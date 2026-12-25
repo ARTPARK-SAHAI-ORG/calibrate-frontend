@@ -34,8 +34,9 @@ type UseBulkDeletionArgs<T extends { uuid: string }> = {
   keepSelectionAcrossPages?: boolean;
   /** Tooltip for an ineligible item's disabled checkbox. */
   ineligibleTooltip?: (item: T) => string;
-  /** Builds the bulk-delete request from the selected uuids. */
-  buildBulkRequest: (backendUrl: string, uuids: string[]) => DeleteRequest;
+  /** Builds the bulk-delete request from the selected uuids. Needed only
+   *  when the list calls `openBulkDeleteDialog`. */
+  buildBulkRequest?: (backendUrl: string, uuids: string[]) => DeleteRequest;
   /** Builds the single-delete request. */
   buildSingleRequest: (backendUrl: string, uuid: string) => DeleteRequest;
   /** HTTP status a bulk request returns when it rejects the whole batch
@@ -183,7 +184,7 @@ export function useBulkDeletion<T extends { uuid: string }>({
     if (uuidsToDelete.length === 0) return;
 
     const request = isBulk
-      ? buildBulkRequest(backendUrl, uuidsToDelete)
+      ? buildBulkRequest!(backendUrl, uuidsToDelete)
       : buildSingleRequest(backendUrl, uuidsToDelete[0]);
 
     setIsDeleting(true);
