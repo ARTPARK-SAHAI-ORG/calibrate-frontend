@@ -909,8 +909,10 @@ function PhoneOptions({
               className={`w-full min-h-[46px] rounded-xl border text-[15px] leading-5 font-medium flex flex-col justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${
                 stack
                   ? "items-start text-left px-3.5 py-2.5 break-words"
-                  : `items-center text-center whitespace-nowrap ${
-                      scoreOnTop ? "px-0.5 py-1.5" : "px-3.5 py-2.5"
+                  : // A name too long for a narrow phone wraps inside its own
+                    // button rather than running into the next one.
+                    `items-center text-center whitespace-normal break-words ${
+                      scoreOnTop ? "px-0.5 py-1.5" : "px-2 py-2.5"
                     }`
               } ${
                 o.active

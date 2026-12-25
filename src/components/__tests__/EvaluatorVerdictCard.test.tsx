@@ -1695,6 +1695,10 @@ describe("EvaluatorVerdictCard - phone layout", () => {
       "min-h-[46px]",
       "rounded-xl",
     );
+    // A name too long for a narrow phone wraps inside its button.
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveClass(
+      "whitespace-normal",
+    );
   });
 
   it("puts each option on its own line when a label is longer than 14 characters", () => {
