@@ -2575,6 +2575,46 @@ describe("AnnotationJobView message versions", () => {
         expect(screen.queryByText("0 of 2 answered")).not.toBeInTheDocument();
       });
 
+      it("opens the next whole conversation at its start, wherever the last one was left", async () => {
+        const call = (n: number) => ({
+          ...items[0],
+          id: n,
+          uuid: `item-${n}`,
+          payload: {
+            name: `Call ${n}`,
+            transcript: [
+              { role: "user", content: `Hello from call ${n}` },
+              { role: "assistant", content: "Hi there" },
+            ],
+          },
+        });
+        fetchMock.mockResolvedValue(
+          jsonResponse(
+            jobResponse({
+              task: { uuid: "task-1", name: "Calls", type: "conversation" },
+              items: [call(1), call(2)],
+            }),
+          ),
+        );
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        const main = (await screen.findByText("Hello from call 1")).closest(
+          "main",
+        ) as HTMLElement;
+        Object.defineProperty(main, "scrollHeight", {
+          configurable: true,
+          value: 900,
+        });
+        // Read to the end with the questions open, then go on.
+        await user.click(
+          screen.getByRole("button", { name: "Answer 2 questions" }),
+        );
+        expect(main.scrollTop).toBe(900);
+        await user.click(screen.getByRole("button", { name: "Next item" }));
+        await screen.findByText("Hello from call 2");
+        expect(main.scrollTop).toBe(0);
+      });
+
       it("offers the answers, and no save button, to someone only reading them", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();

@@ -1310,6 +1310,15 @@ function AnnotateView({
     const main = phoneMainRef.current;
     if (isPhone && questionsUp && main) main.scrollTop = main.scrollHeight;
   }, [isPhone, questionsUp, currentItem?.uuid]);
+  // A new item starts where it is read from: a whole conversation at its
+  // start, anything else at its end, beside the questions. Declared after the
+  // effect above so it has the last word when the item changes.
+  useEffect(() => {
+    const main = phoneMainRef.current;
+    if (main) main.scrollTop = questionsUpOnOpen ? main.scrollHeight : 0;
+    // Only moving to another item resets where the reader is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhone, currentItem?.uuid]);
 
   const wrapperClass = fillViewport
     ? "h-dvh bg-background text-foreground flex flex-col overflow-hidden"
