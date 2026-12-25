@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 
+/** How long the pointer rests on something before its hover text shows, so
+ *  moving across it on the way to somewhere else shows nothing. */
+export const TOOLTIP_DELAY_MS = 500;
+
 type TooltipProps = {
+  /** Nothing shows while this is empty, for a note only some states need. */
   content: React.ReactNode;
   children: React.ReactNode;
   position?: "top" | "bottom" | "left" | "right";
@@ -48,16 +53,24 @@ export function Tooltip({
   // links can be read and reached.
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelOpen = () => {
+    if (openTimer.current) clearTimeout(openTimer.current);
+  };
+
   // Cleared and forgotten together, so "is a close pending" stays truthful.
   const cancelClose = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = null;
   };
+  // An open popup stays open at once; a closed one waits.
   const show = () => {
     cancelClose();
-    setIsVisible(true);
+    cancelOpen();
+    openTimer.current = setTimeout(() => setIsVisible(true), TOOLTIP_DELAY_MS);
   };
   const hide = () => {
+    cancelOpen();
     cancelClose();
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
@@ -65,12 +78,14 @@ export function Tooltip({
     }, 150);
   };
   const hideNow = () => {
+    cancelOpen();
     cancelClose();
     setIsVisible(false);
   };
 
   useEffect(
     () => () => {
+      if (openTimer.current) clearTimeout(openTimer.current);
       if (closeTimer.current) clearTimeout(closeTimer.current);
       closeTimer.current = null;
     },
@@ -154,7 +169,8 @@ export function Tooltip({
     setTooltipPosition({ top, left, side });
   };
 
-  useEffect(() => {
+  // Placed before it is painted, or it flashes in the corner first.
+  useLayoutEffect(() => {
     if (isVisible) {
       // Initial position calculation
       updateTooltipPosition();
@@ -184,7 +200,7 @@ export function Tooltip({
       "right-full top-1/2 -translate-y-1/2 -mr-1 w-0 h-0 border-t-[6px] border-t-transparent border-b-[6px] border-b-transparent border-r-[6px] border-r-white",
   };
 
-  const tooltipContent = isVisible && (
+  const tooltipContent = isVisible && content && (
     <div
       ref={tooltipRef}
       className={`fixed z-[9999] ${passThrough ? "pointer-events-none" : ""}`}

@@ -4323,7 +4323,16 @@ export function AddTestDialog({
                 );
 
                 return (
-                  <div className="relative group flex items-center gap-2">
+                  <Tooltip
+                    content={
+                      isLastMessageAgent &&
+                      !isCreating &&
+                      !isLoading &&
+                      tooltipMessage
+                    }
+                    alignEnd
+                    className="flex items-center gap-2"
+                  >
                     {canRunAfterSave && (
                       <button
                         onClick={handleRunClick}
@@ -4366,17 +4375,7 @@ export function AddTestDialog({
                         "Create"
                       )}
                     </button>
-                    {/* Tooltip for disabled state */}
-                    {isLastMessageAgent && !isCreating && !isLoading && (
-                      <div className="absolute bottom-full mb-2 right-0 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
-                        <div className="px-3 py-2 text-sm bg-background text-foreground border border-border rounded-lg shadow-lg w-72">
-                          {tooltipMessage}
-                        </div>
-                        {/* Arrow */}
-                        <div className="absolute top-full right-4 -mt-1 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-border"></div>
-                      </div>
-                    )}
-                  </div>
+                  </Tooltip>
                 );
               })()}
             </div>

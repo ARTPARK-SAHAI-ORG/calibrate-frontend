@@ -1873,9 +1873,11 @@ describe("AddTestDialog", () => {
       await waitFor(() =>
         expect(screen.getByDisplayValue("Weather in Pune?")).toBeInTheDocument(),
       );
-      expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+      const create = screen.getByRole("button", { name: "Create" });
+      expect(create).toBeDisabled();
+      await setupUser().hover(create.parentElement!);
       expect(
-        screen.getByText(
+        await screen.findByText(
           "Add the agent's answer at the end of the conversation: a reply, or the tool calls the agent made. Tool calls earlier in the conversation do not count as the agent's answer.",
         ),
       ).toBeInTheDocument();
@@ -3166,15 +3168,17 @@ describe("AddTestDialog — stepping to another test", () => {
   // loading, and the arrow keys step straight away only when the form matches
   // that baseline. So every keyboard test waits for the default evaluator to
   // land and then lets the baseline capture that follows it settle.
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+    });
   const renderSettled = async (props: Record<string, unknown>) => {
     const dialogProps = baseProps(props);
     render(<ControlledDialog {...dialogProps} />);
     await waitFor(() =>
       expect(screen.getByText("Correctness")).toBeInTheDocument(),
     );
-    await act(async () => {
-      for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
-    });
+    await settle();
     return dialogProps;
   };
 
@@ -3192,6 +3196,7 @@ describe("AddTestDialog — stepping to another test", () => {
     const props = navProps();
     render(<AddTestDialog {...baseProps(props)} />);
     await screen.findByText("Test name");
+    await settle();
 
     await user.click(screen.getByLabelText("Next test"));
     expect(props.onNext).toHaveBeenCalledTimes(1);

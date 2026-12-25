@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, setupUser, within } from "@/test-utils";
+import { render, screen, setupUser, waitFor, within, waitOutTooltipDelay } from "@/test-utils";
 import { WorkspacesTable, sortWorkspaces } from "../WorkspacesTable";
 import type { AnalyticsWorkspaceRow } from "@/lib/analyticsApi";
 
@@ -55,7 +55,9 @@ describe("WorkspacesTable owner", () => {
     expect(within(card("Beta")).getByText("b@x.org")).toBeInTheDocument();
 
     await user.hover(tableCell("Beta"));
-    expect(await screen.findAllByText("b@x.org")).toHaveLength(2);
+    await waitFor(() =>
+      expect(screen.getAllByText("b@x.org")).toHaveLength(2),
+    );
     expect(screen.queryByText(/·/)).not.toBeInTheDocument();
   });
 
@@ -68,6 +70,7 @@ describe("WorkspacesTable owner", () => {
     expect(card("Gamma").querySelectorAll("p")).toHaveLength(1);
 
     await user.hover(tableCell("Gamma"));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(/@/)).not.toBeInTheDocument();
   });
 });

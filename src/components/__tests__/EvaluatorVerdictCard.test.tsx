@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, setupUser, waitFor } from "@/test-utils";
+import { render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
 import {
   EvaluatorVerdictCard,
   ReasoningToggleButton,
@@ -690,6 +690,7 @@ describe("EvaluatorVerdictCard - write mode removing an answer", () => {
       />,
     );
     await user.hover(screen.getByRole("button", { name: "Correct" }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(CLEAR_HINT)).not.toBeInTheDocument();
     await user.unhover(screen.getByRole("button", { name: "Correct" }));
     await user.hover(screen.getByRole("button", { name: "Wrong" }));
@@ -709,6 +710,7 @@ describe("EvaluatorVerdictCard - write mode removing an answer", () => {
       />,
     );
     await user.hover(screen.getByRole("button", { name: "1" }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(CLEAR_HINT)).not.toBeInTheDocument();
     await user.hover(screen.getByRole("button", { name: "3" }));
     expect(await screen.findByText(CLEAR_HINT)).toBeInTheDocument();
@@ -726,6 +728,7 @@ describe("EvaluatorVerdictCard - write mode removing an answer", () => {
       />,
     );
     await user.hover(screen.getByRole("button", { name: "Correct" }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(CLEAR_HINT)).not.toBeInTheDocument();
   });
 });

@@ -12,8 +12,9 @@
  * individual tests don't have to.
  */
 import React from "react";
-import { render as rtlRender, RenderOptions } from "@testing-library/react";
+import { act, render as rtlRender, RenderOptions } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { TOOLTIP_DELAY_MS } from "@/components/Tooltip";
 import { FloatingButtonProvider } from "@/components/providers/FloatingButtonProvider";
 
 function AllProviders({ children }: { children: React.ReactNode }) {
@@ -37,5 +38,14 @@ function setupUser() {
 }
 
 // Re-export everything from RTL so tests only need this one import.
+/** Waits until hover text would have shown, for a test that expects none. */
+export const waitOutTooltipDelay = () =>
+  act(
+    () =>
+      new Promise<void>((resolve) =>
+        setTimeout(resolve, TOOLTIP_DELAY_MS + 100),
+      ),
+  );
+
 export * from "@testing-library/react";
 export { render, setupUser, userEvent };

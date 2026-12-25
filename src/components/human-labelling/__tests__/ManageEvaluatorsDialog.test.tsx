@@ -1,5 +1,5 @@
 import { fireEvent } from "@testing-library/react";
-import { render, screen, setupUser, waitFor } from "@/test-utils";
+import { render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
 import { ManageEvaluatorsDialog } from "../ManageEvaluatorsDialog";
 
 // Making an evaluator is its own journey with its own tests; here only the
@@ -445,7 +445,7 @@ describe("ManageEvaluatorsDialog", () => {
 
     await user.click(catalogueCheckbox("Helpfulness"));
     await user.hover(screen.getByRole("button", { name: "Save changes" }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitOutTooltipDelay();
     expect(
       screen.queryByText("A task must have at least one evaluator"),
     ).not.toBeInTheDocument();
