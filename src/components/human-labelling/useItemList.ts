@@ -108,8 +108,7 @@ export function useItemList<T extends ItemListItem>(
     },
     narrowed: q !== "" || picked.length > 0 || tab !== "all",
     filterOptions,
-    previewOf: (item: T) =>
-      previews.get(item.uuid) ?? itemPreviewText(taskType, item),
+    previewOf: (item: T) => previews.get(item.uuid) ?? "",
     numberOf: (uuid: string) => numbers.get(uuid) ?? 0,
   };
 }

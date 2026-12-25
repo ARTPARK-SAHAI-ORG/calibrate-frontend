@@ -26,6 +26,7 @@ import {
 } from "@/lib/labellingItemPreview";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import {
+  CompletedPill,
   PHONE_MAIN_BUTTON,
   PhoneFooter,
   PhoneQuestionsPanel,
@@ -382,8 +383,7 @@ const NO_ITEMS: Item[] = [];
 const NO_EVALUATORS: Evaluator[] = [];
 
 // How each item in the item list reads, by its state.
-type ItemListStatus = ItemStatus;
-const ITEM_LIST_STATUS_TEXT: Record<ItemListStatus, string> = {
+const ITEM_LIST_STATUS_TEXT: Record<ItemStatus, string> = {
   completed: "Completed",
   "in progress": "In progress",
 };
@@ -841,7 +841,7 @@ function AnnotateView({
     );
   // How an item reads in the item list: finished, started (some answer on
   // screen, saved or not), or untouched.
-  const itemListStatus = (itemId: string): ItemListStatus | null =>
+  const itemListStatus = (itemId: string): ItemStatus | null =>
     itemCompleted(itemId)
       ? "completed"
       : evaluatorsFor(itemId).some((ev) => evaluatorAnswered(itemId, ev))
@@ -1747,22 +1747,6 @@ function AnnotateView({
   );
 }
 
-function CompletedPill() {
-  return (
-    <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/20 dark:text-green-400">
-      <svg
-        className="w-3 h-3"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={3}
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-      </svg>
-      Completed
-    </span>
-  );
-}
 
 /**
  * Whether an item pane draws its own padding. The conversation renderer

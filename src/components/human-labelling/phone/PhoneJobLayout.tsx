@@ -44,6 +44,25 @@ function Icon({ d, size = 20 }: { d: string; size?: number }) {
   );
 }
 
+/** The green Completed tag beside a finished job's name. */
+export function CompletedPill() {
+  return (
+    <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/20 dark:text-green-400">
+      <svg
+        className="w-3 h-3"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth={3}
+        aria-hidden
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+      Completed
+    </span>
+  );
+}
+
 /** The row across the top: the list button, the job's name with where the
  *  reader is in it, and the "i" that opens what the job is. */
 export function PhoneTopBar({
@@ -68,25 +87,7 @@ export function PhoneTopBar({
         </h1>
         <div className="flex items-center justify-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
           {positionText}
-          {completed && (
-            <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/20 dark:text-green-400">
-              <svg
-                className="w-3 h-3"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={3}
-                aria-hidden
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-              Completed
-            </span>
-          )}
+          {completed && <CompletedPill />}
         </div>
       </div>
       <button
