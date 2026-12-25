@@ -4,6 +4,7 @@ export { useOpenRouterModels } from "./useOpenRouterModels";
 export { useEnabledProviders, isProviderEnabled } from "./useEnabledProviders";
 export { useDatasetManagement } from "./useDatasetManagement";
 export { useBulkDeletion } from "./useBulkDeletion";
+export { useRowSelection } from "./useRowSelection";
 export { useJobDeletion } from "./useJobDeletion";
 export { useAgentDeletion } from "./useAgentDeletion";
 export { useVerifyConnection } from "./useVerifyConnection";

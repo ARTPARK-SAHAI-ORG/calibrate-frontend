@@ -7,17 +7,16 @@ import {
   DuplicateEvaluatorButton,
   EVALUATOR_CARD_BUTTON_CLASS,
 } from "@/components/evaluators/DuplicateEvaluatorButton";
-import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
-import { EyeIcon, XIcon } from "@/components/icons";
+import {
+  AddEvaluatorsButton,
+  CreateEvaluatorButton,
+} from "@/components/evaluators/EvaluatorListButtons";
+import { EvaluatorsTable } from "@/components/evaluators/EvaluatorsTable";
+import { XIcon } from "@/components/icons";
 import { Tooltip } from "@/components/Tooltip";
+import { useRowSelection } from "@/hooks";
 import { type EvaluatorData } from "@/lib/evaluatorApi";
 import type { EvaluatorType } from "@/components/EvaluatorPills";
-
-// Same fixed tints the agent's Evaluators tab uses, so the two read alike.
-const ADD_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-indigo-500/12 border-indigo-500/45 text-indigo-950 dark:text-indigo-100 hover:bg-indigo-500/22 dark:hover:bg-indigo-500/18";
-const CREATE_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-emerald-500/12 border-emerald-500/45 text-emerald-950 dark:text-emerald-100 hover:bg-emerald-500/22 dark:hover:bg-emerald-500/18";
 
 type RunEvaluatorsPanelProps = {
   /** The kind this run can use: `stt`, `tts`, or `conversation` on a simulation. */
@@ -30,11 +29,11 @@ type RunEvaluatorsPanelProps = {
   onSelectedChange: (next: string[]) => void;
   /** Re-read the library, so a newly created evaluator shows up. */
   onRefresh: () => void;
-  /** One line under the tab saying what these evaluators do here. */
+  /** One line saying what these evaluators do here, shown while none is added. */
   description: string;
   /** Show the chosen evaluators with nothing to add, create or remove. */
   readOnly?: boolean;
-  /** Anything that belongs above the cards, such as what a run always measures. */
+  /** Anything that belongs above the list, such as what a run always measures. */
   beforeList?: React.ReactNode;
 };
 
@@ -59,20 +58,21 @@ export function RunEvaluatorsPanel({
 }: RunEvaluatorsPanelProps) {
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [createFlowOpen, setCreateFlowOpen] = useState(false);
-  const [previewEvaluator, setPreviewEvaluator] = useState<{
-    uuid: string;
-    name: string;
-  } | null>(null);
 
   const byUuid = new Map(available.map((e) => [e.uuid, e]));
   // Keep the order they were added in, and drop any that no longer exist.
   const selected = selectedUuids
     .map((uuid) => byUuid.get(uuid))
     .filter((e): e is EvaluatorData => !!e);
+  const selection = useRowSelection({
+    items: selected,
+    // Replaced by each row's own "Select <name>".
+    selectLabel: "Select evaluator",
+  });
 
   // A chosen evaluator that is not in the library any more (deleted since a
-  // simulation was set up, say) would have no card yet still be sent with the
-  // run. Take it out of the choice, once, so the cards and what is sent agree.
+  // simulation was set up, say) would have no row yet still be sent with the
+  // run. Take it out of the choice, once, so the rows and what is sent agree.
   // Only after a library has actually arrived, and only once, so a re-read
   // after creating an evaluator cannot drop the new one.
   const prunedRef = useRef(false);
@@ -85,36 +85,15 @@ export function RunEvaluatorsPanel({
   }, [isLoading, available, selectedUuids, onSelectedChange]);
   const unselected = available.filter((e) => !selectedUuids.includes(e.uuid));
 
-  const headerButtons = readOnly ? null : (
-    <div className="flex flex-wrap items-center gap-2 md:gap-3">
-      <button
-        type="button"
-        onClick={() => setAddDialogOpen(true)}
-        className={ADD_BUTTON_CLASS}
-      >
-        Add evaluators
-      </button>
-      <button
-        type="button"
-        onClick={() => setCreateFlowOpen(true)}
-        className={CREATE_BUTTON_CLASS}
-      >
-        Create evaluator
-      </button>
-    </div>
+  const addButtons = readOnly ? null : (
+    <>
+      <AddEvaluatorsButton onClick={() => setAddDialogOpen(true)} />
+      <CreateEvaluatorButton onClick={() => setCreateFlowOpen(true)} />
+    </>
   );
 
   return (
     <div className="flex flex-col">
-      {selected.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 md:mb-6">
-          <p className="text-sm md:text-base text-muted-foreground">
-            {description}
-          </p>
-          {headerButtons}
-        </div>
-      )}
-
       {beforeList && <div className="mb-5 md:mb-6">{beforeList}</div>}
 
       {isLoading ? (
@@ -146,93 +125,59 @@ export function RunEvaluatorsPanel({
               ? "."
               : ". Add one from your library or create a new one."}
           </p>
-          {headerButtons}
+          <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3">
+            {addButtons}
+          </div>
         </div>
       ) : (
-        <div className="space-y-3 md:space-y-4">
-          {selected.map((evaluator) => (
-            <div
-              key={evaluator.uuid}
-              className="relative border border-border rounded-xl bg-background dark:bg-muted px-4 py-3 md:px-5 md:py-3 transition-colors cursor-pointer hover:bg-muted/20 dark:hover:bg-accent"
-            >
-              {/* Covers the whole card so it behaves like a button: clicking
-                  anywhere opens how the evaluator judges, and the buttons
-                  still sit above it. */}
-              <button
-                type="button"
-                aria-label={`Open ${evaluator.name}`}
-                onClick={() =>
-                  setPreviewEvaluator({
-                    uuid: evaluator.uuid,
-                    name: evaluator.name,
-                  })
+        <EvaluatorsTable
+          evaluators={selected}
+          bulk={
+            readOnly
+              ? undefined
+              : {
+                  selection,
+                  verb: "Remove",
+                  onClick: () =>
+                    onSelectedChange(
+                      selectedUuids.filter(
+                        (uuid) => !selection.selectedUuids.has(uuid),
+                      ),
+                    ),
                 }
-                className="absolute inset-0 rounded-xl z-0 cursor-pointer"
-              />
-              <div className="relative z-10 pointer-events-none flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-semibold text-foreground">
-                      {evaluator.name}
-                    </h3>
-                  </div>
-                  {evaluator.description && (
-                    <p className="text-sm text-muted-foreground mt-0.5">
-                      {evaluator.description}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 flex-shrink-0 pointer-events-auto">
-                  {/* Same buttons as the agent's Evaluators tab. Opens over
-                      the run being set up rather than leaving the page. */}
+          }
+          toolbar={addButtons}
+          // Copying adds to this run, so it goes with Remove.
+          renderActions={(evaluator) =>
+            !readOnly && (
+              <>
+                <DuplicateEvaluatorButton
+                  evaluator={evaluator}
+                  onCreated={(created) => {
+                    // The copy is chosen for this run and the library
+                    // re-read, the same as Create evaluator.
+                    onSelectedChange([...selectedUuids, created.uuid]);
+                    onRefresh();
+                  }}
+                />
+                <Tooltip content="Remove from this run" position="top">
                   <button
                     type="button"
                     onClick={() =>
-                      setPreviewEvaluator({
-                        uuid: evaluator.uuid,
-                        name: evaluator.name,
-                      })
+                      onSelectedChange(
+                        selectedUuids.filter((uuid) => uuid !== evaluator.uuid),
+                      )
                     }
                     className={EVALUATOR_CARD_BUTTON_CLASS}
                   >
-                    <EyeIcon className="w-4 h-4" />
-                    View
+                    <XIcon className="w-4 h-4" />
+                    Remove
                   </button>
-                  {/* Copying adds to this run, so it goes with Remove. */}
-                  {!readOnly && (
-                    <DuplicateEvaluatorButton
-                      evaluator={evaluator}
-                      onCreated={(created) => {
-                        // The copy is chosen for this run and the library
-                        // re-read, the same as Create evaluator.
-                        onSelectedChange([...selectedUuids, created.uuid]);
-                        onRefresh();
-                      }}
-                    />
-                  )}
-                  {!readOnly && (
-                    <Tooltip content="Remove from this run" position="top">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelectedChange(
-                            selectedUuids.filter(
-                              (uuid) => uuid !== evaluator.uuid,
-                            ),
-                          )
-                        }
-                        className={EVALUATOR_CARD_BUTTON_CLASS}
-                      >
-                        <XIcon className="w-4 h-4" />
-                        Remove
-                      </button>
-                    </Tooltip>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+                </Tooltip>
+              </>
+            )
+          }
+        />
       )}
 
       <AddEvaluatorsDialog
@@ -259,16 +204,10 @@ export function RunEvaluatorsPanel({
         onCreated={(evaluator) => {
           setCreateFlowOpen(false);
           // A new evaluator is chosen for this run straight away, and the
-          // library is re-read so its card can be drawn.
+          // library is re-read so its row can be drawn.
           onSelectedChange([...selectedUuids, evaluator.uuid]);
           onRefresh();
         }}
-      />
-
-      <EvaluatorPreviewModal
-        evaluatorUuid={previewEvaluator?.uuid ?? null}
-        evaluatorName={previewEvaluator?.name}
-        onClose={() => setPreviewEvaluator(null)}
       />
     </div>
   );

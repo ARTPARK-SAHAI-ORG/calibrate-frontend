@@ -115,7 +115,7 @@ beforeEach(() => {
 });
 
 describe("RunEvaluatorsPanel", () => {
-  it("shows a card for each chosen evaluator", () => {
+  it("shows a row for each chosen evaluator", () => {
     renderPanel();
     expect(screen.getByText("Semantic match")).toBeInTheDocument();
   });
@@ -199,6 +199,34 @@ describe("RunEvaluatorsPanel", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("removes several ticked evaluators from the run at once", async () => {
+    const user = setupUser();
+    const { onSelectedChange } = renderPanel({
+      available: [
+        evaluator("ev-1", "Semantic match"),
+        evaluator("ev-2", "Numbers"),
+        evaluator("ev-3", "Names"),
+      ],
+      selectedUuids: ["ev-1", "ev-2", "ev-3"],
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Select Semantic match" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Select Names" }));
+    await user.click(
+      screen.getByRole("button", { name: "Remove selected (2)" }),
+    );
+    expect(onSelectedChange).toHaveBeenCalledWith(["ev-2"]);
+  });
+
+  it("offers no tick boxes when read only", () => {
+    renderPanel({ readOnly: true });
+    expect(screen.getByText("Semantic match")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Select/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("lets a chosen evaluator be duplicated, choosing the copy for the run", async () => {
     const user = setupUser();
     const onRefresh = jest.fn();
@@ -231,7 +259,7 @@ describe("RunEvaluatorsPanel", () => {
     expect(mockFetchDetail).toHaveBeenCalledWith("ev-1", "tok");
   });
 
-  it("opens the same preview when the card itself is clicked", async () => {
+  it("opens the same preview when the row itself is clicked", async () => {
     const user = setupUser();
     renderPanel();
     await user.click(
