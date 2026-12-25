@@ -414,7 +414,7 @@ describe("AnnotationJobView", () => {
     await user.click(screen.getByRole("button", { name: "Correct" }));
     await user.click(screen.getByRole("button", { name: "3" }));
     await user.type(
-      screen.getAllByPlaceholderText("Add your reasoning")[0],
+      screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")[0],
       "Solid answer",
     );
 
@@ -1701,10 +1701,10 @@ describe("AnnotationJobView", () => {
         screen.getByPlaceholderText("Add any notes about this item"),
       ).toBeInTheDocument();
       expect(
-        screen.queryByPlaceholderText("Add your reasoning"),
+        screen.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
       ).not.toBeInTheDocument();
       await setupUser().click(screen.getByRole("button", { name: "Correct" }));
-      expect(screen.getAllByPlaceholderText("Add your reasoning")).toHaveLength(
+      expect(screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")).toHaveLength(
         1,
       );
     });
@@ -1724,7 +1724,7 @@ describe("AnnotationJobView", () => {
       // The reasons are untouched by this setting.
       await setupUser().click(screen.getByRole("button", { name: "Correct" }));
       expect(
-        screen.getByPlaceholderText("Add your reasoning"),
+        screen.getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
       ).toBeInTheDocument();
     });
 
@@ -1750,7 +1750,7 @@ describe("AnnotationJobView", () => {
         expect(screen.getByText("My Task")).toBeInTheDocument(),
       );
       expect(
-        screen.queryByPlaceholderText("Add your reasoning"),
+        screen.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
       ).not.toBeInTheDocument();
       // The comments box is untouched by this setting.
       expect(
@@ -1768,10 +1768,10 @@ describe("AnnotationJobView", () => {
         expect(screen.getByText("My Task")).toBeInTheDocument(),
       );
       expect(
-        screen.queryByPlaceholderText("Add your reasoning"),
+        screen.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
       ).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Correct" }));
-      expect(screen.getAllByPlaceholderText("Add your reasoning")).toHaveLength(
+      expect(screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")).toHaveLength(
         1,
       );
       expect(
@@ -1800,12 +1800,12 @@ describe("AnnotationJobView", () => {
         screen.getAllByText("Add your reasoning for this score"),
       ).toHaveLength(2);
       screen
-        .getAllByPlaceholderText("Add your reasoning")
+        .getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")
         .forEach((box) => expect(box.className).toContain("border-red-500"));
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
       // Typing in one clears its own mark and leaves the other marked.
-      const boxes = screen.getAllByPlaceholderText("Add your reasoning");
+      const boxes = screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements");
       await user.type(boxes[0], "It is right");
       expect(
         screen.getAllByText("Add your reasoning for this score"),
@@ -1819,7 +1819,7 @@ describe("AnnotationJobView", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
       await user.type(
-        screen.getAllByPlaceholderText("Add your reasoning")[1],
+        screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")[1],
         "Reads well",
       );
       fetchMock.mockResolvedValueOnce(
@@ -1901,7 +1901,7 @@ describe("AnnotationJobView", () => {
       // The annotator answers the remaining label and explains only that one.
       await user.click(screen.getByRole("button", { name: "3" }));
       await user.type(
-        screen.getAllByPlaceholderText("Add your reasoning")[1],
+        screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")[1],
         "Reads well",
       );
       fetchMock.mockResolvedValueOnce(
@@ -1941,7 +1941,7 @@ describe("AnnotationJobView", () => {
 
       await user.click(screen.getByRole("button", { name: "Correct" }));
       await user.type(
-        screen.getAllByPlaceholderText("Add your reasoning")[0],
+        screen.getAllByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements")[0],
         "Because",
       );
 
@@ -2038,14 +2038,14 @@ describe("AnnotationJobView", () => {
         const optional = cardOf("Quality");
         const hidden = cardOf("Tone");
         expect(
-          required.queryByPlaceholderText("Add your reasoning"),
+          required.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
         ).not.toBeInTheDocument();
         expect(
-          optional.queryByPlaceholderText("Add your reasoning"),
+          optional.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
         ).not.toBeInTheDocument();
         expect(hidden.queryByText(/^Reasoning/)).not.toBeInTheDocument();
         expect(
-          hidden.queryByPlaceholderText("Add your reasoning"),
+          hidden.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
         ).not.toBeInTheDocument();
 
         await user.click(required.getByRole("button", { name: "Correct" }));
@@ -2059,7 +2059,7 @@ describe("AnnotationJobView", () => {
         expect(hidden.queryByText(REASONING_ERROR)).not.toBeInTheDocument();
 
         await user.type(
-          required.getByPlaceholderText("Add your reasoning"),
+          required.getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
           "It is right",
         );
         fetchMock.mockResolvedValueOnce(
@@ -2113,7 +2113,7 @@ describe("AnnotationJobView", () => {
         });
 
         await user.clear(
-          cardOf("Correctness").getByPlaceholderText("Add your reasoning"),
+          cardOf("Correctness").getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
         );
         await user.click(saveButton());
 
@@ -3055,7 +3055,7 @@ describe("AnnotationJobView message versions", () => {
       await user.click(screen.getByRole("button", { name: "Correct" }));
       expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
       await user.type(
-        screen.getAllByPlaceholderText(/reasoning/i)[0],
+        screen.getAllByPlaceholderText(/why did you pick this answer/i)[0],
         "Because",
       );
       expect(screen.getByText("1 of 2 answered")).toBeInTheDocument();
@@ -3320,7 +3320,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
       (s) => s.title === "Add a reason",
     );
     expect(
-      screen.queryByPlaceholderText("Add your reasoning"),
+      screen.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
     ).not.toBeInTheDocument();
     fetchMock.mockClear();
 
@@ -3328,10 +3328,10 @@ describe("AnnotationJobView intro and walkthrough", () => {
       await step?.prepare?.();
     });
     expect(
-      screen.getByPlaceholderText("Add your reasoning"),
+      screen.getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
     ).toBeInTheDocument();
     expect(document.querySelector(step?.anchor ?? "")).toContainElement(
-      screen.getByPlaceholderText("Add your reasoning"),
+      screen.getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
     );
     expect(screen.getByRole("button", { name: /Correct/ })).toHaveAttribute(
       "aria-pressed",
@@ -3344,7 +3344,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
     act(() => step?.leave?.());
     expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
     expect(
-      screen.queryByPlaceholderText("Add your reasoning"),
+      screen.queryByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"),
     ).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -1189,7 +1189,7 @@ describe("EvaluatorVerdictCard - write mode variables + reasoning", () => {
         onCommentChange={onCommentChange}
       />,
     );
-    const textarea = screen.getByPlaceholderText("Add your reasoning");
+    const textarea = screen.getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements");
     await user.type(textarea, "x");
     expect(onCommentChange).toHaveBeenCalledWith("x");
   });

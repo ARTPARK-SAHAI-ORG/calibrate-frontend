@@ -1006,7 +1006,7 @@ function WriteReasoning({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        placeholder={disabled ? "" : "Add your reasoning"}
+        placeholder={disabled ? "" : "Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"}
         className={`block w-full text-sm rounded-md border bg-background px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-foreground/20 disabled:opacity-60 ${
           hasBeenHidden ? "reason-box-appear " : ""
         }${missing ? "border-red-500" : "border-border"}`}
