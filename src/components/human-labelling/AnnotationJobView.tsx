@@ -6,9 +6,32 @@ import { publicFetch } from "@/lib/publicFetch";
 import { evaluatorFitsItem } from "@/lib/labellingItem";
 import { EvaluatorVerdictCard } from "@/components/EvaluatorVerdictCard";
 import { Tooltip } from "@/components/Tooltip";
-import { ErrorNote, type MetadataEntry } from "@/components/ui";
+import {
+  AutoGrowTextarea,
+  ErrorNote,
+  type MetadataEntry,
+} from "@/components/ui";
 import { hasItemDetails, ItemDetailsBlock } from "./ItemDetailsBlock";
-import { JobInfoButton } from "./JobInfoButton";
+import { JobInfoButton, JobInfoSheet } from "./JobInfoButton";
+import {
+  ItemListButton,
+  ItemListDrawer,
+  TILE_STATUS_CLASS,
+  type ItemStatus,
+} from "./ItemListDrawer";
+import { useItemList } from "./useItemList";
+import {
+  itemNameOf,
+  type LabellingTaskType,
+} from "@/lib/labellingItemPreview";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import {
+  CompletedPill,
+  PHONE_MAIN_BUTTON,
+  PhoneFooter,
+  PhoneQuestionsPanel,
+  PhoneTopBar,
+} from "./phone/PhoneJobLayout";
 import { LabellingJobIntro } from "./LabellingJobIntro";
 import { isTourActive, runTour, stopTour } from "@/lib/onboarding/engine";
 import { hasSeenTour, markTourSeen } from "@/lib/onboarding/state";
@@ -360,16 +383,9 @@ const NO_ITEMS: Item[] = [];
 const NO_EVALUATORS: Evaluator[] = [];
 
 // How each item in the item list reads, by its state.
-type ItemListStatus = "completed" | "in progress";
-const ITEM_LIST_STATUS_TEXT: Record<ItemListStatus, string> = {
+const ITEM_LIST_STATUS_TEXT: Record<ItemStatus, string> = {
   completed: "Completed",
   "in progress": "In progress",
-};
-const ITEM_LIST_STATUS_CLASS: Record<ItemListStatus, string> = {
-  completed:
-    "border-blue-200 bg-blue-100 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/20 dark:text-blue-400",
-  "in progress":
-    "border-amber-200 bg-amber-100 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-400",
 };
 
 export function AnnotationJobView({
@@ -393,7 +409,9 @@ export function AnnotationJobView({
   onVisibleItemsChange?: (items: ReviewItem[]) => void;
 }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // The open item, by id: a position would point at another item as soon as
+  // the list it counts in changes.
+  const [currentUuid, setCurrentUuid] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<FieldKey, FieldValue>>({});
   // What the server holds for each label, so an edit or a removal on screen
   // can be told apart from what was saved.
@@ -446,11 +464,8 @@ export function AnnotationJobView({
       // A reload or a shared link names the item that was open; honour that
       // over either default below, in every mode.
       const urlItemId = readUrlParam(ITEM_PARAM);
-      const fromUrl = urlItemId
-        ? data.items.findIndex((it) => it.uuid === urlItemId)
-        : -1;
-      if (fromUrl >= 0) {
-        setCurrentIndex(fromUrl);
+      if (urlItemId && data.items.some((it) => it.uuid === urlItemId)) {
+        setCurrentUuid(urlItemId);
         return;
       }
 
@@ -459,15 +474,15 @@ export function AnnotationJobView({
       // the annotator left off. Write mode jumps to the first item that
       // still has at least one unlabelled evaluator.
       if (isReadOnlyMode) {
-        setCurrentIndex(0);
+        setCurrentUuid(data.items[0]?.uuid ?? null);
         return;
       }
-      const firstIncomplete = data.items.findIndex((it) =>
+      const firstIncomplete = data.items.find((it) =>
         requiredOnly(evaluatorsForItem(data.evaluators, it)).some(
           (ev) => !(fieldKey(it.uuid, ev.uuid) in savedNow),
         ),
       );
-      setCurrentIndex(firstIncomplete >= 0 ? firstIncomplete : 0);
+      setCurrentUuid((firstIncomplete ?? data.items[0])?.uuid ?? null);
     },
     [isReadOnlyMode],
   );
@@ -533,24 +548,26 @@ export function AnnotationJobView({
     };
   }, [token, initialise, onLoaded]);
 
-  // A filter change always lands the viewer on the first matching item.
-  const handleValueFilterChange = useCallback(
-    (next: ValueFilter[]) => {
-      setValueFilters(next);
-      setCurrentIndex(0);
-    },
-    [setValueFilters],
-  );
+  // Pulling down on the labeller's own page must not reload it: the answers
+  // on screen are not saved yet. Embedded pages leave the setting alone.
+  useEffect(() => {
+    if (!fillViewport) return;
+    const targets = [document.documentElement, document.body];
+    const before = targets.map((el) => el.style.overscrollBehaviorY);
+    targets.forEach((el) => (el.style.overscrollBehaviorY = "none"));
+    return () =>
+      targets.forEach((el, i) => (el.style.overscrollBehaviorY = before[i]));
+  }, [fillViewport]);
 
   const allItems = state.status === "ok" ? state.data.items : NO_ITEMS;
   const allEvaluators =
     state.status === "ok" ? state.data.evaluators : NO_EVALUATORS;
   // Only the items the annotator scored one of the picked values. An item
   // with no answer for that evaluator never matches.
-  const visibleItems = useMemo(() => {
+  const itemsMatching = (filters: ValueFilter[]) => {
     if (
       !canFilterByValue ||
-      usableValueFilters(valueFilters, allEvaluators).length === 0
+      usableValueFilters(filters, allEvaluators).length === 0
     ) {
       return allItems;
     }
@@ -558,9 +575,23 @@ export function AnnotationJobView({
       fields[fieldKey(itemUuid, evaluatorId)]?.value,
     ];
     return allItems.filter((it) =>
-      matchesAllValueFilters(it.uuid, valueFilters, allEvaluators, scoresFor),
+      matchesAllValueFilters(it.uuid, filters, allEvaluators, scoresFor),
     );
-  }, [allItems, allEvaluators, fields, canFilterByValue, valueFilters]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const visibleItems = useMemo(() => itemsMatching(valueFilters), [
+    allItems,
+    allEvaluators,
+    fields,
+    canFilterByValue,
+    valueFilters,
+  ]);
+
+  // A filter change always lands the viewer on the first matching item.
+  const handleValueFilterChange = (next: ValueFilter[]) => {
+    setValueFilters(next);
+    setCurrentUuid(itemsMatching(next)[0]?.uuid ?? null);
+  };
 
   // Report the filtered list up so a signed-in page can offer to send exactly
   // those items for review. The list is rebuilt whenever an answer changes,
@@ -632,9 +663,8 @@ export function AnnotationJobView({
   // wrapper and the public read-only viewer should disable writes.
   const isAdmin = isReadOnlyMode;
   const evaluators = data.evaluators;
-  const total = visibleItems.length;
-  const safeIndex = Math.min(Math.max(currentIndex, 0), Math.max(total - 1, 0));
-  const currentItem = visibleItems[safeIndex];
+  const currentItem =
+    visibleItems.find((it) => it.uuid === currentUuid) ?? visibleItems[0];
 
   return (
     <AnnotateView
@@ -644,8 +674,7 @@ export function AnnotationJobView({
       canFilterByValue={canFilterByValue}
       onValueFilterChange={handleValueFilterChange}
       isAdmin={isAdmin}
-      currentIndex={safeIndex}
-      onJumpTo={setCurrentIndex}
+      onJumpTo={setCurrentUuid}
       currentItem={currentItem}
       evaluators={evaluators}
       fields={fields}
@@ -677,9 +706,9 @@ type ViewProps = {
   onValueFilterChange: (next: ValueFilter[]) => void;
   isAdmin: boolean;
   fillViewport: boolean;
-  currentIndex: number;
-  onJumpTo: (i: number) => void;
-  currentItem: Item;
+  /** Opens an item, by id. */
+  onJumpTo: (uuid: string) => void;
+  currentItem: Item | undefined;
   evaluators: Evaluator[];
   fields: Record<FieldKey, FieldValue>;
   setFields: React.Dispatch<React.SetStateAction<Record<FieldKey, FieldValue>>>;
@@ -707,7 +736,6 @@ function AnnotateView({
   onValueFilterChange,
   isAdmin,
   fillViewport,
-  currentIndex,
   onJumpTo,
   currentItem,
   evaluators,
@@ -726,7 +754,6 @@ function AnnotateView({
   token,
   onJobUpdate,
 }: ViewProps) {
-  const total = items.length;
   const isCompleted = data.job.status === "completed";
   // Frozen on the job. Absent keeps the comments box offered.
   const commentsEnabled = data.job.comments_enabled !== false;
@@ -825,7 +852,7 @@ function AnnotateView({
     );
   // How an item reads in the item list: finished, started (some answer on
   // screen, saved or not), or untouched.
-  const itemListStatus = (itemId: string): ItemListStatus | null =>
+  const itemListStatus = (itemId: string): ItemStatus | null =>
     itemCompleted(itemId)
       ? "completed"
       : evaluatorsFor(itemId).some((ev) => evaluatorAnswered(itemId, ev))
@@ -840,6 +867,28 @@ function AnnotateView({
   const itemsDone = items.filter(
     (it) => statusByItem.get(it.uuid) === "completed",
   ).length;
+
+  // The list of items: its search, tab and filter narrow what Previous, Next
+  // and the numbers move through, never which item is open or its number.
+  const itemList = useItemList(
+    items,
+    data.task.type as LabellingTaskType,
+    (uuid) => statusByItem.get(uuid) === "completed",
+    originalIndexByUuid,
+  );
+  const [listOpen, setListOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const isPhone = useIsPhone();
+  const shown = itemList.shown;
+  const currentIndex = currentItem ? items.indexOf(currentItem) : -1;
+  const currentNumber = currentItem ? itemList.numberOf(currentItem.uuid) : 0;
+  const before = shown.filter(
+    (it) => itemList.numberOf(it.uuid) < currentNumber,
+  );
+  const prevItem = before[before.length - 1];
+  const nextItem = shown.find(
+    (it) => itemList.numberOf(it.uuid) > currentNumber,
+  );
 
   // Labels whose reasoning box is empty, marked red after a save was
   // refused. Emptied as soon as the annotator starts typing in one.
@@ -918,6 +967,7 @@ function AnnotateView({
   // left. On a phone the columns are stacked, so the row holding them is what
   // scrolls.
   useEffect(() => {
+    setQuestionsUp(false);
     const pane = evaluatorsPaneRef.current;
     if (!pane || !currentItem) return;
     pane.scrollTop = 0;
@@ -1011,7 +1061,7 @@ function AnnotateView({
     }
     // Nothing answered and nothing to remove: Submit & Next just moves on.
     if (annotationsBody.length === 0) {
-      if (advance && currentIndex < total - 1) onJumpTo(currentIndex + 1);
+      if (advance && nextItem) onJumpTo(nextItem.uuid);
       return true;
     }
 
@@ -1069,11 +1119,11 @@ function AnnotateView({
           requiredEvaluatorsFor(itemId).every(
             (ev) => fieldKey(itemId, ev.uuid) in nextSaved,
           );
-        const nextIncomplete = items.findIndex(
-          (it, i) => i !== currentIndex && !isItemDone(it.uuid),
+        const nextIncomplete = shown.find(
+          (it) => it.uuid !== currentItem.uuid && !isItemDone(it.uuid),
         );
-        if (nextIncomplete >= 0) onJumpTo(nextIncomplete);
-        else if (currentIndex < total - 1) onJumpTo(currentIndex + 1);
+        if (nextIncomplete) onJumpTo(nextIncomplete.uuid);
+        else if (nextItem) onJumpTo(nextItem.uuid);
       }
       return true;
     } finally {
@@ -1081,10 +1131,10 @@ function AnnotateView({
     }
   };
 
-  // Target index the annotator is trying to reach while the current item has
+  // The item the annotator is trying to reach while the current item has
   // changes that will not be saved on the way out. Non-null shows the
   // confirmation overlay.
-  const [pendingNav, setPendingNav] = useState<number | null>(null);
+  const [pendingNav, setPendingNav] = useState<string | null>(null);
   // Why the item cannot be saved, so the warning says the right thing.
   const [pendingNavReason, setPendingNavReason] = useState<
     "unanswered" | "reasoning" | "discard"
@@ -1122,8 +1172,8 @@ function AnnotateView({
     });
   };
 
-  const navigateTo = async (target: number) => {
-    if (target === currentIndex) return;
+  const navigateTo = async (target: string) => {
+    if (target === currentItem?.uuid) return;
     // Ignore navigation while a save is in flight so a rapid second click
     // can't race the auto-save's own jump.
     if (submitting) return;
@@ -1183,9 +1233,15 @@ function AnnotateView({
     // Red marks from an earlier Submit would read as part of the walkthrough.
     setMissingAnswerKeys(new Set());
     if (!currentItem) return;
+    // On a phone the walkthrough starts from the item, with the questions down.
+    if (isPhone) setQuestionsUp(false);
     void runTour(
       buildLabellingJobTour({
         jobUuid: data.job.uuid,
+        onPhone: isPhone,
+        hasItemList: items.length > 1,
+        onShowQuestions: () => setQuestionsUp(true),
+        onHideQuestions: () => setQuestionsUp(false),
         onPreviewAnswer: setPreviewAnswerUuid,
         kind: currentItem.is_tool_call === true ? "tool-call" : introKind(data),
         hasItemDetails: hasItemDetails(
@@ -1229,15 +1285,15 @@ function AnnotateView({
 
   // The arrows belong to the page only while nothing is on top of it.
   useDialogNavKeys({
-    isOpen: pendingNav === null && !introOpen,
+    isOpen: pendingNav === null && !introOpen && !listOpen && !infoOpen,
     vertical: true,
-    hasPrev: currentIndex > 0,
+    hasPrev: !!prevItem,
     onPrev: () => {
-      if (!isTourActive()) navigateTo(currentIndex - 1);
+      if (prevItem && !isTourActive()) navigateTo(prevItem.uuid);
     },
-    hasNext: currentIndex < total - 1,
+    hasNext: !!nextItem,
     onNext: () => {
-      if (!isTourActive()) navigateTo(currentIndex + 1);
+      if (nextItem && !isTourActive()) navigateTo(nextItem.uuid);
     },
   });
 
@@ -1254,408 +1310,142 @@ function AnnotateView({
       )
     : null;
 
-  // On a phone the bottom bar points down to the questions until one of them
-  // is fully on screen.
-  const [questionOnScreen, setQuestionOnScreen] = useState(false);
-  const questionIds = progress?.questions.map((ev) => ev.uuid).join(",") ?? "";
+  // On a phone the questions slide up over the end of the item. Every item
+  // opens with them down, so the item is read first.
+  const [questionsUp, setQuestionsUp] = useState(false);
+  const phoneMainRef = useRef<HTMLElement | null>(null);
+  // The end of the item stays in view above the questions.
   useEffect(() => {
-    setQuestionOnScreen(false);
-    if (!questionIds || typeof IntersectionObserver === "undefined") return;
-    const onScreen = new Set<Element>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.intersectionRatio >= 0.99) onScreen.add(e.target);
-          else onScreen.delete(e.target);
-        }
-        setQuestionOnScreen(onScreen.size > 0);
-      },
-      { threshold: 1 },
-    );
-    for (const id of questionIds.split(",")) {
-      const el = document.getElementById(`question-${id}`);
-      if (el) observer.observe(el);
-    }
-    return () => observer.disconnect();
-  }, [questionIds, currentItem?.uuid]);
+    const main = phoneMainRef.current;
+    if (isPhone && questionsUp && main) main.scrollTop = main.scrollHeight;
+  }, [isPhone, questionsUp, currentItem?.uuid]);
+  // A new item starts at its start. Declared after the effect above so it has
+  // the last word when the item changes.
+  useEffect(() => {
+    const main = phoneMainRef.current;
+    if (main) main.scrollTop = 0;
+  }, [isPhone, currentItem?.uuid]);
 
   const wrapperClass = fillViewport
     ? "h-dvh bg-background text-foreground flex flex-col overflow-hidden"
     : "flex flex-col flex-1 min-h-0";
 
-  const currentItemName = (() => {
-    if (!currentItem) return "";
-    const p =
-      currentItem.payload && typeof currentItem.payload === "object"
-        ? (currentItem.payload as Record<string, unknown>)
-        : null;
-    return p && typeof p.name === "string" ? p.name.trim() : "";
-  })();
-
-  return (
-    <div className={wrapperClass}>
-      {!isAdmin && (
-        <div className="px-4 md:px-6 pt-4 md:pt-6 pb-3 shrink-0 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <h1 className="text-lg md:text-xl font-semibold truncate">
-              {data.task.name}
-            </h1>
-            {isCompleted && (
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/20 dark:text-green-400">
-                <svg
-                  className="w-3 h-3"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={3}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-                Completed
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIntroOpen(true)}
-              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
-            >
-              How this works
-            </button>
-            <JobInfoButton
-              labeller={data.annotator.name}
-              itemCount={items.length}
-              createdAt={data.job.created_at}
-            />
-          </div>
-        </div>
-      )}
-      <div
-        className={
-          isAdmin
-            ? "contents"
-            : "flex-1 min-h-0 flex flex-col overflow-hidden border border-border rounded-xl mx-4 md:mx-6 mb-4 md:mb-6"
-        }
+  // What the save button says and does, the same on both layouts.
+  const cur = currentItem?.uuid;
+  const currentHasSaved =
+    !!cur && evaluatorsFor(cur).some((ev) => isSaved(cur, ev));
+  const canSave = !!cur && canSaveItem(cur);
+  // Finished before this edit: changing an answer on it updates it, it does
+  // not finish the job.
+  const wasFinished =
+    !!cur &&
+    currentHasSaved &&
+    requiredEvaluatorsFor(cur).every((ev) => isSaved(cur, ev));
+  const isLastUnsaved =
+    !!cur &&
+    !itemCompleted(cur) &&
+    !wasFinished &&
+    items.length - itemsDone === 1;
+  const allEvaluatorsAnswered =
+    !!cur &&
+    evaluatorsFor(cur).length > 0 &&
+    requiredEvaluatorsFor(cur).every((ev) => evaluatorAnswered(cur, ev));
+  // Answers left to give send the labeller to them. With nothing to answer
+  // and nothing to save, pressing it would do nothing, so it is disabled.
+  const unansweredRequired =
+    cur && !allEvaluatorsAnswered && !canSave
+      ? firstUnansweredRequired(cur)
+      : undefined;
+  const nothingToDo =
+    !!cur && !allEvaluatorsAnswered && !canSave && !unansweredRequired;
+  const saveLabel = submitting
+    ? "Saving..."
+    : // Saving a removed required answer does not finish the job.
+      isLastUnsaved && (allEvaluatorsAnswered || !currentHasSaved)
+      ? "Mark as complete"
+      : currentHasSaved
+        ? "Update"
+        : "Submit & Next";
+  const onSave = () => {
+    if (!currentItem || !unansweredRequired) {
+      handleSubmitItem();
+      return;
+    }
+    setMissingAnswerKeys(
+      new Set(
+        requiredEvaluatorsFor(currentItem.uuid)
+          .filter((ev) => !evaluatorAnswered(currentItem.uuid, ev))
+          .map((ev) => fieldKey(currentItem.uuid, ev.uuid)),
+      ),
+    );
+    scrollToQuestion(unansweredRequired, "smooth");
+  };
+  const saveButton = (className: string) =>
+    isAdmin ? null : (
+      <button
+        data-tutorial="job-save"
+        onClick={onSave}
+        disabled={submitting || items.length === 0 || nothingToDo}
+        className={className}
       >
-        {!isAdmin && (
-          <GreenBar
-            label="Cases done"
-            done={itemsDone}
-            total={items.length}
-            className="h-1 shrink-0"
-          />
-        )}
-        <header
-          className={
-            isAdmin
-              ? "border-b border-border px-4 md:px-6 py-3 flex flex-col gap-3 md:grid md:grid-cols-3 md:items-center md:gap-4"
-              : "contents md:grid md:grid-cols-3 md:items-center md:gap-4 md:border-b md:border-border md:px-6 md:py-3"
-          }
-        >
-          <div
-            className={`min-w-0 items-center gap-3 ${
-              isAdmin
-                ? "flex"
-                : // With no case to name, a phone draws no empty row.
-                  `px-4 py-3 border-b border-border md:p-0 md:border-0 ${
-                    currentItem ? "flex" : "hidden md:flex"
-                  }`
-            }`}
-          >
-            {currentItem && (
-              <h2 className="text-sm font-semibold truncate">
-                {currentItemName || "Case"}
-              </h2>
-            )}
-          </div>
-          {/* On a phone the labeller's buttons sit at the bottom of the
-              screen, where scrolling the case does not move them. */}
-          <div
-            className={
-              isAdmin
-                ? "contents"
-                : "order-last border-t border-border px-4 py-3 flex flex-col gap-3 md:contents"
-            }
-          >
-            {!isAdmin && progress && progress.questions.length > 0 && (
-              <div data-tutorial="job-progress-phone" className="md:hidden">
-                {progress.answeredCount === 0 && !questionOnScreen ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      scrollToQuestion(progress.questions[0], "smooth")
-                    }
-                    className={`${ANSWER_BELOW_CLASS} w-full cursor-pointer`}
-                  >
-                    Answer the questions below
-                    <ArrowDownIcon className="w-4 h-4 motion-safe:animate-bounce" />
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-3 h-6">
-                    <GreenBar
-                      label="Questions answered"
-                      done={progress.answeredCount}
-                      total={progress.questions.length}
-                      className="flex-1 h-2 rounded-full overflow-hidden"
-                    />
-                    {progress.answeredCount === progress.questions.length ? (
-                      <AllQuestionsAnswered />
-                    ) : (
-                      <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
-                        {progress.answeredCount}/{progress.questions.length}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <button
-                onClick={() => navigateTo(Math.max(0, currentIndex - 1))}
-                disabled={currentIndex === 0}
-                className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Previous
-              </button>
-              <span className="text-sm text-muted-foreground tabular-nums px-2">
-                Case {Math.min(currentIndex + 1, total)} of {total}
-              </span>
-              <button
-                onClick={() =>
-                  navigateTo(Math.min(total - 1, currentIndex + 1))
-                }
-                disabled={currentIndex >= total - 1}
-                className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Next
-              </button>
-            </div>
-            <div className="flex justify-stretch md:justify-end [&>button]:w-full md:[&>button]:w-auto">
-              {!isAdmin &&
-                (() => {
-                  const currentItemSaved = currentItem
-                    ? itemCompleted(currentItem.uuid)
-                    : false;
-                  const currentHasSaved =
-                    !!currentItem &&
-                    evaluatorsFor(currentItem.uuid).some((ev) =>
-                      isSaved(currentItem.uuid, ev),
-                    );
-                  const canSave =
-                    !!currentItem && canSaveItem(currentItem.uuid);
-                  const unsavedCount = items.reduce(
-                    (n, it) =>
-                      statusByItem.get(it.uuid) === "completed" ? n : n + 1,
-                    0,
-                  );
-                  // Finished before this edit: changing an answer on it
-                  // updates it, it does not finish the job.
-                  const wasFinished =
-                    !!currentItem &&
-                    currentHasSaved &&
-                    requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
-                      isSaved(currentItem.uuid, ev),
-                    );
-                  const isLastUnsaved =
-                    !!currentItem &&
-                    !currentItemSaved &&
-                    !wasFinished &&
-                    unsavedCount === 1;
-                  const allEvaluatorsAnswered =
-                    !!currentItem &&
-                    evaluatorsFor(currentItem.uuid).length > 0 &&
-                    requiredEvaluatorsFor(currentItem.uuid).every((ev) =>
-                      evaluatorAnswered(currentItem.uuid, ev),
-                    );
-                  // Answers left to give send the labeller to them. With
-                  // nothing to answer and nothing to save, pressing it would do
-                  // nothing, so it says so instead.
-                  const nothingToDo =
-                    !!currentItem &&
-                    !allEvaluatorsAnswered &&
-                    !canSave &&
-                    !firstUnansweredRequired(currentItem.uuid);
-                  const disabled = submitting || total === 0 || nothingToDo;
-                  const label = submitting
-                    ? "Saving..."
-                    : // Saving a removed required answer does not finish the job.
-                      isLastUnsaved &&
-                        (allEvaluatorsAnswered || !currentHasSaved)
-                      ? "Mark as complete"
-                      : currentHasSaved
-                        ? "Update"
-                        : "Submit & Next";
-                  return (
-                    <button
-                      data-tutorial="job-save"
-                      onClick={() => {
-                        // Nothing to save yet: take the labeller to what is left.
-                        const next =
-                          currentItem &&
-                          !allEvaluatorsAnswered &&
-                          !canSave &&
-                          firstUnansweredRequired(currentItem.uuid);
-                        if (!next) {
-                          handleSubmitItem();
-                          return;
-                        }
-                        setMissingAnswerKeys(
-                          new Set(
-                            requiredEvaluatorsFor(currentItem.uuid)
-                              .filter(
-                                (ev) =>
-                                  !evaluatorAnswered(currentItem.uuid, ev),
-                              )
-                              .map((ev) => fieldKey(currentItem.uuid, ev.uuid)),
-                          ),
-                        );
-                        scrollToQuestion(next, "smooth");
-                      }}
-                      disabled={disabled}
-                      className="h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {label}
-                    </button>
-                  );
-                })()}
-            </div>
-          </div>
-        </header>
+        {saveLabel}
+      </button>
+    );
 
-        {showValueFilter && (
-          <div className="border-b border-border px-4 md:px-6 py-2.5 flex items-center gap-2 flex-wrap">
-            <ItemValueFilter
-              evaluators={data.evaluators}
-              filters={valueFilters}
-              onChange={onValueFilterChange}
-            />
-          </div>
-        )}
+  const positionText = `Item ${currentIndex + 1} of ${items.length}`;
+  const listButton = (className?: string) => (
+    <ItemListButton
+      onClick={() => setListOpen(true)}
+      narrowed={itemList.narrowed}
+      className={className}
+    />
+  );
+  const emptyText = filterActive
+    ? "No items match this filter."
+    : "No items in this job.";
 
-        {topError && (
-          <ErrorNote className="mx-4 md:mx-6 mt-3">{topError}</ErrorNote>
-        )}
+  const evaluatorsPane = (phone: boolean) =>
+    currentItem && (
+      <EvaluatorsPane
+        phone={phone}
+        evaluators={evaluators}
+        item={currentItem}
+        fields={fields}
+        setField={setField}
+        readOnly={isAdmin}
+        commentsEnabled={commentsEnabled}
+        showRatingScores={showRatingScores}
+        missingAnswerKeys={missingAnswerKeys}
+        previewAnswerUuid={previewAnswerUuid}
+        reasonsStillNeeded={reasonsStillNeeded}
+        missingReasoningKeys={
+          new Set(
+            [...reasonsStillNeeded].filter((k) => missingReasoningKeys.has(k)),
+          )
+        }
+        itemComment={itemComments[currentItem.uuid] ?? ""}
+        onItemCommentChange={(s) =>
+          setItemComments((prev) => ({
+            ...prev,
+            [currentItem.uuid]: s,
+          }))
+        }
+      />
+    );
 
-        <div className="flex-1 flex flex-col md:flex-row min-h-0">
-          {/* Mobile: horizontal scrolling strip */}
-          <div className="md:hidden w-full max-h-32 border-b border-border bg-muted/20 overflow-y-auto">
-            <div className="p-2 grid grid-cols-8 gap-2">
-              {items.map((it, i) => {
-                const status = statusByItem.get(it.uuid) ?? null;
-                const isCurrent = i === currentIndex;
-                const position = originalIndexByUuid.get(it.uuid);
-                return (
-                  <Tooltip
-                    key={it.uuid}
-                    content={status ? ITEM_LIST_STATUS_TEXT[status] : null}
-                    contentStyle={status ? undefined : { display: "none" }}
-                    position="top"
-                  >
-                    <button
-                      onClick={() => navigateTo(i)}
-                      aria-label={`Case ${position}${status ? ` (${status})` : ""}`}
-                      className={`h-10 w-full rounded-md border text-sm font-medium transition-colors cursor-pointer flex items-center justify-center ${
-                        isCurrent
-                          ? "border-foreground bg-foreground text-background"
-                          : status
-                            ? ITEM_LIST_STATUS_CLASS[status]
-                            : "border-border bg-background text-foreground hover:bg-muted/50"
-                      }`}
-                    >
-                      {position}
-                    </button>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          </div>
-          {/* Desktop: sidebar whose height is defined by the main pane, not its own content */}
-          <div className="hidden md:block relative w-20 flex-shrink-0 border-r border-border bg-muted/20">
-            <div className="absolute inset-0 overflow-y-auto">
-              <div className="p-3 grid grid-cols-1 gap-2">
-                {items.map((it, i) => {
-                  const status = statusByItem.get(it.uuid) ?? null;
-                  const isCurrent = i === currentIndex;
-                  const position = originalIndexByUuid.get(it.uuid);
-                  return (
-                    <Tooltip
-                      key={it.uuid}
-                      content={status ? ITEM_LIST_STATUS_TEXT[status] : null}
-                      contentStyle={status ? undefined : { display: "none" }}
-                      position="right"
-                    >
-                      <button
-                        onClick={() => navigateTo(i)}
-                        aria-label={`Case ${position}${status ? ` (${status})` : ""}`}
-                        className={`h-10 w-full rounded-md border text-sm font-medium transition-colors cursor-pointer flex items-center justify-center ${
-                          isCurrent
-                            ? "border-foreground bg-foreground text-background"
-                            : status
-                              ? ITEM_LIST_STATUS_CLASS[status]
-                              : "border-border bg-background text-foreground hover:bg-muted/50"
-                        }`}
-                      >
-                        {position}
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-y-auto md:overflow-hidden scroll-pt-28">
-            {!currentItem ? (
-              <div className="flex items-center justify-center h-full p-8 text-sm text-muted-foreground w-full">
-                {filterActive
-                  ? "No cases match this filter."
-                  : "No cases in this job."}
-              </div>
-            ) : (
-              <JobItemColumns
-                taskType={data.task.type}
-                canResize={!isAdmin}
-                leftHasOwnPadding={itemPaneHasOwnPadding(data.task.type)}
-                rightRef={evaluatorsPaneRef}
-                left={<ItemPane item={currentItem} taskType={data.task.type} />}
-                right={
-                  <EvaluatorsPane
-                    evaluators={evaluators}
-                    item={currentItem}
-                    fields={fields}
-                    setField={setField}
-                    readOnly={isAdmin}
-                    commentsEnabled={commentsEnabled}
-                    showRatingScores={showRatingScores}
-                    missingAnswerKeys={missingAnswerKeys}
-                    previewAnswerUuid={previewAnswerUuid}
-                    reasonsStillNeeded={reasonsStillNeeded}
-                    missingReasoningKeys={
-                      new Set(
-                        [...reasonsStillNeeded].filter((k) =>
-                          missingReasoningKeys.has(k),
-                        ),
-                      )
-                    }
-                    itemComment={itemComments[currentItem.uuid] ?? ""}
-                    onItemCommentChange={(s) =>
-                      setItemComments((prev) => ({
-                        ...prev,
-                        [currentItem.uuid]: s,
-                      }))
-                    }
-                  />
-                }
-              />
-            )}
-          </main>
-        </div>
-      </div>
+  const overlays = (
+    <>
+      <ItemListDrawer
+        open={listOpen}
+        onClose={() => setListOpen(false)}
+        list={itemList}
+        currentUuid={currentItem?.uuid}
+        statusOf={(uuid) => statusByItem.get(uuid) ?? null}
+        onPick={(uuid) => {
+          setListOpen(false);
+          navigateTo(uuid);
+        }}
+      />
       {introOpen && (
         <LabellingJobIntro
           kind={introKind(data)}
@@ -1679,10 +1469,10 @@ function AnnotateView({
             </h3>
             <p className="text-sm text-muted-foreground mt-1">
               {pendingNavReason === "discard"
-                ? "You made changes to this case but did not press Update. If you leave, those changes are discarded."
+                ? "You made changes to this item but did not press Update. If you leave, those changes are discarded."
                 : pendingNavReason === "reasoning"
-                  ? "This case cannot be saved yet because some labels still need reasoning. If you leave, your answers will not be saved."
-                  : "This case is not completely reviewed yet and a few questions are still unanswered. If you leave, your answers will not be saved."}
+                  ? "This item cannot be saved yet because some labels still need reasoning. If you leave, your answers will not be saved."
+                  : "This item is not completely reviewed yet and a few questions are still unanswered. If you leave, your answers will not be saved."}
             </p>
             <div className="mt-5 flex items-center justify-end gap-2 md:gap-3">
               <button
@@ -1710,9 +1500,273 @@ function AnnotateView({
           </div>
         </div>
       )}
+    </>
+  );
+
+  const valueFilterRow = showValueFilter && (
+    <div className="border-b border-border px-4 md:px-6 py-2.5 flex items-center gap-2 flex-wrap">
+      <ItemValueFilter
+        evaluators={data.evaluators}
+        filters={valueFilters}
+        onChange={onValueFilterChange}
+      />
+    </div>
+  );
+
+  if (isPhone) {
+    const questionCount = progress?.questions.length ?? 0;
+    const answered = progress?.answeredCount ?? 0;
+    const left = questionCount - answered;
+    // Someone only reading did not give the answers, so they see "the" answers;
+    // the labeller sees their own labels.
+    const askLabel = isAdmin
+      ? "See the answers"
+      : cur && itemCompleted(cur)
+        ? "See your labels"
+        : answered > 0 && left > 0
+          ? "Continue labelling"
+          : "Label this item";
+    return (
+      <div className={`${wrapperClass} relative`}>
+        <PhoneTopBar
+          title={data.task.name}
+          positionText={positionText}
+          completed={isCompleted}
+          listButton={listButton("w-11")}
+          onInfo={() => setInfoOpen(true)}
+        />
+        {!isAdmin && (
+          <GreenBar
+            label="Items done"
+            done={itemsDone}
+            total={items.length}
+            className="h-1 shrink-0"
+          />
+        )}
+        {valueFilterRow}
+        {currentItem && (
+          <ItemDetailsBlock
+            key={currentItem.uuid}
+            payload={currentItem.payload}
+            metadata={currentItem.metadata}
+            columns={1}
+          />
+        )}
+        {/* The UI and JSON switch has no use on a phone screen. */}
+        <main
+          ref={phoneMainRef}
+          className="flex-1 min-h-0 overflow-y-auto [&_[data-view-toggle]]:hidden"
+        >
+          {!currentItem ? (
+            <div className="p-8 text-sm text-center text-muted-foreground">
+              {emptyText}
+            </div>
+          ) : (
+            <div
+              data-tutorial="job-item"
+              className={
+                itemPaneHasOwnPadding(data.task.type) ? "px-4 pb-8" : "p-4 pb-8"
+              }
+            >
+              <ItemPane item={currentItem} taskType={data.task.type} />
+            </div>
+          )}
+        </main>
+        {currentItem && progress && (
+          <PhoneQuestionsPanel
+            expanded={questionsUp}
+            onExpand={() => setQuestionsUp(true)}
+            onCollapse={() => setQuestionsUp(false)}
+            answered={answered}
+            total={questionCount}
+            answeredFlags={progress.questions.map(progress.looksAnswered)}
+            error={topError}
+            itemKey={currentItem.uuid}
+            footer={
+              <PhoneFooter
+                onPrev={() => prevItem && navigateTo(prevItem.uuid)}
+                onNext={() => nextItem && navigateTo(nextItem.uuid)}
+                prevDisabled={!prevItem}
+                nextDisabled={!nextItem}
+                main={
+                  questionsUp ? (
+                    (saveButton(PHONE_MAIN_BUTTON) ?? <div className="flex-1" />)
+                  ) : (
+                    <button
+                      type="button"
+                      data-tutorial="job-answer"
+                      onClick={() => setQuestionsUp(true)}
+                      className={PHONE_MAIN_BUTTON}
+                    >
+                      {askLabel}
+                    </button>
+                  )
+                }
+              />
+            }
+          >
+            <div ref={evaluatorsPaneRef}>{evaluatorsPane(true)}</div>
+          </PhoneQuestionsPanel>
+        )}
+        <JobInfoSheet
+          open={infoOpen}
+          onClose={() => setInfoOpen(false)}
+          labeller={data.annotator.name}
+          itemCount={items.length}
+          createdAt={data.job.created_at}
+          onHowItWorks={() => {
+            setInfoOpen(false);
+            setIntroOpen(true);
+          }}
+        />
+        {overlays}
+      </div>
+    );
+  }
+
+  return (
+    <div className={wrapperClass}>
+      {!isAdmin && (
+        <div className="px-6 pt-6 pb-3 shrink-0 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <h1 className="text-xl font-semibold truncate">{data.task.name}</h1>
+            {isCompleted && <CompletedPill />}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIntroOpen(true)}
+              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+            >
+              How this works
+            </button>
+            <JobInfoButton
+              labeller={data.annotator.name}
+              itemCount={items.length}
+              createdAt={data.job.created_at}
+            />
+          </div>
+        </div>
+      )}
+      <div
+        className={
+          isAdmin
+            ? "contents"
+            : "flex-1 min-h-0 flex flex-col overflow-hidden border border-border rounded-xl mx-6 mb-6"
+        }
+      >
+        {!isAdmin && (
+          <GreenBar
+            label="Items done"
+            done={itemsDone}
+            total={items.length}
+            className="h-1 shrink-0"
+          />
+        )}
+        <header className="border-b border-border px-6 py-3 grid grid-cols-3 items-center gap-4">
+          <div className="min-w-0 flex items-center gap-3">
+            {currentItem && (
+              <h2 className="text-sm font-semibold truncate">
+                {itemNameOf(currentItem.payload) || "Item"}
+              </h2>
+            )}
+          </div>
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            <button
+              onClick={() => prevItem && navigateTo(prevItem.uuid)}
+              disabled={!prevItem}
+              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <span className="text-sm text-muted-foreground tabular-nums px-2">
+              {positionText}
+            </span>
+            <button
+              onClick={() => nextItem && navigateTo(nextItem.uuid)}
+              disabled={!nextItem}
+              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background hover:bg-muted/50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
+          <div className="flex justify-end">
+            {saveButton(
+              "h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+            )}
+          </div>
+        </header>
+
+        {valueFilterRow}
+
+        {topError && <ErrorNote className="mx-6 mt-3">{topError}</ErrorNote>}
+
+        <div className="flex-1 flex min-h-0">
+          {/* Height comes from the main pane, not from its own content. */}
+          <div className="relative w-20 flex-shrink-0 border-r border-border bg-muted/20">
+            <div className="absolute inset-0 overflow-y-auto">
+              <div className="p-3 grid grid-cols-1 gap-2">
+                {listButton()}
+                {shown.map((it) => {
+                  const status = statusByItem.get(it.uuid) ?? null;
+                  const isCurrent = it.uuid === currentItem?.uuid;
+                  const position = itemList.numberOf(it.uuid);
+                  return (
+                    <Tooltip
+                      key={it.uuid}
+                      content={status ? ITEM_LIST_STATUS_TEXT[status] : null}
+                      position="right"
+                    >
+                      <button
+                        onClick={() => navigateTo(it.uuid)}
+                        aria-label={`Item ${position}${status ? ` (${status})` : ""}`}
+                        className={`h-10 w-full rounded-md border text-sm font-medium transition-colors cursor-pointer flex items-center justify-center ${
+                          isCurrent
+                            ? "border-foreground bg-foreground text-background"
+                            : status
+                              ? TILE_STATUS_CLASS[status]
+                              : "border-border bg-background text-foreground hover:bg-muted/50"
+                        }`}
+                      >
+                        {position}
+                      </button>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <main className="flex-1 flex min-h-0 overflow-hidden">
+            {!currentItem ? (
+              <div className="flex items-center justify-center h-full p-8 text-sm text-muted-foreground w-full">
+                {emptyText}
+              </div>
+            ) : (
+              <JobItemColumns
+                taskType={data.task.type}
+                canResize={!isAdmin}
+                leftHasOwnPadding={itemPaneHasOwnPadding(data.task.type)}
+                rightRef={evaluatorsPaneRef}
+                leftTop={
+                  <ItemDetailsBlock
+                    key={currentItem.uuid}
+                    payload={currentItem.payload}
+                    metadata={currentItem.metadata}
+                  />
+                }
+                left={<ItemPane item={currentItem} taskType={data.task.type} />}
+                right={evaluatorsPane(false)}
+              />
+            )}
+          </main>
+        </div>
+      </div>
+      {overlays}
     </div>
   );
 }
+
 
 /**
  * Whether an item pane draws its own padding. The conversation renderer
@@ -1757,6 +1811,7 @@ export function ItemPane({
 }
 
 function EvaluatorsPane({
+  phone,
   evaluators,
   item,
   fields,
@@ -1771,6 +1826,8 @@ function EvaluatorsPane({
   itemComment,
   onItemCommentChange,
 }: {
+  /** The phone layout: questions in the panel at the bottom of the screen. */
+  phone: boolean;
   evaluators: Evaluator[];
   item: Item;
   fields: Record<FieldKey, FieldValue>;
@@ -1815,12 +1872,13 @@ function EvaluatorsPane({
           {trimmedComment}
         </p>
       ) : (
-        <textarea
+        <AutoGrowTextarea
           value={itemComment}
           onChange={(e) => onItemCommentChange(e.target.value)}
-          placeholder="Add any notes about this case"
-          rows={2}
-          className="w-full text-sm rounded-md border border-border bg-background px-3 py-2 resize-y focus:outline-none focus:ring-2 focus:ring-foreground/20"
+          placeholder="Add any notes about this item"
+          className={`w-full rounded-md border border-border bg-background px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-foreground/20 ${
+            phone ? "text-[15px]" : "text-sm"
+          }`}
         />
       )}
     </div>
@@ -1829,11 +1887,6 @@ function EvaluatorsPane({
   if (evaluators.length === 0) {
     return (
       <div className="space-y-3">
-        <ItemDetailsBlock
-          heading="Case details"
-          payload={item.payload}
-          metadata={item.metadata}
-        />
         {commentBlock}
         <div className="border border-border rounded-xl p-4 text-sm text-muted-foreground">
           No evaluators are attached to this task.
@@ -1867,12 +1920,17 @@ function EvaluatorsPane({
     reasonsStillNeeded,
     previewAnswerUuid,
   );
-  const showGuidance = !readOnly && questions.length > 0;
+  // A phone shows how many are answered in the panel's own header.
+  const showGuidance = !phone && !readOnly && questions.length > 0;
   // The outline on the first question left is what says where to answer.
   const nextQuestion = questions.find((ev) => !looksAnswered(ev));
 
   return (
-    <div className="space-y-3 pb-4 md:pb-6">
+    <div
+      className={
+        phone && !readOnly ? "pb-2" : `space-y-3 ${phone ? "pb-2" : "pb-4 md:pb-6"}`
+      }
+    >
       {showGuidance && (
         <div
           data-tutorial="job-progress"
@@ -1939,11 +1997,6 @@ function EvaluatorsPane({
           </div>
         </div>
       )}
-      <ItemDetailsBlock
-        heading="Case details"
-        payload={item.payload}
-        metadata={item.metadata}
-      />
       {readOnly && commentBlock}
       {forItem.map((ev) => {
         const k = fieldKey(item.uuid, ev.uuid);
@@ -2027,9 +2080,16 @@ function EvaluatorsPane({
         }
         const showPreview = previewAnswerUuid === ev.uuid && !hasFieldValue(f);
         return (
-          <div key={k} id={`question-${ev.uuid}`}>
+          <div
+            key={k}
+            id={`question-${ev.uuid}`}
+            className={
+              phone ? "py-4 border-t border-border first:border-t-0 first:pt-1" : ""
+            }
+          >
             <EvaluatorVerdictCard
               mode="write"
+              layout={phone ? "phone" : "card"}
               name={ev.name}
               isOptional={ev.is_optional === true}
               description={ev.description}
@@ -2039,7 +2099,7 @@ function EvaluatorsPane({
                 answered: looksAnswered(ev),
               }}
               answerMissing={missingAnswerKeys.has(k)}
-              isNextQuestion={ev === nextQuestion}
+              isNextQuestion={!phone && ev === nextQuestion}
               outputType={outputType}
               evaluatorUuid={ev.uuid}
               scaleMin={scaleMin}
@@ -2066,7 +2126,11 @@ function EvaluatorsPane({
           </div>
         );
       })}
-      {!readOnly && commentBlock && <div className="pt-1">{commentBlock}</div>}
+      {!readOnly && commentBlock && (
+        <div className={phone ? "pt-4 border-t border-border" : "pt-1"}>
+          {commentBlock}
+        </div>
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ const MAX_PERCENT = 70;
 
 /**
  * The item on the left and the evaluators on the right of a labelling job,
- * each scrolling on its own. Stacked on a phone. A labeller can drag the
+ * each scrolling on its own, on a laptop (a phone has its own layout). A labeller can drag the
  * divider between them; someone only reading gets fixed widths and no divider.
  */
 export function JobItemColumns({
@@ -18,6 +18,7 @@ export function JobItemColumns({
   canResize,
   leftHasOwnPadding,
   left,
+  leftTop,
   right,
   rightRef,
 }: {
@@ -25,6 +26,8 @@ export function JobItemColumns({
   canResize: boolean;
   leftHasOwnPadding: boolean;
   left: ReactNode;
+  /** Drawn across the top of the left column, above its scrolling content. */
+  leftTop?: ReactNode;
   right: ReactNode;
   rightRef: Ref<HTMLDivElement>;
 }) {
@@ -47,12 +50,15 @@ export function JobItemColumns({
 
   return (
     <>
-      <div
-        className={`${leftWidth} md:min-h-0 md:overflow-y-auto px-4 md:px-6 ${
-          leftHasOwnPadding ? "pb-4 md:pb-6" : "py-4 md:py-6"
-        }`}
-      >
-        <div data-tutorial="job-item">{left}</div>
+      <div className={`${leftWidth} min-h-0 flex flex-col`}>
+        {leftTop}
+        <div
+          className={`flex-1 min-h-0 overflow-y-auto px-6 ${
+            leftHasOwnPadding ? "pb-6" : "py-6"
+          }`}
+        >
+          <div data-tutorial="job-item">{left}</div>
+        </div>
       </div>
       {canResize && (
         <ResizeHandle onMouseDown={startDrag} label="Resize the columns" />
@@ -64,7 +70,7 @@ export function JobItemColumns({
             ? ({ "--right-column-width": `${percent}%` } as CSSProperties)
             : undefined
         }
-        className={`${rightWidth} md:min-h-0 md:overflow-y-auto md:scroll-pt-28 p-4 md:p-6`}
+        className={`${rightWidth} min-h-0 overflow-y-auto scroll-pt-28 p-6`}
       >
         {right}
       </div>

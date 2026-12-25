@@ -22,8 +22,10 @@ const build = (
     onPreviewAnswer: jest.fn(),
     kind: "llm",
     hasItemDetails: false,
+    hasItemList: false,
     questions: [binary],
     commentsEnabled: false,
+    onPhone: false,
     ...overrides,
   }).steps;
 const titles = (steps: ReturnType<typeof build>) => steps.map((s) => s.title);
@@ -36,8 +38,10 @@ describe("buildLabellingJobTour", () => {
         onPreviewAnswer: jest.fn(),
         kind: "llm",
         hasItemDetails: false,
+        hasItemList: false,
         questions: [],
         commentsEnabled: false,
+        onPhone: false,
       }).id;
     expect(id("a")).toBe("labelling-job:a");
     expect(id("a")).not.toBe(id("b"));
@@ -50,8 +54,10 @@ describe("buildLabellingJobTour", () => {
         onPreviewAnswer: jest.fn(),
         kind: "llm",
         hasItemDetails: false,
+        hasItemList: false,
         questions: [],
         commentsEnabled: false,
+        onPhone: false,
       }),
     ).toMatchObject({ showStepCount: true, allowBack: true });
   });
@@ -65,12 +71,34 @@ describe("buildLabellingJobTour", () => {
     ]);
   });
 
-  it("adds Item details and comments only when they are there", () => {
-    const steps = titles(
-      build({ hasItemDetails: true, commentsEnabled: true }),
+  it("adds the list of items, Item details and comments only when they are there", () => {
+    expect(titles(build())).not.toContain("See all items");
+    expect(titles(build())).not.toContain("Item details");
+    const steps = build({
+      hasItemList: true,
+      hasItemDetails: true,
+      commentsEnabled: true,
+    });
+    expect(titles(steps).slice(0, 3)).toEqual([
+      "Read the conversation",
+      "See all items",
+      "Item details",
+    ]);
+    expect(steps[1]).toMatchObject({
+      anchor: '[data-tutorial="job-item-list"]',
+      side: "right",
+      description:
+        "Click this to open the list of items. You can search it, and show only the items you have not finished.",
+    });
+    expect(steps[2]).toMatchObject({
+      anchor: '[data-tutorial="item-details"]',
+      side: "bottom",
+      description: "Click to see more about the item",
+    });
+    expect(steps.find((s) => s.title === "Leave a comment")?.description).toBe(
+      "Add any notes about the item here",
     );
-    expect(steps).toContain("Case details");
-    expect(steps).toContain("Leave a comment");
+    expect(titles(steps)).not.toContain("Label this item");
   });
 
   it("shows choices and scores separately when a job has both, on the first of each", () => {
@@ -158,22 +186,102 @@ describe("buildLabellingJobTour", () => {
     ).toBe("bottom");
   });
 
-  it("points at the bars at the bottom of a phone, with no numbers to click", () => {
-    window.matchMedia = jest.fn(() => ({ matches: true })) as never;
-    try {
-      const steps = build({ questions: [binary, rating] });
-      const progress = steps.find((s) => s.title === "Check your progress");
-      expect(progress).toMatchObject({
-        anchor: '[data-tutorial="job-progress-phone"]',
-        side: "top",
-        description: "This bar fills as you answer",
+  it("on a phone, says Tap, opens the questions first, and points at the same progress bar with no numbers to click", () => {
+    const steps = build({
+      onPhone: true,
+      hasItemList: true,
+      hasItemDetails: true,
+      commentsEnabled: true,
+      questions: [{ ...binary, reasoningMode: "optional" }, rating],
+    });
+    expect(titles(steps)).toEqual([
+      "Read the conversation",
+      "See all items",
+      "Item details",
+      "Label this item",
+      "Binary questions",
+      "Rating questions",
+      "Add a reason",
+      "Leave a comment",
+      "Check your progress",
+      "Submit your answers",
+    ]);
+    const step = (title: string) => steps.find((s) => s.title === title)!;
+    expect(step("See all items")).toMatchObject({
+      side: "bottom",
+      description:
+        "Tap this to open the list of items. You can search it, and show only the items you have not finished.",
+    });
+    expect(step("Item details").description).toBe(
+      "Tap to see more about the item",
+    );
+    expect(step("Label this item")).toMatchObject({
+      anchor: '[data-tutorial="job-answer"]',
+      side: "top",
+      description:
+        "Tap this to open the questions. The end of the conversation stays in view above them.",
+    });
+    expect(step("Binary questions").description).toBe(
+      'Tap <span class="inline-flex items-center px-1.5 rounded border border-border bg-background text-xs font-medium text-foreground">Correct</span> or <span class="inline-flex items-center px-1.5 rounded border border-border bg-background text-xs font-medium text-foreground">Wrong</span>. Tap it again to unselect it.',
+    );
+    expect(step("Rating questions").description).toBe(
+      "Tap the right rating. Tap it again to unselect it.",
+    );
+    for (const t of [
+      "Binary questions",
+      "Rating questions",
+      "Add a reason",
+      "Leave a comment",
+    ])
+      expect(step(t).side).toBe("top");
+    expect(step("Check your progress")).toMatchObject({
+      anchor: '[data-tutorial="job-progress"]',
+      side: "bottom",
+      description: "This bar fills as you answer",
+    });
+    expect(step("Submit your answers")).toMatchObject({
+      side: "top",
+      description: "Tap this to submit your answers and go to the next item",
+    });
+  });
+
+  it("opens the questions on a phone for every step that points inside them, and never on a computer", async () => {
+    const run = async (onPhone: boolean) => {
+      const onShowQuestions = jest.fn();
+      const steps = build({
+        onPhone,
+        onShowQuestions,
+        hasItemList: true,
+        hasItemDetails: true,
+        commentsEnabled: true,
+        questions: [{ ...binary, reasoningMode: "optional" }, rating],
       });
-      expect(
-        steps.find((s) => s.anchor === '[data-tutorial="job-save"]')?.side,
-      ).toBe("top");
-    } finally {
-      delete (window as { matchMedia?: unknown }).matchMedia;
-    }
+      const opened: string[] = [];
+      for (const s of steps) {
+        onShowQuestions.mockClear();
+        await s.prepare?.();
+        if (onShowQuestions.mock.calls.length) opened.push(s.title);
+      }
+      return opened;
+    };
+    expect(await run(true)).toEqual([
+      "Binary questions",
+      "Rating questions",
+      "Add a reason",
+      "Leave a comment",
+      "Check your progress",
+    ]);
+    expect(await run(false)).toEqual([]);
+  });
+
+  it("closes the questions on a phone when the Answer the questions card is shown, so its button is there", async () => {
+    const onHideQuestions = jest.fn();
+    const steps = build({ onPhone: true, onHideQuestions });
+    const answer = steps.find((s) => s.title === "Label this item")!;
+    await answer.prepare?.();
+    expect(onHideQuestions).toHaveBeenCalledTimes(1);
+    for (const s of steps.filter((s) => s !== answer)) await s.prepare?.();
+    expect(onHideQuestions).toHaveBeenCalledTimes(1);
   });
 
   it("leaves reasons out when every question hides them", () => {
@@ -200,7 +308,7 @@ describe("buildLabellingJobTour", () => {
       "<strong>Expected answer</strong>",
     );
     expect(build().at(-1)?.description).toBe(
-      "Press this to submit your answers and go to the next case",
+      "Press this to submit your answers and go to the next item",
     );
   });
 

@@ -3,7 +3,7 @@
 import { ratingRank } from "@/lib/ratingRank";
 import type { ReasoningMode } from "@/lib/orgs";
 import { Tooltip } from "@/components/Tooltip";
-import { ErrorNote } from "@/components/ui";
+import { AutoGrowTextarea, ErrorNote } from "@/components/ui";
 
 // Single source of truth for the per-evaluator card surface used in:
 //
@@ -134,6 +134,9 @@ type WriteProps = CommonProps & {
   reasoningMissing?: boolean;
   /** False shows each rating option by name alone. */
   showRatingScores?: boolean;
+  /** "phone" draws the question as a plain block with larger options, for the
+   *  labelling page on a phone. */
+  layout?: "card" | "phone";
 };
 
 export type EvaluatorVerdictCardProps = ReadProps | WriteProps;
@@ -217,6 +220,35 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
   } | null>(null);
 
   const surface = evaluatorCardSurfaceClass(tone);
+  const phone = props.mode === "write" && props.layout === "phone";
+  // On a phone every numbered question has its circle, and everything under
+  // the name lines up with the name, past the circle.
+  const showCircle =
+    !!props.question && (phone || props.question.total > 1);
+  const indent = phone && showCircle ? "ml-[34px]" : "";
+  const optionalPill = props.isOptional && (
+    <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-md border border-border bg-muted/40 text-muted-foreground whitespace-nowrap font-medium">
+      Optional
+    </span>
+  );
+  const circle = showCircle && props.question && (
+    <span
+      aria-label={`Question ${props.question.number} of ${props.question.total}`}
+      className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold ${
+        props.question.answered
+          ? "bg-foreground text-background"
+          : phone
+            ? `border-[1.5px] bg-background ${
+                props.answerMissing
+                  ? "border-red-500 text-red-600 dark:text-red-400"
+                  : "border-foreground/30 text-muted-foreground"
+              }`
+            : "border border-foreground/30 bg-background text-foreground"
+      }`}
+    >
+      {props.question.number}
+    </span>
+  );
 
   // The span is what shortens a long name with an ellipsis, so it is the one
   // to measure: `ref` goes on it whether the name inside is a button or plain
@@ -234,32 +266,89 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
     </span>
   );
 
+  const writeBody = props.mode === "write" && (
+    <>
+      <WriteControls
+        outputType={props.outputType}
+        scaleMin={props.scaleMin}
+        scaleMax={props.scaleMax}
+        value={props.value}
+        onChange={(v) => props.onValueChange?.(v)}
+        disabled={props.disabled}
+        trueLabel={props.trueLabel}
+        falseLabel={props.falseLabel}
+        trueDescription={props.trueDescription}
+        falseDescription={props.falseDescription}
+        binaryScale={props.binaryScale}
+        ratingScale={props.ratingScale}
+        showRatingScores={props.showRatingScores}
+        phone={phone}
+      />
+      {hasVariables && (
+        <VariableValuesBlock values={props.variableValues!} />
+      )}
+      {props.reasoningMode !== "hidden" && (
+        <WriteReasoning
+          value={props.comment ?? ""}
+          onChange={(s) => props.onCommentChange?.(s)}
+          disabled={props.disabled}
+          required={props.reasoningMode === "required"}
+          missing={props.reasoningMissing}
+          answered={props.value !== undefined && props.value !== null}
+        />
+      )}
+    </>
+  );
+
   return (
     <div
-      className={`${surface} p-3 space-y-3 ${
-        props.answerMissing
-          ? "ring-2 ring-red-500"
-          : props.isNextQuestion
-            ? "ring-2 ring-foreground/60"
+      className={`space-y-3 ${
+        phone
+          ? props.answerMissing
+            ? "ring-2 ring-red-500 rounded-xl p-3 -mx-3"
             : ""
+          : `${surface} p-3 ${
+              props.answerMissing
+                ? "ring-2 ring-red-500"
+                : props.isNextQuestion
+                  ? "ring-2 ring-foreground/60"
+                  : ""
+            }`
       }`}
     >
-      {/* Header: name + verdict pill + toggle on one row; description
-          on its own row below so it can use the full card width. */}
+      {phone ? (
+        // On a phone the name wraps rather than being cut short.
+        <div className="space-y-1">
+          <div className="flex items-start gap-2.5">
+            {circle}
+            <span className="min-w-0 mt-px text-base leading-[22px] font-semibold break-words">
+              {props.name}
+              {props.versionLabel && (
+                <span className="ml-2 align-[2px] font-mono text-[10px] px-1.5 py-0.5 rounded-md border border-foreground/20 bg-background text-foreground whitespace-nowrap">
+                  {props.versionLabel}
+                </span>
+              )}
+              {optionalPill && (
+                <span className="ml-2 inline-block align-[2px]">
+                  {optionalPill}
+                </span>
+              )}
+            </span>
+          </div>
+          {props.description && (
+            <p
+              className={`${indent} text-sm text-muted-foreground whitespace-normal break-words`}
+            >
+              {props.description}
+            </p>
+          )}
+        </div>
+      ) : (
+      /* Header: name + verdict pill + toggle on one row; description
+          on its own row below so it can use the full card width. */
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          {props.question && props.question.total > 1 && (
-            <span
-              aria-label={`Question ${props.question.number} of ${props.question.total}`}
-              className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold ${
-                props.question.answered
-                  ? "bg-foreground text-background"
-                  : "border border-foreground/30 bg-background text-foreground"
-              }`}
-            >
-              {props.question.number}
-            </span>
-          )}
+          {circle}
           {/* Name and version pill on one line. A long name is shortened
               with an ellipsis so the version pill always stays whole: it
               used to be clipped mid-character by a sideways scroll box
@@ -285,11 +374,7 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
                 {props.versionLabel}
               </span>
             )}
-            {props.isOptional && (
-              <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-md border border-border bg-muted/40 text-muted-foreground whitespace-nowrap font-medium">
-                Optional
-              </span>
-            )}
+            {optionalPill}
           </div>
           <div
             className="flex-shrink-0 flex items-center gap-1.5"
@@ -335,42 +420,18 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
           </p>
         )}
       </div>
+      )}
 
-      {props.mode === "write" && (
-        <>
-          <WriteControls
-            outputType={props.outputType}
-            scaleMin={props.scaleMin}
-            scaleMax={props.scaleMax}
-            value={props.value}
-            onChange={(v) => props.onValueChange?.(v)}
-            disabled={props.disabled}
-            trueLabel={props.trueLabel}
-            falseLabel={props.falseLabel}
-            trueDescription={props.trueDescription}
-            falseDescription={props.falseDescription}
-            binaryScale={props.binaryScale}
-            ratingScale={props.ratingScale}
-            showRatingScores={props.showRatingScores}
-          />
-          {hasVariables && (
-            <VariableValuesBlock values={props.variableValues!} />
-          )}
-          {props.reasoningMode !== "hidden" && (
-            <WriteReasoning
-              value={props.comment ?? ""}
-              onChange={(s) => props.onCommentChange?.(s)}
-              disabled={props.disabled}
-              required={props.reasoningMode === "required"}
-              missing={props.reasoningMissing}
-              answered={props.value !== undefined && props.value !== null}
-            />
-          )}
-        </>
+      {phone ? (
+        <div className={`space-y-3 ${indent}`}>{writeBody}</div>
+      ) : (
+        writeBody
       )}
 
       {props.answerMissing && (
-        <p className="text-xs font-medium text-red-600 dark:text-red-400">
+        <p
+          className={`${indent} text-xs font-medium text-red-600 dark:text-red-400`}
+        >
           This question needs an answer
         </p>
       )}
@@ -570,6 +631,7 @@ function WriteControls({
   binaryScale,
   ratingScale,
   showRatingScores = true,
+  phone = false,
 }: {
   outputType: EvaluatorOutputType;
   scaleMin?: number;
@@ -584,10 +646,33 @@ function WriteControls({
   binaryScale?: readonly BinaryScaleEntryLike[] | null;
   ratingScale?: readonly RatingOption[] | null;
   showRatingScores?: boolean;
+  phone?: boolean;
 }) {
   if (outputType === "binary") {
     const trueText = trueDescription?.trim() || null;
     const falseText = falseDescription?.trim() || null;
+    if (phone)
+      return (
+        <PhoneOptions
+          disabled={disabled}
+          options={binaryValues(binaryScale).map((option) => {
+            const active = value === option;
+            const color =
+              answerColor({ match: option, binaryScale }) ??
+              (option ? "green" : "red");
+            return {
+              key: String(option),
+              active,
+              activeClass: OPTION_COLORS[color].solid,
+              label:
+                (option ? trueLabel : falseLabel)?.trim() ||
+                defaultBinaryLabel(option),
+              description: option ? trueText : falseText,
+              onClick: () => onChange(active ? null : option),
+            };
+          })}
+        />
+      );
     // Only widen the buttons when there is a rubric to show. Evaluators
     // without descriptions keep the original compact pair.
     const described = !!(trueText || falseText);
@@ -667,6 +752,29 @@ function WriteControls({
   // Any level carrying a rubric switches the whole row to the wider,
   // left-aligned layout so every option lines up.
   const described = !!ratingScale?.some((e) => e.description?.trim());
+  // The picked level wears the same colour the read view gives it.
+  const activeClassFor = (n: number) => {
+    const tone = readVerdictTone({ score: n, scaleMin, scaleMax, ratingScale });
+    return tone === "neutral" ? "" : OPTION_COLORS[tone].solid;
+  };
+  if (phone)
+    return (
+      <PhoneOptions
+        disabled={disabled}
+        options={options.map(({ value: n, name, description }) => {
+          const active = value === n;
+          return {
+            key: String(n),
+            active,
+            activeClass: activeClassFor(n),
+            label: name?.trim() ?? "",
+            score: namesOnly ? undefined : n,
+            description: description?.trim() || null,
+            onClick: () => onChange(active ? null : n),
+          };
+        })}
+      />
+    );
   return (
     <div className="@container">
       <div
@@ -680,15 +788,7 @@ function WriteControls({
           const active = value === n;
           const label = name?.trim() || null;
           const text = description?.trim() || null;
-          // The picked level wears the same colour the read view gives it.
-          const tone = readVerdictTone({
-            score: n,
-            scaleMin,
-            scaleMax,
-            ratingScale,
-          });
-          const activeClass =
-            tone === "neutral" ? "" : OPTION_COLORS[tone].solid;
+          const activeClass = activeClassFor(n);
           return (
             <PickedOptionTooltip
               key={n}
@@ -748,6 +848,113 @@ function WriteControls({
   );
 }
 
+type PhoneOption = {
+  key: string;
+  active: boolean;
+  /** The picked option's colour, chosen the same way as on a computer. */
+  activeClass: string;
+  label: string;
+  /** A rating's number, drawn above its name. Absent when only names show. */
+  score?: number;
+  description?: string | null;
+  onClick: () => void;
+};
+
+/** A question's options on a phone: big buttons side by side, one per line
+ *  when a label is long, an option has a description or more than three
+ *  options show only their names, and five to a row when a long rating shows
+ *  its scores. */
+function PhoneOptions({
+  options,
+  disabled,
+}: {
+  options: PhoneOption[];
+  disabled?: boolean;
+}) {
+  // More than three names side by side do not fit a phone's width.
+  const shownByName = options.some((o) => o.score === undefined);
+  const stack =
+    options.some((o) => o.description || o.label.length > 14) ||
+    (shownByName && options.length > 3);
+  // Scores sit above their names in narrow buttons, five to a row.
+  const wrap =
+    !stack &&
+    options.length > 5 &&
+    options.every((o) => o.score !== undefined);
+  return (
+    <div
+      className={`flex gap-2 ${stack ? "flex-col" : wrap ? "flex-wrap" : ""}`}
+    >
+      {options.map((o) => {
+        const scoreOnTop = !stack && o.score !== undefined;
+        const title =
+          stack && o.score !== undefined
+            ? o.label
+              ? `${o.score} · ${o.label}`
+              : String(o.score)
+            : o.label;
+        return (
+          <PickedOptionTooltip
+            key={o.key}
+            picked={o.active && !disabled}
+            className={`flex min-w-0 ${
+              wrap ? "basis-[calc(20%-6.4px)]" : stack ? "" : "flex-1"
+            }`}
+          >
+            <button
+              type="button"
+              disabled={disabled}
+              aria-pressed={o.active}
+              onClick={o.onClick}
+              className={`w-full min-h-[46px] rounded-xl border text-[15px] leading-5 font-medium flex flex-col justify-center gap-0.5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${
+                stack
+                  ? "items-start text-left px-3.5 py-2.5 break-words"
+                  : // A name too long for a narrow phone wraps inside its own
+                    // button rather than running into the next one.
+                    `items-center text-center whitespace-normal break-words ${
+                      scoreOnTop ? "px-0.5 py-1.5" : "px-2 py-2.5"
+                    }`
+              } ${
+                o.active
+                  ? o.activeClass
+                  : "border-foreground/20 bg-background text-foreground hover:bg-muted/50"
+              }`}
+            >
+              {scoreOnTop ? (
+                <>
+                  <span className="text-base font-semibold">{o.score}</span>
+                  {o.label && (
+                    <span
+                      className={`text-[11px] leading-[14px] font-normal whitespace-normal ${
+                        o.active ? "text-white/85" : "text-muted-foreground"
+                      }`}
+                    >
+                      {o.label}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className={o.description ? "font-semibold" : ""}>
+                  {title}
+                </span>
+              )}
+              {o.description && (
+                <span
+                  className={`text-[13px] leading-[18px] font-normal whitespace-pre-wrap ${
+                    o.active ? "text-white/85" : "text-muted-foreground"
+                  }`}
+                >
+                  {o.description}
+                </span>
+              )}
+            </button>
+          </PickedOptionTooltip>
+        );
+      })}
+    </div>
+  );
+}
+
 function VariableValuesBlock({ values }: { values: Record<string, string> }) {
   const names = Object.keys(values);
   return (
@@ -791,21 +998,21 @@ function WriteReasoning({
   if (!visible) return null;
   return (
     <div data-tutorial="reason-box" className="space-y-1.5">
-      <div className="text-xs font-medium text-muted-foreground">
+      {/* The same size as a question's help line: smaller is hard to read. */}
+      <div className="text-sm font-medium text-muted-foreground">
         Reasoning{disabled || required ? "" : " (optional)"}
       </div>
-      <textarea
+      <AutoGrowTextarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        placeholder={disabled ? "" : "Add your reasoning"}
-        rows={2}
-        className={`w-full text-sm rounded-md border bg-background px-3 py-2 resize-y focus:outline-none focus:ring-2 focus:ring-foreground/20 disabled:opacity-60 ${
+        placeholder={disabled ? "" : "Why did you pick this answer? This helps reviewers understand your choice and settle disagreements"}
+        className={`block w-full text-sm rounded-md border bg-background px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-foreground/20 disabled:opacity-60 ${
           hasBeenHidden ? "reason-box-appear " : ""
         }${missing ? "border-red-500" : "border-border"}`}
       />
       {missing && (
-        <p className="text-xs text-red-500">
+        <p className="text-sm text-red-500">
           Add your reasoning for this score
         </p>
       )}

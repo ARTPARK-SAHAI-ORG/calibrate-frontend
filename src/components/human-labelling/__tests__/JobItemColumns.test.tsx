@@ -60,10 +60,30 @@ describe("JobItemColumns", () => {
     expect(window.localStorage.getItem(KEY)).toBe("50");
   });
 
+  // The column holding the item: above its scrolling box.
+  const leftColumn = () =>
+    screen.getByText("the item").closest("[data-tutorial]")!.parentElement!
+      .parentElement;
+
+  it("draws what it is given across the top of the left column, above the item", () => {
+    render(
+      <JobItemColumns
+        taskType="llm"
+        canResize={false}
+        leftHasOwnPadding
+        leftTop={<div>the bar</div>}
+        left={<div>the item</div>}
+        right={<div>the questions</div>}
+        rightRef={createRef<HTMLDivElement>()}
+      />,
+    );
+    expect(leftColumn()!.firstChild).toHaveTextContent("the bar");
+  });
+
   it("draws no line on the left column when the divider is there", () => {
     draw("conversation", true);
     expect(
-      screen.getByText("the item").closest("[data-tutorial]")!.parentElement,
+      leftColumn(),
     ).not.toHaveClass("md:border-r");
   });
 
@@ -77,7 +97,7 @@ describe("JobItemColumns", () => {
       const rightRef = draw(type, false);
       expect(screen.queryByRole("separator")).not.toBeInTheDocument();
       expect(
-        screen.getByText("the item").closest("[data-tutorial]")!.parentElement,
+        leftColumn(),
       ).toHaveClass(left, "md:border-r");
       expect(rightRef.current).toHaveClass(right);
       expect(widthOf(rightRef.current)).toBeFalsy();

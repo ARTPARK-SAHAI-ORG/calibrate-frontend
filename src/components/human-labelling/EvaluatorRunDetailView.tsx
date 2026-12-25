@@ -1532,6 +1532,7 @@ export function ItemDetailPane({
             payload={item.payload}
             metadata={item.metadata}
             defaultOpen
+            columns={1}
           />
         </div>
       )}
@@ -1567,7 +1568,11 @@ export function ItemDetailPane({
           linkEvaluators={linkEvaluators}
           itemDetails={
             itemDetailsInOwnColumn ? null : (
-              <ItemDetailsBlock payload={item.payload} metadata={item.metadata} />
+              <ItemDetailsBlock
+                payload={item.payload}
+                metadata={item.metadata}
+                columns={1}
+              />
             )
           }
           hideAgreementGlyph={hideAgreementGlyph}

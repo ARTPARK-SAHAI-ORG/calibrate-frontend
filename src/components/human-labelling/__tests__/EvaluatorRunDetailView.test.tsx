@@ -2796,7 +2796,7 @@ describe("ItemDetailPane", () => {
       />,
     );
     expect(screen.getByTestId("item-pane")).toHaveTextContent("item-1");
-    expect(screen.getByRole("button", { name: "Item details" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View more details" })).toBeInTheDocument();
     expect(screen.getByText("Binary Evaluator")).toBeInTheDocument();
   });
 
@@ -2938,9 +2938,7 @@ describe("ItemDetailPane about column", () => {
   it("draws the description and the metadata in a column of their own", () => {
     renderPane({ description: "  Desc here  " }, [{ key: "source", value: "crm" }]);
     const pane = screen.getByTestId("item-detail-about-pane");
-    expect(within(pane).getByText("Description")).toBeInTheDocument();
     expect(within(pane).getByText("Desc here")).toBeInTheDocument();
-    expect(within(pane).getByText("Metadata")).toBeInTheDocument();
     expect(within(pane).getByText("source")).toBeInTheDocument();
     expect(within(pane).getByText("crm")).toBeInTheDocument();
   });
@@ -2949,14 +2947,14 @@ describe("ItemDetailPane about column", () => {
     renderPane({ description: "Desc here" });
     const pane = screen.getByTestId("item-detail-about-pane");
     expect(within(pane).getByText("Desc here")).toBeInTheDocument();
-    expect(screen.queryByText("Metadata")).not.toBeInTheDocument();
+    expect(pane.querySelector("dl")).toBeNull();
   });
 
   it("keeps the column for metadata alone", () => {
     renderPane({}, [{ key: "source", value: "crm" }]);
     const pane = screen.getByTestId("item-detail-about-pane");
     expect(within(pane).getByText("crm")).toBeInTheDocument();
-    expect(screen.queryByText("Description")).not.toBeInTheDocument();
+    expect(pane.querySelector("p")).toBeNull();
   });
 
   it.each([
@@ -2965,8 +2963,9 @@ describe("ItemDetailPane about column", () => {
   ])("draws no column for an item with %s", (_label, payload, metadata) => {
     renderPane(payload, metadata);
     expect(screen.queryByTestId("item-detail-about-pane")).not.toBeInTheDocument();
-    expect(screen.queryByText("Description")).not.toBeInTheDocument();
-    expect(screen.queryByText("Metadata")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "View more details" }),
+    ).not.toBeInTheDocument();
   });
 
   it("carries a snapshot's metadata onto the item", () => {
@@ -2981,7 +2980,7 @@ describe("ItemDetailPane about column", () => {
     expect(screen.queryByTestId("item-detail-about-pane")).not.toBeInTheDocument();
     const pane = screen.getByTestId("item-detail-left-pane").nextElementSibling as HTMLElement;
     expect(
-      within(pane).getByRole("button", { name: "Item details" }),
+      within(pane).getByRole("button", { name: "View more details" }),
     ).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Desc here")).not.toBeInTheDocument();
   });
@@ -2989,7 +2988,7 @@ describe("ItemDetailPane about column", () => {
   it("draws them only once when given a column", () => {
     renderPane({ description: "Desc here" }, [{ key: "source", value: "crm" }]);
     expect(screen.getAllByText("Desc here")).toHaveLength(1);
-    expect(screen.getAllByText("Metadata")).toHaveLength(1);
+    expect(screen.getAllByText("source")).toHaveLength(1);
   });
 });
 

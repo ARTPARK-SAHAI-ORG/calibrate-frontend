@@ -47,3 +47,4 @@ export { useSavedColumnWidth } from "./useSavedColumnWidth";
 export { useUnsavedChangesPrompt } from "./useUnsavedChangesPrompt";
 export { useDismissOnOutside } from "./useDismissOnOutside";
 export { useKeepInView } from "./useKeepInView";
+export { useIsPhone } from "./useIsPhone";

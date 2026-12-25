@@ -1105,7 +1105,10 @@ export function TestDetailView({
       {/* Chat History from test_case.history */}
       {!isGeneralType && history.length > 0 && (
         <div className="space-y-4">
-          <div className="sticky top-0 z-20 -mx-8 md:-mx-12 -mt-4 md:-mt-6 px-8 md:px-12 py-2 flex items-center justify-end bg-background">
+          <div
+            data-view-toggle
+            className="sticky top-0 z-20 -mx-8 md:-mx-12 -mt-4 md:-mt-6 px-8 md:px-12 py-2 flex items-center justify-end bg-background"
+          >
             <ConversationViewToggle
               view={historyView}
               onChange={setHistoryView}
