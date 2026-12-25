@@ -1,5 +1,9 @@
 ## December 2026
 
+- You can now change the order and colours of an evaluator's options without making a new version of the evaluator ([#345](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/345))
+- A workspace can now set its own defaults for new labelling jobs, covering comments, rating scores and reasoning ([#344](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/344))
+- Uploading an existing human score that is not one of the options on a rating, such as 2 on a 1, 3, 5 rating, is now refused instead of being saved ([#343](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/343))
+- You can now delete several simulation runs at once, including runs that are still going ([#341](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/341))
 - When sending a labelling task to annotators, you can now choose to hide the scores beside rating options so they see only the option names ([#337](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/337))
 - On a phone, the Previous, Next and Submit & Next buttons on a labelling job now stay at the bottom of the screen while you scroll through a case ([#948](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/948))
 - Each labelling job in a task's Jobs tab and on an annotator's page now has a button to open it in a new tab, next to its copy button ([#950](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/950))
