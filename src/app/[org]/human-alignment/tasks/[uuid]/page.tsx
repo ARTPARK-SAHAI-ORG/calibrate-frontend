@@ -51,7 +51,7 @@ import {
   textFieldsToPayload,
   turnsToSave,
 } from "@/components/human-labelling/itemConversation";
-import { textOf } from "@/lib/messageVersions";
+import { exportTextOf } from "@/lib/messageVersions";
 import {
   buildItemsCsv,
   sanitizeCsvName,
@@ -268,7 +268,7 @@ function previewItemPayload(payload: unknown, kind: TaskKind): string {
     if (typeof p.text === "string" && p.text) return p.text;
   }
   if (kind === "llm") {
-    const reply = textOf(p.agent_response);
+    const reply = exportTextOf(p.agent_response);
     if (reply) return reply;
     if (Array.isArray(p.chat_history) && p.chat_history.length > 0) {
       const last = p.chat_history[p.chat_history.length - 1] as {
@@ -284,9 +284,9 @@ function previewItemPayload(payload: unknown, kind: TaskKind): string {
     }
   }
   if (kind === "llm-general") {
-    const output = textOf(p.output);
+    const output = exportTextOf(p.output);
     if (output) return output;
-    const input = textOf(p.input);
+    const input = exportTextOf(p.input);
     if (input) return input;
   }
   try {
