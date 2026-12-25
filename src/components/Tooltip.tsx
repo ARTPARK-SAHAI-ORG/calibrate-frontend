@@ -21,8 +21,9 @@ type TooltipProps = {
   contentStyle?: React.CSSProperties;
   /** The pointer moves through the popup to whatever is under it. */
   passThrough?: boolean;
-  /** Clicking inside the popup leaves it open, for a popup holding buttons
-   *  that act in place, such as copy buttons. */
+  /** A click leaves it open: for a popup holding buttons that act in place,
+   *  such as copy buttons, or a trigger that only explains itself, which a
+   *  phone can only tap. */
   keepOpenOnClick?: boolean;
 };
 
@@ -256,7 +257,8 @@ export function Tooltip({
         // A click inside the popup also reaches here, because the popup is
         // drawn as part of this component; the popup decides that one itself.
         onClickCapture={(e) => {
-          if (!tooltipRef.current?.contains(e.target as Node)) hideNow();
+          if (!keepOpenOnClick && !tooltipRef.current?.contains(e.target as Node))
+            hideNow();
         }}
       >
         {children}

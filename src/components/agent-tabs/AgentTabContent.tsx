@@ -68,7 +68,10 @@ export function AgentTabContent({
             <label className="text-sm md:text-base font-medium text-foreground">
               System prompt
             </label>
-            <Tooltip content="The system prompt is used to determine the persona of the agent and the context of the conversation.">
+            <Tooltip
+              content="The system prompt is used to determine the persona of the agent and the context of the conversation."
+              keepOpenOnClick
+            >
               <button className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
                 <svg
                   className="w-4 h-4"

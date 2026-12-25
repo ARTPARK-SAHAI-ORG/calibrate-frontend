@@ -37,7 +37,6 @@ function setupUser() {
   return userEvent.setup();
 }
 
-// Re-export everything from RTL so tests only need this one import.
 /** Waits until hover text would have shown, for a test that expects none. */
 export const waitOutTooltipDelay = () =>
   act(
@@ -47,5 +46,6 @@ export const waitOutTooltipDelay = () =>
       ),
   );
 
+// Re-export everything from RTL so tests only need this one import.
 export * from "@testing-library/react";
 export { render, setupUser, userEvent };
