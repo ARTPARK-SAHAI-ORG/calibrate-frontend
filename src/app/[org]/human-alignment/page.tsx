@@ -577,7 +577,10 @@ function HumanLabellingPageInner() {
                         className="flex items-center py-3 cursor-pointer"
                       >
                         {evaluatorType ? (
-                          <EvaluatorTypePill evaluatorType={evaluatorType} />
+                          <EvaluatorTypePill
+                            evaluatorType={evaluatorType}
+                            showName
+                          />
                         ) : (
                           <span className="text-sm text-muted-foreground">
                             —

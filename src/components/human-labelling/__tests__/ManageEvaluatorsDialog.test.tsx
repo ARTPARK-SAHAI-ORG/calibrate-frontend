@@ -162,8 +162,12 @@ describe("ManageEvaluatorsDialog", () => {
     });
     renderDialog({ currentEvaluatorIds: ["ev-tc"] });
     await waitForCatalogueLoaded();
-    expect(screen.getAllByText("Conversation reply").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Tool call").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("img", { name: "Conversation reply" }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("img", { name: "Tool call" }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("refuses to save a task with text items and only tool call evaluators, and says so", async () => {
