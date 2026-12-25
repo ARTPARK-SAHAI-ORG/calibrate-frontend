@@ -34,7 +34,11 @@ export function ClippedText({
   // Nothing to show when the cell stands in for an absent value with a dash
   // or "(empty)": a popup holding no words is worse than no popup.
   return clipped && text.trim() !== "" ? (
-    <Tooltip content={text} className="min-w-0 max-w-full">
+    <Tooltip
+      content={text}
+      className="min-w-0 max-w-full"
+      onPhoneTap="openRow"
+    >
       {body}
     </Tooltip>
   ) : (

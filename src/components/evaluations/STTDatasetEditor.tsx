@@ -559,7 +559,11 @@ export const STTDatasetEditor = forwardRef<STTDatasetEditorHandle, Props>(
                     it came from. `block` keeps the name cutting short inside
                     the hover wrapper, which it did as the flex child itself. */}
                 {item.audio_path ? (
-                  <Tooltip content={item.audio_path} position="top">
+                  <Tooltip
+                    content={item.audio_path}
+                    position="top"
+                    onPhoneTap="openRow"
+                  >
                     <span className="block truncate max-w-[120px]">
                       {item.audio_path.split("/").pop()}
                     </span>

@@ -447,7 +447,13 @@ function JobTaskName({ name }: { name: string }) {
       {name}
     </div>
   );
-  return clipped ? <Tooltip content={name}>{cell}</Tooltip> : cell;
+  return clipped ? (
+    <Tooltip content={name} onPhoneTap="openRow">
+      {cell}
+    </Tooltip>
+  ) : (
+    cell
+  );
 }
 
 function AnnotatorJobsList({ jobs }: { jobs: AnnotatorJob[] }) {

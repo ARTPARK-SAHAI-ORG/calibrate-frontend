@@ -83,7 +83,13 @@ function EvaluatorName({ name }: { name: string }) {
       {name}
     </span>
   );
-  return clipped ? <Tooltip content={name}>{label}</Tooltip> : label;
+  return clipped ? (
+    <Tooltip content={name} onPhoneTap="openRow">
+      {label}
+    </Tooltip>
+  ) : (
+    label
+  );
 }
 
 export function VersionLabel({
