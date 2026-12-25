@@ -256,12 +256,12 @@ describe("PhoneFooter", () => {
       <PhoneFooter
         onPrev={onPrev}
         onNext={onNext}
-        main={<button type="button">Answer 2 questions</button>}
+        main={<button type="button">Label this item</button>}
       />,
     );
     const [prev, main, next] = screen.getAllByRole("button");
     expect(prev).toHaveAccessibleName("Previous item");
-    expect(main).toHaveTextContent("Answer 2 questions");
+    expect(main).toHaveTextContent("Label this item");
     expect(next).toHaveAccessibleName("Next item");
     await user.click(prev);
     await user.click(next);

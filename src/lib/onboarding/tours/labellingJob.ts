@@ -148,7 +148,7 @@ export function buildLabellingJobTour({
     steps.push({
       anchor: '[data-tutorial="job-answer"]',
       side: "top",
-      title: "Answer the questions",
+      title: "Label this item",
       description:
         "Tap this to open the questions. The end of the conversation stays in view above them.",
       // Going back to this card from a question closes the questions again.

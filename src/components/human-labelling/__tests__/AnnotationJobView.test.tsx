@@ -2533,7 +2533,36 @@ describe("AnnotationJobView message versions", () => {
         ).toBeInTheDocument();
       });
 
-      it("says how many questions are left once the questions are hidden", async () => {
+      it("offers the labeller their own labels on an item already finished", async () => {
+        const saved = (evaluator: string, value: boolean | number) => ({
+          uuid: `a-${evaluator}`,
+          job_id: "job-1",
+          item_id: "item-1",
+          evaluator_id: evaluator,
+          value: { value },
+          created_at: "",
+          updated_at: "",
+        });
+        fetchMock.mockResolvedValue(
+          jsonResponse(
+            jobResponse({
+              annotations: [saved("ev-1", true), saved("ev-2", 3)],
+            }),
+          ),
+        );
+        // A labeller opens on the first unfinished item, so name the finished one.
+        setSearch("?item=item-1");
+        const user = setupUser();
+        render(<AnnotationJobView token="tok" mode="public" />);
+        await user.click(
+          await screen.findByRole("button", { name: "Hide the questions" }),
+        );
+        expect(
+          screen.getByRole("button", { name: "See your labels" }),
+        ).toBeInTheDocument();
+      });
+
+      it("says labelling can continue once some questions are answered and hidden", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();
         render(<AnnotationJobView token="tok" mode="public" />);
@@ -2543,7 +2572,7 @@ describe("AnnotationJobView message versions", () => {
         );
         expect(screen.queryByText("1 of 2 answered")).not.toBeInTheDocument();
         await user.click(
-          screen.getByRole("button", { name: "Answer 1 more question" }),
+          screen.getByRole("button", { name: "Continue labelling" }),
         );
         expect(screen.getByText("1 of 2 answered")).toBeInTheDocument();
       });
@@ -2570,7 +2599,7 @@ describe("AnnotationJobView message versions", () => {
         );
         render(<AnnotationJobView token="tok" mode="public" />);
         expect(
-          await screen.findByRole("button", { name: "Answer 2 questions" }),
+          await screen.findByRole("button", { name: "Label this item" }),
         ).toBeInTheDocument();
         expect(screen.queryByText("0 of 2 answered")).not.toBeInTheDocument();
       });
@@ -2607,7 +2636,7 @@ describe("AnnotationJobView message versions", () => {
         });
         // Read to the end with the questions open, then go on.
         await user.click(
-          screen.getByRole("button", { name: "Answer 2 questions" }),
+          screen.getByRole("button", { name: "Label this item" }),
         );
         expect(main.scrollTop).toBe(900);
         await user.click(screen.getByRole("button", { name: "Next item" }));
@@ -2661,7 +2690,7 @@ describe("AnnotationJobView message versions", () => {
         await user.click(screen.getByRole("button", { name: "How this works" }));
         await user.click(await screen.findByRole("button", { name: "Begin" }));
         expect(
-          screen.getByRole("button", { name: "Answer 2 questions" }),
+          screen.getByRole("button", { name: "Label this item" }),
         ).toBeInTheDocument();
       });
 

@@ -98,7 +98,7 @@ describe("buildLabellingJobTour", () => {
     expect(steps.find((s) => s.title === "Leave a comment")?.description).toBe(
       "Add any notes about the item here",
     );
-    expect(titles(steps)).not.toContain("Answer the questions");
+    expect(titles(steps)).not.toContain("Label this item");
   });
 
   it("shows choices and scores separately when a job has both, on the first of each", () => {
@@ -198,7 +198,7 @@ describe("buildLabellingJobTour", () => {
       "Read the conversation",
       "See all items",
       "Item details",
-      "Answer the questions",
+      "Label this item",
       "Binary questions",
       "Rating questions",
       "Add a reason",
@@ -215,7 +215,7 @@ describe("buildLabellingJobTour", () => {
     expect(step("Item details").description).toBe(
       "Tap to see more about the item",
     );
-    expect(step("Answer the questions")).toMatchObject({
+    expect(step("Label this item")).toMatchObject({
       anchor: '[data-tutorial="job-answer"]',
       side: "top",
       description:
@@ -277,7 +277,7 @@ describe("buildLabellingJobTour", () => {
   it("closes the questions on a phone when the Answer the questions card is shown, so its button is there", async () => {
     const onHideQuestions = jest.fn();
     const steps = build({ onPhone: true, onHideQuestions });
-    const answer = steps.find((s) => s.title === "Answer the questions")!;
+    const answer = steps.find((s) => s.title === "Label this item")!;
     await answer.prepare?.();
     expect(onHideQuestions).toHaveBeenCalledTimes(1);
     for (const s of steps.filter((s) => s !== answer)) await s.prepare?.();

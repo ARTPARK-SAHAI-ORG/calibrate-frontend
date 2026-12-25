@@ -1522,12 +1522,15 @@ function AnnotateView({
     const questionCount = progress?.questions.length ?? 0;
     const answered = progress?.answeredCount ?? 0;
     const left = questionCount - answered;
-    const askLabel =
-      isAdmin || (cur && itemCompleted(cur))
-        ? "See the answers"
+    // Someone only reading did not give the answers, so they see "the" answers;
+    // the labeller sees their own labels.
+    const askLabel = isAdmin
+      ? "See the answers"
+      : cur && itemCompleted(cur)
+        ? "See your labels"
         : answered > 0 && left > 0
-          ? `Answer ${left} more question${left === 1 ? "" : "s"}`
-          : `Answer ${questionCount} question${questionCount === 1 ? "" : "s"}`;
+          ? "Continue labelling"
+          : "Label this item";
     return (
       <div className={`${wrapperClass} relative`}>
         <PhoneTopBar
