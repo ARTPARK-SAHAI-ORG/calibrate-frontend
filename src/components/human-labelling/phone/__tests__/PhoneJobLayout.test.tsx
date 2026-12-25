@@ -237,10 +237,10 @@ describe("PhoneQuestionsPanel", () => {
   describe("swiping on the questions", () => {
     // jsdom lays nothing out: the questions area is 300 tall, its content
     // 1000, and the window 1000, so the panel may grow to 800.
-    const setUp = (scrollTop = 0) => {
+    const setUp = (scrollTop = 0, tall = 300) => {
       const view = panel(true);
       const scroll = screen.getByTestId("questions-scroll");
-      scroll.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
+      scroll.getBoundingClientRect = () => ({ height: tall }) as DOMRect;
       Object.defineProperty(scroll.firstElementChild!, "scrollHeight", {
         configurable: true,
         value: 1000,
@@ -262,11 +262,54 @@ describe("PhoneQuestionsPanel", () => {
       expect(scroll.style.height).toBe("400px");
     });
 
-    it("scrolls the questions with the rest of the swipe once the panel is as tall as it goes", () => {
+    it("stops growing at the tallest it can be, leaving the questions where they were", () => {
       const { scroll } = setUp();
       swipe(scroll, 900, 300);
       expect(scroll.style.height).toBe("800px");
-      expect(scroll.scrollTop).toBe(100);
+      expect(scroll.scrollTop).toBe(0);
+    });
+
+    it("takes over a swipe that moves the panel, so the page does not scroll with it", () => {
+      const { scroll } = setUp();
+      fireEvent.touchStart(scroll, { touches: [{ clientY: 600 }] });
+      // fireEvent answers false when the movement was taken over.
+      expect(
+        fireEvent.touchMove(scroll, { touches: [{ clientY: 500 }] }),
+      ).toBe(false);
+    });
+
+    it("leaves a swipe up to the phone once the panel is as tall as it goes", () => {
+      const { scroll } = setUp(0, 800);
+      fireEvent.touchStart(scroll, { touches: [{ clientY: 600 }] });
+      expect(
+        fireEvent.touchMove(scroll, { touches: [{ clientY: 500 }] }),
+      ).toBe(true);
+      expect(
+        fireEvent.touchMove(scroll, { touches: [{ clientY: 400 }] }),
+      ).toBe(true);
+      fireEvent.touchEnd(scroll, { touches: [] });
+      expect(scroll.style.height).toBe("");
+    });
+
+    it("keeps the height it was swiped to after the questions are hidden and shown again", () => {
+      const { scroll, rerender } = setUp();
+      swipe(scroll, 600, 500);
+      const draw = (expanded: boolean) => (
+        <PhoneQuestionsPanel
+          expanded={expanded}
+          onExpand={() => {}}
+          onCollapse={() => {}}
+          answered={1}
+          total={3}
+          answeredFlags={[true, false, false]}
+          footer={null}
+        >
+          <p>Question one</p>
+        </PhoneQuestionsPanel>
+      );
+      rerender(draw(false));
+      rerender(draw(true));
+      expect(screen.getByTestId("questions-scroll").style.height).toBe("400px");
     });
 
     it("shrinks the panel when swiped down with the questions at the top", () => {
@@ -278,6 +321,17 @@ describe("PhoneQuestionsPanel", () => {
     it("leaves a swipe down to the questions while they are not at the top", () => {
       const { scroll } = setUp(150);
       swipe(scroll, 400, 500);
+      expect(scroll.style.height).toBe("");
+    });
+
+    it("does not start shrinking part way through a swipe that scrolled the questions to the top", () => {
+      const { scroll } = setUp(150);
+      fireEvent.touchStart(scroll, { touches: [{ clientY: 400 }] });
+      fireEvent.touchMove(scroll, { touches: [{ clientY: 450 }] });
+      // The phone has scrolled the questions back to the top by now.
+      scroll.scrollTop = 0;
+      fireEvent.touchMove(scroll, { touches: [{ clientY: 600 }] });
+      fireEvent.touchEnd(scroll, { touches: [] });
       expect(scroll.style.height).toBe("");
     });
 
@@ -316,8 +370,9 @@ describe("PhoneQuestionsPanel", () => {
       });
       window.innerHeight = 1000;
       swipe(scroll, 900, 500);
-      // 300 now, plus the 150 the item above can give up.
-      expect(scroll.style.height).toBe("450px");
+      // 300 now, plus the 150 of the item above less the 16 the panel
+      // already lies over.
+      expect(scroll.style.height).toBe("434px");
     });
 
     it("leaves a tap alone", () => {
@@ -336,17 +391,17 @@ describe("PhoneQuestionsPanel", () => {
   it("fades the bottom of the questions only while there is more below", () => {
     panel(true);
     const scroll = screen.getByTestId("questions-scroll");
-    expect(scroll.style.maskImage).toBe("");
+    expect(screen.queryByTestId("questions-fade")).not.toBeInTheDocument();
 
     setScroll(scroll, { top: 0, client: 300, total: 800 });
     act(() => resizeCallbacks.forEach((cb) => cb()));
-    expect(scroll.style.maskImage).toContain("linear-gradient");
+    expect(screen.getByTestId("questions-fade")).toBeInTheDocument();
 
     setScroll(scroll, { top: 500, client: 300, total: 800 });
     act(() => {
       scroll.dispatchEvent(new Event("scroll"));
     });
-    expect(scroll.style.maskImage).toBe("");
+    expect(screen.queryByTestId("questions-fade")).not.toBeInTheDocument();
   });
 });
 

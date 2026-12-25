@@ -161,14 +161,16 @@ export function PhoneQuestionsPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   // The tallest the questions may be: never past most of the screen, never
-  // past their own length, and never past the room the item above can give up.
+  // past their own length, and never past the room the item above can give up,
+  // less the 16px the panel already lies over it, so the panel never covers
+  // what sits above the item.
   const tallestNow = () => {
     const now = scrollRef.current?.getBoundingClientRect().height ?? 0;
     const above = sectionRef.current?.previousElementSibling;
     return Math.min(
       window.innerHeight * MAX_SHARE,
       contentRef.current?.scrollHeight ?? Infinity,
-      above ? now + above.getBoundingClientRect().height : Infinity,
+      above ? now + above.getBoundingClientRect().height - 16 : Infinity,
     );
   };
   useEffect(() => {
@@ -190,10 +192,6 @@ export function PhoneQuestionsPanel({
     if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
   }, [expanded, measure]);
-
-  const fade = moreBelow
-    ? "linear-gradient(to bottom, #000 80%, transparent)"
-    : undefined;
 
   // The handle and the heading drag the panel up and down. Let go and it stays
   // at that height; let go with almost nothing showing and it closes. Null is
@@ -244,9 +242,10 @@ export function PhoneQuestionsPanel({
   const dragProps = { onPointerDown: startDrag };
 
   // A swipe on the questions themselves moves the panel first, the way panels
-  // in phone apps work: up grows it until it is as tall as it can go, and the
-  // rest of the swipe scrolls the questions; down shrinks it once they are
-  // scrolled to the top. A short tap is left alone, so it still picks an answer.
+  // in phone apps work: up grows it until it is as tall as it can go, down
+  // shrinks it while the questions are scrolled to the top. Any other swipe is
+  // left to the phone, which scrolls the questions itself. A short tap is left
+  // alone too, so it still picks an answer.
   const collapseRef = useRef(onCollapse);
   useEffect(() => {
     collapseRef.current = onCollapse;
@@ -257,41 +256,28 @@ export function PhoneQuestionsPanel({
     let max = 0;
     let fromY = 0;
     let start = 0;
-    let startScroll = 0;
     let last = 0;
     let mode: "resize" | "scroll" | null = null;
     const onStart = (e: TouchEvent) => {
       fromY = e.touches[0].clientY;
       start = last = el.getBoundingClientRect().height;
-      startScroll = el.scrollTop;
       max = tallestNow();
       mode = null;
     };
     const onMove = (e: TouchEvent) => {
-      const y = e.touches[0].clientY;
+      if (mode === "scroll") return;
+      const up = fromY - e.touches[0].clientY;
       if (mode === null) {
-        const up = fromY - y;
         if (Math.abs(up) < DRAG_START) return;
         mode =
           (up > 0 && start < max - 1) || (up < 0 && el.scrollTop <= 0)
             ? "resize"
             : "scroll";
-      }
-      if (mode === "scroll") {
-        // Scrolled back to the top while swiping down: carry on by shrinking.
-        if (y > fromY && el.scrollTop <= 0) {
-          mode = "resize";
-          fromY = y;
-          start = last = el.getBoundingClientRect().height;
-          startScroll = 0;
-        } else return;
+        if (mode === "scroll") return;
       }
       if (e.cancelable) e.preventDefault();
-      const wanted = start + (fromY - y);
-      last = Math.min(Math.max(0, wanted), max);
+      last = Math.min(Math.max(0, start + up), max);
       setHeight(last);
-      // Grown as far as it goes: the rest of the swipe scrolls the questions.
-      if (wanted > max) el.scrollTop = startScroll + (wanted - max);
     };
     const onEnd = () => {
       if (mode === "resize" && last < CLOSE_BELOW) {
@@ -386,15 +372,20 @@ export function PhoneQuestionsPanel({
             ref={scrollRef}
             onScroll={measure}
             data-testid="questions-scroll"
-            className="min-h-0 max-h-[55dvh] overflow-y-auto -mx-4 px-4"
-            style={{
-              maskImage: fade,
-              WebkitMaskImage: fade,
-              ...(height !== null ? { height, maxHeight: "none" } : {}),
-            }}
+            className="min-h-0 max-h-[55dvh] overflow-y-auto overscroll-contain -mx-4 px-4"
+            style={height !== null ? { height, maxHeight: "none" } : undefined}
           >
             <div ref={contentRef}>{children}</div>
           </div>
+          {/* Laid over the bottom of the questions, not cut out of them,
+              which the phone would have to redraw on every scroll. */}
+          {moreBelow && (
+            <div
+              aria-hidden
+              data-testid="questions-fade"
+              className="relative shrink-0 -mx-4 -mt-10 h-10 pointer-events-none bg-gradient-to-t from-background to-transparent"
+            />
+          )}
         </>
       )}
       <div className="shrink-0 mt-3 pt-3 border-t border-border">{footer}</div>
