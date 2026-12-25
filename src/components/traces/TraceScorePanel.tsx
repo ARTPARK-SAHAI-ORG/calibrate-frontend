@@ -31,15 +31,23 @@ import type {
 } from "@/lib/tracesApi";
 
 // Orange, not the amber a rating between pass and fail is drawn in.
-const DID_NOT_RUN_CARD =
+export const DID_NOT_RUN_CARD =
   "rounded-lg border shadow-md dark:shadow-lg transition-colors border-orange-500/45 bg-orange-500/[0.12] dark:border-orange-500/50 dark:bg-orange-500/[0.14] dark:shadow-orange-950/30 p-3";
-const DID_NOT_RUN_TEXT = "text-sm text-orange-700 dark:text-orange-300";
+export const DID_NOT_RUN_TEXT =
+  "text-sm text-orange-700 dark:text-orange-300";
 
-function DidNotRunName({ name }: { name: string }) {
+export function DidNotRunName({
+  name,
+  children,
+}: {
+  name: string;
+  children?: React.ReactNode;
+}) {
   return (
     <p className="flex items-center gap-1.5 text-sm font-medium text-foreground break-words min-w-0">
       <WarningTriangleIcon className="w-4 h-4 flex-shrink-0 text-orange-600 dark:text-orange-400" />
       {name}
+      {children}
     </p>
   );
 }

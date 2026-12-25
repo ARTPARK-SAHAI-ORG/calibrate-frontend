@@ -24,7 +24,16 @@ import {
   type RunSummaryRow,
 } from "@/components/human-labelling/AgreementOverviewTable";
 import { summariseValues } from "@/lib/evaluatorResultStat";
-import { payloadHasVersions, textOf } from "@/lib/messageVersions";
+import {
+  exportTextOf,
+  payloadHasVersions,
+  payloadHasVoiceNote,
+} from "@/lib/messageVersions";
+import {
+  DID_NOT_RUN_CARD,
+  DID_NOT_RUN_TEXT,
+  DidNotRunName,
+} from "@/components/traces/TraceScorePanel";
 import { evaluatorFitsItem } from "@/lib/labellingItem";
 import {
   actualToolCallsCell,
@@ -47,7 +56,7 @@ import {
   useUrlValueFilters,
   writeUrlParam,
 } from "@/components/human-labelling/valueFilterUrl";
-import { ErrorNote, type MetadataEntry } from "@/components/ui";
+import { ErrorNote, InfoNote, type MetadataEntry } from "@/components/ui";
 import { hasItemDetails, ItemDetailsBlock } from "./ItemDetailsBlock";
 import type { ReviewItem } from "./SendForReviewFlow";
 import type { KappaFields } from "@/lib/agreementKappa";
@@ -62,7 +71,8 @@ export type EvaluatorRunRow = {
   item_id: string;
   evaluator_id: string;
   evaluator_version_id: string;
-  /** `skipped` is set instead of `value` on rows an older run did not judge. */
+  /** `skipped` is set instead of `value` on an item the evaluator did not
+   * judge, with why in `reasoning`. Older runs give no reason. */
   value: {
     value?: unknown;
     reasoning?: unknown;
@@ -463,8 +473,7 @@ export function serializeMessages(messages: unknown[]): string {
           .join("; ");
         return `${role} (tool_call): ${calls}`;
       }
-      const content = typeof m.content === "string" ? m.content : "";
-      return `${role}: ${content}`;
+      return `${role}: ${exportTextOf(m)}`;
     })
     .filter(Boolean)
     .join("\n");
@@ -500,15 +509,15 @@ export function extractPayloadInputValues(
       : "";
     return [
       history,
-      textOf(p.agent_response),
+      exportTextOf(p.agent_response),
       actualToolCallsCell(p),
       toolCallsCell(p.expected_tool_calls),
     ];
   }
   if (taskType === "llm-general") {
     return [
-      textOf(p.input),
-      textOf(p.output),
+      exportTextOf(p.input),
+      exportTextOf(p.output),
       actualToolCallsCell(p),
       toolCallsCell(p.expected_tool_calls),
     ];
@@ -959,18 +968,19 @@ export function EvaluatorResultsPane({
           return (
             <div
               key={`${ev.evaluator_id}-${ev.evaluator_version_id ?? ""}`}
-              className="border border-border bg-muted/30 rounded-xl p-4 space-y-1.5"
+              className={`${DID_NOT_RUN_CARD} space-y-2`}
             >
-              <div className="flex items-center gap-2 flex-wrap min-w-0">
-                <h3 className="text-sm font-semibold">{evaluatorName}</h3>
+              <DidNotRunName name={evaluatorName}>
                 {versionLabel && (
                   <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border border-foreground/20 bg-background text-foreground">
                     {versionLabel}
                   </span>
                 )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                This item was not judged.
+              </DidNotRunName>
+              <p className={DID_NOT_RUN_TEXT}>
+                {typeof r.value.reasoning === "string" && r.value.reasoning
+                  ? r.value.reasoning
+                  : "This item was not judged."}
               </p>
             </div>
           );
@@ -1520,6 +1530,11 @@ export function ItemDetailPane({
   // leave a band above the toggle that content scrolls through, so the left
   // pane drops it for those types (same as the annotation job view).
   const paneHasOwnPadding = itemPaneHasOwnPadding(taskType);
+  const topMargin = paneHasOwnPadding ? "mt-4 md:mt-6" : "";
+  const judgedTranscript =
+    showJudgeNote &&
+    payloadHasVoiceNote(item.payload) &&
+    runs.some((r) => r.value?.value !== null && r.value?.value !== undefined);
 
   return (
     <div className="flex flex-col md:flex-row min-h-0 flex-1 md:overflow-hidden">
@@ -1544,13 +1559,16 @@ export function ItemDetailPane({
       >
         {showJudgeNote && payloadHasVersions(item.payload) && (
           <div
-            className={`mb-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground ${
-              paneHasOwnPadding ? "mt-4 md:mt-6" : ""
-            }`}
+            className={`mb-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground ${topMargin}`}
           >
             The evaluator read the default text of each message. Other
             versions are shown for comparison and were not sent to it
           </div>
+        )}
+        {judgedTranscript && (
+          <InfoNote className={`mb-3 ${topMargin}`}>
+            The evaluator read the transcript of the voice note, not the audio
+          </InfoNote>
         )}
         <ItemPane item={item} taskType={taskType} />
       </div>

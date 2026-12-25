@@ -274,3 +274,16 @@ describe("ToolCallItemPane", () => {
     expect(screen.getByText("Agent Tool Call")).toBeInTheDocument();
   });
 });
+
+it("shows a turn and a reply that are only a file", () => {
+  const file = { type: "image", path: "p", url: "https://x/1" };
+  render(
+    <ToolCallItemPane
+      payload={{
+        chat_history: [{ role: "user", content: "", file }],
+        agent_response: { content: "", file },
+      }}
+    />,
+  );
+  expect(screen.getAllByAltText("Image sent in the chat")).toHaveLength(2);
+});

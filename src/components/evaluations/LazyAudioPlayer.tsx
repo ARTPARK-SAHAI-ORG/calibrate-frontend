@@ -21,9 +21,19 @@ const formatTime = (seconds: number) => {
 export function LazyAudioPlayer({
   src,
   className = "",
+  onError,
+  showDuration = false,
+  noun,
 }: {
   src: string;
   className?: string;
+  /** The clip could not be loaded or played. */
+  onError?: () => void;
+  /** Reads the clip's length before anyone presses play. It costs a real
+   * media player per clip, so leave it off in long lists. */
+  showDuration?: boolean;
+  /** What the clip is, for the play button's name: "voice note". */
+  noun?: string;
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -61,14 +71,24 @@ export function LazyAudioPlayer({
     });
     el.addEventListener("pause", () => setIsPlaying(false));
     el.addEventListener("play", () => setIsPlaying(true));
+    el.addEventListener("error", () => {
+      // Tearing a player down also fires this, once it is no longer in use.
+      if (audioRef.current === el) onError?.();
+    });
     audioRef.current = el;
     return el;
   };
 
+  useEffect(() => {
+    if (showDuration) ensureAudio().preload = "metadata";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src, showDuration]);
+
   const togglePlay = () => {
     const el = ensureAudio();
     if (el.paused) {
-      void el.play();
+      // A clip that cannot play also fires `error`, handled above.
+      el.play()?.catch(() => {});
     } else {
       el.pause();
     }
@@ -92,7 +112,7 @@ export function LazyAudioPlayer({
       <button
         type="button"
         onClick={togglePlay}
-        aria-label={isPlaying ? "Pause" : "Play"}
+        aria-label={`${isPlaying ? "Pause" : "Play"}${noun ? ` the ${noun}` : ""}`}
         className="flex-shrink-0 w-5 h-5 flex items-center justify-center text-foreground cursor-pointer"
       >
         {isPlaying ? (

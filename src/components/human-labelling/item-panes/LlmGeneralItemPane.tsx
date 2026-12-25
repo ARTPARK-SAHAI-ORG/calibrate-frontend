@@ -4,7 +4,8 @@ import {
   TurnVersionBubbles,
   normalizeToolCall,
 } from "@/components/test-results/shared";
-import { readTextField } from "@/lib/messageVersions";
+import { MessageContent } from "@/components/MessageFile";
+import { hasTextOrFile, readTextField } from "@/lib/messageVersions";
 import { ExpectedToolCalls } from "./ExpectedToolCalls";
 import { agentToolCalls, isToolCallContent } from "@/lib/labellingItem";
 import { Section } from "./shared";
@@ -14,7 +15,7 @@ import { JudgedTogetherNote, NO_TOOL_CALL } from "./ToolCallItemPane";
  * Renders a general (non-conversational) "llm-general" evaluation item.
  *
  * The agent's calls are in `actual_tool_calls`, or in `tool_calls` when there is no reply.
- * `input` and `output` are a string or `{ content, label?, versions? }`.
+ * `input` and `output` are a string or `{ content, label?, versions?, file? }`.
  * The calls are drawn the same way the run results screen draws them, and a
  * raw JSON dump is shown only when there is no input, output or call.
  */
@@ -25,8 +26,8 @@ export function LlmGeneralItemPane({
 }) {
   const inputField = readTextField(payload.input);
   const outputField = readTextField(payload.output);
-  const input = inputField?.content ?? "";
-  const output = outputField?.content ?? "";
+  const input = hasTextOrFile(inputField) ? inputField : null;
+  const output = hasTextOrFile(outputField) ? outputField : null;
   const toolCalls = agentToolCalls(payload);
 
   if (!input && !output && toolCalls.length === 0) {
@@ -52,9 +53,7 @@ export function LlmGeneralItemPane({
           subtitle={inputField?.label}
           subtitleColor={TEXT_FIELD_COLOR_CLASS.input}
         >
-          <p className="text-sm whitespace-pre-wrap break-words">
-            {input || "—"}
-          </p>
+          <MessageContent file={input?.file} text={input ? input.content : "—"} />
           <TurnVersionBubbles
             versions={inputField?.versions}
             side="assistant"
@@ -67,7 +66,7 @@ export function LlmGeneralItemPane({
           subtitleColor={TEXT_FIELD_COLOR_CLASS.output}
         >
           {output && (
-            <p className="text-sm whitespace-pre-wrap break-words">{output}</p>
+            <MessageContent file={output.file} text={output.content} />
           )}
           <TurnVersionBubbles
             versions={outputField?.versions}

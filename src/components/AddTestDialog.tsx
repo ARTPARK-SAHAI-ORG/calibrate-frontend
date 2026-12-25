@@ -69,7 +69,12 @@ import {
   ResizeHandle,
 } from "@/components/test-results/shared";
 import { useSavedColumnWidth } from "@/hooks/useSavedColumnWidth";
-import { readTurnExtras } from "@/lib/messageVersions";
+import { MessageFile } from "@/components/MessageFile";
+import {
+  filePlaceholder,
+  readTurnExtras,
+  type TurnFile,
+} from "@/lib/messageVersions";
 import {
   CustomFieldsEditor,
   deriveInputs,
@@ -100,6 +105,14 @@ const chatActualCallsStart = (messages: ChatTurn[]) =>
 
 let newCallCounter = 0;
 
+// A file stands on its own, but versions are other forms of a text, so a
+// message with versions still needs one.
+const needsText = (m: {
+  content: string;
+  file?: TurnFile;
+  versions?: Record<string, string>;
+}) => !m.content.trim() && (!m.file || !!m.versions);
+
 export type TestConfig = {
   /** Absent for a general test — see `input` below instead. */
   history?: Array<{
@@ -122,6 +135,8 @@ export type TestConfig = {
     label?: string;
     /** Other forms of the same text, keyed by the name shown above each. */
     versions?: Record<string, string>;
+    /** The image, video or voice note sent with this turn. */
+    file?: TurnFile;
   }>;
   /** A general test has no conversation history — just this plain input string. */
   input?: string;
@@ -576,6 +591,7 @@ export function AddTestDialog({
           createdAt?: string;
           label?: string;
           versions?: Record<string, string>;
+          file?: TurnFile;
         }> = [];
 
         // Track tool call IDs for linking tool responses
@@ -803,6 +819,7 @@ export function AddTestDialog({
       createdAt?: string;
       label?: string;
       versions?: Record<string, string>;
+      file?: TurnFile;
     }>
   >(() => {
     const u = (id: string) => ({
@@ -1805,6 +1822,7 @@ export function AddTestDialog({
       const extras = {
         ...(label ? { label } : {}),
         ...(Object.keys(versions).length > 0 ? { versions } : {}),
+        ...(message.file ? { file: message.file } : {}),
       };
       if (message.role === "agent") {
         history.push({
@@ -2040,9 +2058,9 @@ export function AddTestDialog({
     // A general agent's tabs have no conversation history to validate — the
     // "empty input" check below runs instead.
     if (!usesPlainInput) {
-      // Every user/agent message must have non-empty content.
+      // Every user/agent message must have text or a file.
       const hasEmptyChatMessage = chatMessages.some(
-        (m) => (m.role === "user" || m.role === "agent") && !m.content.trim(),
+        (m) => (m.role === "user" || m.role === "agent") && needsText(m),
       );
       if (hasEmptyChatMessage) {
         return;
@@ -3427,8 +3445,7 @@ export function AddTestDialog({
                             message.role === "user") &&
                             (() => {
                               const isEmpty =
-                                localValidationAttempted &&
-                                !message.content.trim();
+                                localValidationAttempted && needsText(message);
                               const inlineDeleteBtn = showInlineDelete ? (
                                 <Tooltip
                                   content="Remove message"
@@ -3478,12 +3495,19 @@ export function AddTestDialog({
                                           {isEvalTarget && evalTargetPill}
                                         </div>
                                       )}
+                                    {message.file && (
+                                      <div className="mb-2">
+                                        <MessageFile file={message.file} />
+                                      </div>
+                                    )}
                                     <textarea
                                       value={message.content}
                                       placeholder={
-                                        message.role === "agent"
-                                          ? "Enter agent message"
-                                          : "Enter user message"
+                                        message.file
+                                          ? filePlaceholder(message.file)
+                                          : message.role === "agent"
+                                            ? "Enter agent message"
+                                            : "Enter user message"
                                       }
                                       onChange={(e) => {
                                         updateChatMessage(
