@@ -140,12 +140,17 @@ function ItemFilter({
         <div
           ref={panelRef}
           style={{ transform: `translateX(${shift}px)` }}
-          className="absolute right-0 top-full mt-2 z-30 w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-background shadow-lg p-5"
+          // Never taller than the screen: the details scroll, and Apply and
+          // Clear stay in reach however many kinds of detail the job has.
+          className="absolute right-0 top-full mt-2 z-30 w-[min(28rem,calc(100vw-2rem))] max-h-[calc(100dvh-8rem)] flex flex-col rounded-lg border border-border bg-background shadow-lg p-5"
         >
-          <h3 className="text-base font-semibold text-foreground mb-4">
+          <h3 className="shrink-0 text-base font-semibold text-foreground mb-4">
             Filter items
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div
+            data-testid="item-filter-details"
+            className="min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-5"
+          >
             {options.map(({ key, values }) => (
               <div key={key} className="min-w-0">
                 <p className="text-sm font-medium text-foreground mb-2">
@@ -169,7 +174,7 @@ function ItemFilter({
               </div>
             ))}
           </div>
-          <div className="flex items-center justify-between border-t border-border mt-5 pt-4">
+          <div className="shrink-0 flex items-center justify-between border-t border-border mt-5 pt-4">
             <button
               type="button"
               onClick={() => setDraft({})}

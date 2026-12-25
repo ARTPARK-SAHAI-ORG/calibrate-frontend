@@ -170,6 +170,24 @@ describe("ItemListDrawer", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("keeps the filter panel within the screen, scrolling the details and not the buttons", async () => {
+    const user = setupUser();
+    render(<Harness />);
+    await openList(user);
+    await user.click(screen.getByRole("button", { name: "Filter items" }));
+    const panel = screen.getByText("Filter items", { selector: "h3" })
+      .parentElement!;
+    // jsdom lays nothing out, so this checks the rules that do it.
+    expect(panel).toHaveClass("max-h-[calc(100dvh-8rem)]", "flex-col");
+    expect(screen.getByTestId("item-filter-details")).toHaveClass(
+      "min-h-0",
+      "overflow-y-auto",
+    );
+    expect(
+      screen.getByRole("button", { name: "Clear all filters" }).parentElement,
+    ).toHaveClass("shrink-0");
+  });
+
   it("says the filter is why nothing shows", async () => {
     const user = setupUser();
     render(
