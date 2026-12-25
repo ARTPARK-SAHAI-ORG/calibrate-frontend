@@ -1224,7 +1224,8 @@ describe("EvaluatorVerdictCard - reasoningMode", () => {
         value={false}
       />,
     );
-    expect(screen.getByText("Reasoning (optional)")).toBeInTheDocument();
+    // The same size as a question's help line, so it is easy to read.
+    expect(screen.getByText("Reasoning (optional)")).toHaveClass("text-sm");
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 

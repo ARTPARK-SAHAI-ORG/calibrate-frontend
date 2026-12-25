@@ -548,6 +548,17 @@ export function AnnotationJobView({
     };
   }, [token, initialise, onLoaded]);
 
+  // Pulling down on the labeller's own page must not reload it: the answers
+  // on screen are not saved yet. Embedded pages leave the setting alone.
+  useEffect(() => {
+    if (!fillViewport) return;
+    const targets = [document.documentElement, document.body];
+    const before = targets.map((el) => el.style.overscrollBehaviorY);
+    targets.forEach((el) => (el.style.overscrollBehaviorY = "none"));
+    return () =>
+      targets.forEach((el, i) => (el.style.overscrollBehaviorY = before[i]));
+  }, [fillViewport]);
+
   const allItems = state.status === "ok" ? state.data.items : NO_ITEMS;
   const allEvaluators =
     state.status === "ok" ? state.data.evaluators : NO_EVALUATORS;

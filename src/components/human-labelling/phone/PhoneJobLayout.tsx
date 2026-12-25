@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { ErrorNote } from "@/components/ui";
 
 // The pieces of the labelling page on a phone. They only draw: the page hands
@@ -115,9 +122,17 @@ export function PhoneTopBar({
   );
 }
 
+// Movement before a press on the handle counts as a drag, not a tap.
+const DRAG_START = 6;
+// Let go with less of the questions showing than this and the panel closes.
+const CLOSE_BELOW = 72;
+// The most of the screen the questions may take when dragged up.
+const MAX_SHARE = 0.8;
+
 /** The white panel at the bottom of the page holding the questions. Closed,
- *  it shows only its handle and `footer`. Put it last in a full-height
- *  column: it overlaps what is above it by 16px. */
+ *  it shows only its handle and `footer`; its handle and heading drag it to
+ *  any height. Put it last in a full-height column: it overlaps what is above
+ *  it by 16px. */
 export function PhoneQuestionsPanel({
   expanded,
   onExpand,
@@ -162,6 +177,54 @@ export function PhoneQuestionsPanel({
     ? "linear-gradient(to bottom, #000 80%, transparent)"
     : undefined;
 
+  // The handle and the heading drag the panel up and down. Let go and it stays
+  // at that height; let go with almost nothing showing and it closes. Null is
+  // the height it opens at, before anyone drags it.
+  const [height, setHeight] = useState<number | null>(null);
+  // A drag ends in a click on the handle, which must not toggle the panel.
+  const dragged = useRef(false);
+  // Opening swaps the closed handle for the open one, so the drag follows the
+  // finger on the whole window rather than on the element it started on.
+  const startDrag = (e: ReactPointerEvent<HTMLElement>) => {
+    // The heading's own buttons keep their clicks.
+    const button = (e.target as Element).closest("button");
+    if (button && button !== e.currentTarget) return;
+    const fromY = e.clientY;
+    const start = expanded
+      ? (scrollRef.current?.getBoundingClientRect().height ?? 0)
+      : 0;
+    let moved = false;
+    let opened = expanded;
+    let last = start;
+    dragged.current = false;
+    const move = (ev: PointerEvent) => {
+      const up = fromY - ev.clientY;
+      if (!moved && Math.abs(up) < DRAG_START) return;
+      moved = true;
+      dragged.current = true;
+      if (!opened) {
+        opened = true;
+        onExpand();
+      }
+      last = Math.min(Math.max(0, start + up), window.innerHeight * MAX_SHARE);
+      setHeight(last);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      if (moved && last < CLOSE_BELOW) {
+        setHeight(null);
+        onCollapse();
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+  const dragProps = { onPointerDown: startDrag };
+
+
   return (
     <section
       aria-label="Questions"
@@ -169,26 +232,41 @@ export function PhoneQuestionsPanel({
     >
       {/* On a short screen only the questions give way: the heading and the
           arrows below them always stay on screen. */}
-      {expanded ? (
-        <div className="py-1 shrink-0">
-          <GrabHandle />
-        </div>
-      ) : (
+      {!expanded && (
         <button
           type="button"
           aria-label="Show the questions"
-          onClick={onExpand}
-          className="block w-full py-1 shrink-0 cursor-pointer"
+          onClick={() => {
+            if (dragged.current) dragged.current = false;
+            else onExpand();
+          }}
+          {...dragProps}
+          className="block w-full -mt-2 pt-3 pb-2 shrink-0 cursor-grab touch-none select-none"
         >
           <GrabHandle />
         </button>
       )}
       {/* Shown with the questions down too: a save can fail on the way to
           another item, and the reader is kept on this one. */}
-      {error && <ErrorNote className="mt-1.5 mb-1 shrink-0">{error}</ErrorNote>}
+      {error && !expanded && (
+        <ErrorNote className="mt-1.5 mb-1 shrink-0">{error}</ErrorNote>
+      )}
       {expanded && (
         <>
-          <div className="shrink-0 flex items-center justify-between -mr-3 mt-0.5">
+          <div
+            data-testid="questions-drag"
+            {...dragProps}
+            className="shrink-0 -mt-2 pt-3 cursor-grab touch-none select-none"
+          >
+            <GrabHandle />
+          </div>
+          {error && (
+            <ErrorNote className="mt-1.5 mb-1 shrink-0">{error}</ErrorNote>
+          )}
+          <div
+            {...dragProps}
+            className="shrink-0 flex items-center justify-between -mr-3 mt-1 touch-none select-none"
+          >
             <h2 className="text-lg leading-6 font-semibold">Questions</h2>
             <div className="flex items-center text-[13px] font-medium text-muted-foreground">
               {answered} of {total} answered
@@ -220,7 +298,11 @@ export function PhoneQuestionsPanel({
             onScroll={measure}
             data-testid="questions-scroll"
             className="min-h-0 max-h-[55dvh] overflow-y-auto -mx-4 px-4"
-            style={{ maskImage: fade, WebkitMaskImage: fade }}
+            style={{
+              maskImage: fade,
+              WebkitMaskImage: fade,
+              ...(height !== null ? { height, maxHeight: "none" } : {}),
+            }}
           >
             <div ref={contentRef}>{children}</div>
           </div>

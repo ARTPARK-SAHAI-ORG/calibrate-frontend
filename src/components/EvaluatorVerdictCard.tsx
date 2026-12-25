@@ -998,7 +998,8 @@ function WriteReasoning({
   if (!visible) return null;
   return (
     <div data-tutorial="reason-box" className="space-y-1.5">
-      <div className="text-xs font-medium text-muted-foreground">
+      {/* The same size as a question's help line: smaller is hard to read. */}
+      <div className="text-sm font-medium text-muted-foreground">
         Reasoning{disabled || required ? "" : " (optional)"}
       </div>
       <AutoGrowTextarea
@@ -1011,7 +1012,7 @@ function WriteReasoning({
         }${missing ? "border-red-500" : "border-border"}`}
       />
       {missing && (
-        <p className="text-xs text-red-500">
+        <p className="text-sm text-red-500">
           Add your reasoning for this score
         </p>
       )}

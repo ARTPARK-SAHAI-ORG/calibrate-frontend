@@ -2693,6 +2693,23 @@ describe("AnnotationJobView message versions", () => {
       });
     });
 
+    it("stops pull-down-to-reload on the labeller's own page, and only there", async () => {
+      fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+      const root = document.documentElement.style;
+      const before = root.overscrollBehaviorY;
+      const { unmount } = render(<AnnotationJobView token="tok" mode="public" />);
+      await screen.findByText("Item One");
+      expect(root.overscrollBehaviorY).toBe("none");
+      expect(document.body.style.overscrollBehaviorY).toBe("none");
+      unmount();
+      expect(root.overscrollBehaviorY).toBe(before);
+      render(
+        <AnnotationJobView token="tok" mode="admin" fillViewport={false} />,
+      );
+      await screen.findByText("Item One");
+      expect(root.overscrollBehaviorY).toBe(before);
+    });
+
     describe("the list of items", () => {
       it("opens from the numbers column and goes to the item picked", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));

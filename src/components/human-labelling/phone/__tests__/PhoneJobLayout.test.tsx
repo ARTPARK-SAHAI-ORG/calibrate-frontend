@@ -1,5 +1,5 @@
 import { act } from "@testing-library/react";
-import { render, screen, setupUser } from "@/test-utils";
+import { fireEvent, render, screen, setupUser } from "@/test-utils";
 import {
   PhoneFooter,
   PhoneQuestionsPanel,
@@ -144,6 +144,61 @@ describe("PhoneQuestionsPanel", () => {
     expect(
       screen.getByRole("button", { name: "Submit & Next" }).closest(".border-t"),
     ).toHaveClass("shrink-0");
+  });
+
+  describe("dragging", () => {
+    // jsdom has no pointer events of its own; a mouse event carries clientY.
+    beforeAll(() => {
+      if (!("PointerEvent" in window))
+        (window as unknown as { PointerEvent: unknown }).PointerEvent =
+          class extends MouseEvent {};
+    });
+    // The press lands on the handle; the finger then moves over the window.
+    const dragBy = (el: HTMLElement, from: number, to: number) => {
+      fireEvent.pointerDown(el, { clientY: from });
+      fireEvent.pointerMove(window, { clientY: (from + to) / 2 });
+      fireEvent.pointerMove(window, { clientY: to });
+      fireEvent.pointerUp(window, { clientY: to });
+    };
+
+    it("follows the finger and stays at the height it is let go at", () => {
+      panel(true);
+      dragBy(screen.getByTestId("questions-drag"), 600, 400);
+      expect(screen.getByTestId("questions-scroll").style.height).toBe(
+        "200px",
+      );
+    });
+
+    it("drags by the heading too", () => {
+      panel(true);
+      dragBy(screen.getByText("Questions"), 600, 450);
+      expect(screen.getByTestId("questions-scroll").style.height).toBe(
+        "150px",
+      );
+    });
+
+    it("closes when let go with almost nothing showing", () => {
+      const { onCollapse } = panel(true);
+      dragBy(screen.getByTestId("questions-drag"), 600, 560);
+      expect(onCollapse).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens when the closed handle is dragged up, and a drag is not a tap", () => {
+      const { onExpand } = panel(false);
+      const handle = screen.getByRole("button", { name: "Show the questions" });
+      dragBy(handle, 700, 500);
+      fireEvent.click(handle);
+      expect(onExpand).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the heading's own buttons to their clicks", () => {
+      const { onCollapse } = panel(true);
+      const hide = screen.getByRole("button", { name: "Hide the questions" });
+      dragBy(hide, 600, 300);
+      expect(screen.getByTestId("questions-scroll").style.height).toBe("");
+      fireEvent.click(hide);
+      expect(onCollapse).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("shows a save error with the questions down too", () => {
