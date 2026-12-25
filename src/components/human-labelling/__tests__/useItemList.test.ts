@@ -79,6 +79,24 @@ describe("useItemList", () => {
     expect(uuids(result)).toEqual([]);
   });
 
+  it("keeps a ticked value on offer after the items stop earning it, so it can be unticked", () => {
+    const { result, rerender } = renderHook(
+      ({ list }: { list: typeof items }) =>
+        useItemList(list, "llm-general", () => false),
+      { initialProps: { list: items } },
+    );
+    act(() => result.current.setFilter({ Language: ["Hindi"] }));
+    // Narrowed to the Tamil items only: Language no longer earns a place.
+    rerender({ list: [items[1], items[3]] });
+    expect(uuids(result)).toEqual([]);
+    const language = result.current.filterOptions.find(
+      (o) => o.key === "Language",
+    );
+    expect(language?.values).toEqual([{ value: "Hindi", count: 0 }]);
+    act(() => result.current.setFilter({}));
+    expect(uuids(result)).toEqual(["b", "d"]);
+  });
+
   it("splits by tab after search and filter, counting before the tab", () => {
     const { result } = setup();
     act(() => result.current.setTab("finished"));

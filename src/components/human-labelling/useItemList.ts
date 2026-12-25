@@ -77,6 +77,20 @@ export function useItemList<T extends ItemListItem>(
 
   const q = query.trim().toLowerCase();
   const picked = Object.entries(filter).filter(([, v]) => v.length > 0);
+  // A ticked value stays on offer even once the items no longer earn it (the
+  // admin's score filter can narrow them under it), so it can be unticked.
+  const options = picked.reduce((all, [key, values]) => {
+    const has = all.find((o) => o.key === key)?.values ?? [];
+    const missing = values
+      .filter((v) => !has.some((x) => x.value === v))
+      .map((value) => ({
+        value,
+        count: items.filter((it) => valuesOf(it, key).has(value)).length,
+      }));
+    if (!missing.length) return all;
+    const kept = all.filter((o) => o.key !== key);
+    return [...kept, { key, values: [...has, ...missing] }];
+  }, filterOptions);
   const matched = items.filter((it) => {
     if (
       q &&
@@ -111,7 +125,7 @@ export function useItemList<T extends ItemListItem>(
       finished: finished.length,
     },
     narrowed: q !== "" || picked.length > 0 || tab !== "all",
-    filterOptions,
+    filterOptions: options,
     // Only ever asked about the items it was given.
     previewOf: (item: T) => previews.get(item.uuid)!,
     numberOf: (uuid: string) => numbers.get(uuid)!,
