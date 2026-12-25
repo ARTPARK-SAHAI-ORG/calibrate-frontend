@@ -437,7 +437,8 @@ export function chooseEvaluatorCheckbox(
  */
 function tickCheckbox(cb: HTMLInputElement | undefined): void {
   if (!cb) return;
-  const row = cb.parentElement as HTMLElement | null;
+  // The checkbox sits in the shared tick box, and that sits in the row.
+  const row = cb.parentElement?.parentElement;
   (row ?? cb).scrollIntoView({ block: "center" });
   if (!cb.checked) cb.click();
   if (!row) return;

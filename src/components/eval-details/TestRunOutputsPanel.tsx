@@ -5,7 +5,6 @@ import {
   JudgeResult,
   TestRunEvaluator,
   StatusIcon,
-  LabellingRowCheckbox,
   TestDetailView as SharedTestDetailView,
   EmptyStateView,
   EvaluationCriteriaPanel,
@@ -24,6 +23,7 @@ import { isLabellingEligibleRaw } from "@/components/human-labelling/AddRunToLab
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { LIST_PANEL_MIN_WIDTH_FOR_WORDS } from "./SelectedTestsStrip";
 import { isUnanswered } from "@/lib/testTypes";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 export type TestRunResult = {
   id: string;
@@ -328,7 +328,7 @@ export function TestRunOutputsPanel({
                       aria-label={groupSelectAllLabel}
                       className="px-3 py-3 cursor-pointer"
                     >
-                      <LabellingRowCheckbox checked={groupAllSelected} />
+                      <CheckboxMark checked={groupAllSelected} />
                     </button>
                   </Tooltip>
                 )}
@@ -368,9 +368,9 @@ export function TestRunOutputsPanel({
                               }}
                               disabled={!isLabellingSelectable(result)}
                               aria-label="Select for labelling"
-                              className="cursor-pointer disabled:cursor-not-allowed"
+                              className="flex cursor-pointer disabled:cursor-not-allowed"
                             >
-                              <LabellingRowCheckbox
+                              <CheckboxMark
                                 checked={
                                   labellingSelection?.has(result.id) ?? false
                                 }

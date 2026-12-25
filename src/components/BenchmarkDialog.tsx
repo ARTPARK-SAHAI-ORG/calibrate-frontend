@@ -42,6 +42,7 @@ import {
   VerifyRequestPreviewDialog,
   type MessageRow,
 } from "@/components/VerifyRequestPreviewDialog";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type ModelVerificationStatus =
   "unverified" | "verifying" | "verified" | "failed";
@@ -649,13 +650,11 @@ export function BenchmarkDialog({
                           what is saved already. */}
                       {differsFromWorkspaceDefault && (
                         <label className="mt-4 flex items-center gap-3 rounded-lg border border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300 px-3 py-2.5 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
+                          <CheckboxInput
                             checked={saveAsWorkspaceDefault}
                             onChange={(e) =>
                               setSaveAsWorkspaceDefault(e.target.checked)
                             }
-                            className="w-4 h-4 cursor-pointer accent-foreground"
                           />
                           <span className="text-sm">Save this as default</span>
                         </label>

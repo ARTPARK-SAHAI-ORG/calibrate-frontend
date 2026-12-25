@@ -1223,7 +1223,6 @@ The entire Calibrate application is fully responsive and works seamlessly across
 - **Border patterns for sidebars**: Left border should only appear on desktop (`md:border-l`), not on mobile where sidebar is full-width
 - **Dialog mobile margins**: Centered dialogs need `p-4` outer container or `mx-4` on dialog element for breathing room on mobile edges
 - **Never skip mobile variants**: Fixed sizes like `h-10`, `text-lg`, `p-6`, `space-y-6`, `gap-6` must always have mobile variants (`h-9 md:h-10`, `text-base md:text-lg`, `p-4 md:p-6` or `p-5 md:p-6`, `space-y-4 md:space-y-6`, `gap-4 md:gap-6`)
-- **Checkbox sizing in dialogs**: Use responsive sizing (`w-5 h-5 md:w-6 md:h-6` with matching icon sizes `w-3 h-3 md:w-4 md:h-4`)
 - **Info boxes in dialogs**: Use responsive padding (`px-3 md:px-4`, `py-2.5 md:py-3`) and gaps (`gap-2 md:gap-3`)
 - **Dialog content spacing**: Always use `space-y-3 md:space-y-4` or `space-y-4 md:space-y-6` for vertical spacing, never fixed `space-y-4` or `space-y-6`
 
@@ -3207,67 +3206,9 @@ className =
 </label>
 ```
 
-### Custom Checkbox (Button-based)
+### Tick boxes
 
-Desktop-only:
-
-```tsx
-// Checkbox using button element with visible borders in both themes
-<button
-  onClick={() => setChecked(!checked)}
-  className={`w-5 h-5 rounded border-2 flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-    checked
-      ? "bg-foreground border-foreground"
-      : "bg-background border-muted-foreground hover:border-foreground"
-  }`}
->
-  {checked && (
-    <svg
-      className="w-3 h-3 text-background"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={3}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4.5 12.75l6 6 9-13.5"
-      />
-    </svg>
-  )}
-</button>
-```
-
-Responsive (in dialogs):
-
-```tsx
-// Checkbox with responsive sizing
-<button
-  onClick={() => setChecked(!checked)}
-  className={`w-5 h-5 md:w-6 md:h-6 rounded-md border-2 flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-    checked
-      ? "bg-foreground border-foreground"
-      : "border-muted-foreground hover:border-foreground"
-  }`}
->
-  {checked && (
-    <svg
-      className="w-3 h-3 md:w-4 md:h-4 text-background"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={3}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4.5 12.75l6 6 9-13.5"
-      />
-    </svg>
-  )}
-</button>
-```
+Every tick box comes from `src/components/ui/SelectCheckbox.tsx`. See **Tick boxes** in `design.md` for which of its three exports to use.
 
 ### Bulk Selection & Delete Pattern
 
@@ -4863,7 +4804,7 @@ Set `MAINTENANCE_MODE=true` in `.env.local` to show a maintenance page. When ena
 - **Always use CSS variable classes**: `bg-background`, `text-foreground`, `border-border`, `bg-muted`, `text-muted-foreground`, `bg-accent`
 - **Do NOT use `bg-popover`** - it causes transparent backgrounds due to Tailwind v4 theme mapping issues; use `bg-background` instead for dropdowns and popovers
 - **Links in descriptions (Mintlify-style)**: For links within `text-muted-foreground` descriptions, use `font-semibold text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground/60 transition-colors`. This creates a subtle underline that becomes more prominent on hover. Example: `<Link href="/scenarios" className="font-semibold text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground/60 transition-colors">Scenarios</Link>` in persona form descriptions
-- **Checkboxes need visible borders**: Use `border-muted-foreground` (not `border-border`) and `border-2` for custom checkbox buttons to ensure visibility in both light and dark modes
+- **Tick boxes**: never draw one by hand; use `src/components/ui/SelectCheckbox.tsx`
 - **Spinners in flex containers**: Always add `flex-shrink-0` to spinner SVGs to prevent them from shrinking. Standard spinner class: `w-5 h-5 flex-shrink-0 animate-spin`
 - **Icon action buttons** (play, edit, etc.): Use `bg-foreground/90 text-background hover:bg-foreground` for solid icon buttons that need to be visible in both light and dark modes. Never use `text-white` alone as icons become invisible on light backgrounds. **Avoid `hover:opacity-*`** on buttons with child tooltips - opacity affects all children including tooltips, making them translucent. Use `bg-foreground/90 hover:bg-foreground` instead to only affect the background
 - **Chat message bubbles (test results)**: **`TestDetailView`** (`@/components/test-results/shared.tsx`) drives the middle column in **TestRunnerDialog**, **BenchmarkOutputsPanel**, and public test/benchmark pages. User, assistant, history tool-call, and final output bubbles share **`w-[88%] md:w-3/4`** so the transcript uses most of the column without going edge-to-edge. Alignment: user right (`items-end`), agent left. Colors: user `bg-muted border border-border`, agent `bg-background border border-border`, tool output matches tool-call card styling; **`rounded-xl`**. **`AddTestDialog`** preview rows use **`w-1/2`** in the editor — different layout from result view; update docs in both places if you change width conventions.

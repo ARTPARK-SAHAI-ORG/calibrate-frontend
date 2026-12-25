@@ -20,6 +20,7 @@ import {
   type TraceOutputFilter,
   type TraceSourceFilter,
 } from "@/lib/tracesApi";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 /** What a trace's output can be filtered down to. A trace that both replied
  *  and called tools counts as a reply, which is also how "Add to tests"
@@ -490,11 +491,9 @@ export function TracesFilter({
                         key={label}
                         className="w-full flex items-center gap-2 px-1 py-1.5 rounded text-sm cursor-pointer hover:bg-muted/50 transition-colors"
                       >
-                        <input
-                          type="checkbox"
+                        <CheckboxInput
                           checked={checked}
                           onChange={() => toggleLabel(label)}
-                          className="w-4 h-4 flex-shrink-0 cursor-pointer accent-foreground"
                         />
                         <span className="truncate">{label}</span>
                       </label>

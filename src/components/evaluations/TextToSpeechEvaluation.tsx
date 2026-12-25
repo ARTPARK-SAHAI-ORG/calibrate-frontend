@@ -32,6 +32,7 @@ import {
   useMissingProviderKeys,
 } from "@/components/workspace/MissingProviderKeys";
 import { pruneSelectionToAllowed } from "./providerSelection";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 type EvaluationResult = {
   task_id: string;
@@ -549,13 +550,7 @@ export function TextToSpeechEvaluation({
                 <tr>
                   <th className="w-12 px-4 py-2 text-left">
                     <div
-                      className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors cursor-pointer ${
-                        allProvidersSelected
-                          ? "bg-foreground border-foreground"
-                          : selectedProviders.size > 0
-                            ? "bg-foreground/50 border-foreground"
-                            : "border-border hover:border-foreground/50"
-                      }`}
+                      className="w-fit cursor-pointer"
                       onClick={() => {
                         if (allProvidersSelected) {
                           setSelectedProviders(new Set());
@@ -564,35 +559,12 @@ export function TextToSpeechEvaluation({
                         }
                       }}
                     >
-                      {allProvidersSelected ? (
-                        <svg
-                          className="w-3 h-3 text-background"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={3}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M4.5 12.75l6 6 9-13.5"
-                          />
-                        </svg>
-                      ) : selectedProviders.size > 0 ? (
-                        <svg
-                          className="w-3 h-3 text-background"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={3}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M5 12h14"
-                          />
-                        </svg>
-                      ) : null}
+                      <CheckboxMark
+                        checked={allProvidersSelected}
+                        partial={
+                          !allProvidersSelected && selectedProviders.size > 0
+                        }
+                      />
                     </div>
                   </th>
                   <th className="px-4 py-2 text-left text-[12px] font-medium text-foreground">
@@ -643,29 +615,7 @@ export function TextToSpeechEvaluation({
                         onClick={() => toggleProvider(provider.label)}
                       >
                         <td className="w-12 px-4 py-2">
-                          <div
-                            className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
-                              isSelected
-                                ? "bg-foreground border-foreground"
-                                : "border-border"
-                            }`}
-                          >
-                            {isSelected && (
-                              <svg
-                                className="w-3 h-3 text-background"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={3}
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M4.5 12.75l6 6 9-13.5"
-                                />
-                              </svg>
-                            )}
-                          </div>
+                          <CheckboxMark checked={isSelected} />
                         </td>
                         <td
                           className={`px-4 py-2 text-[13px] ${isSelected ? "text-foreground font-medium" : "text-muted-foreground"}`}
@@ -759,45 +709,10 @@ export function TextToSpeechEvaluation({
                 }
               }}
             >
-              <div
-                className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors flex-shrink-0 ${
-                  allProvidersSelected
-                    ? "bg-foreground border-foreground"
-                    : selectedProviders.size > 0
-                      ? "bg-foreground/50 border-foreground"
-                      : "border-border"
-                }`}
-              >
-                {allProvidersSelected ? (
-                  <svg
-                    className="w-3 h-3 text-background"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={3}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M4.5 12.75l6 6 9-13.5"
-                    />
-                  </svg>
-                ) : selectedProviders.size > 0 ? (
-                  <svg
-                    className="w-3 h-3 text-background"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={3}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M5 12h14"
-                    />
-                  </svg>
-                ) : null}
-              </div>
+              <CheckboxMark
+                checked={allProvidersSelected}
+                partial={!allProvidersSelected && selectedProviders.size > 0}
+              />
               <span className="text-[13px] font-medium text-foreground">
                 Select all
               </span>
@@ -817,29 +732,7 @@ export function TextToSpeechEvaluation({
                   onClick={() => toggleProvider(provider.label)}
                 >
                   <div className="flex items-center gap-3">
-                    <div
-                      className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors flex-shrink-0 ${
-                        isSelected
-                          ? "bg-foreground border-foreground"
-                          : "border-border"
-                      }`}
-                    >
-                      {isSelected && (
-                        <svg
-                          className="w-3 h-3 text-background"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={3}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M4.5 12.75l6 6 9-13.5"
-                          />
-                        </svg>
-                      )}
-                    </div>
+                    <CheckboxMark checked={isSelected} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span

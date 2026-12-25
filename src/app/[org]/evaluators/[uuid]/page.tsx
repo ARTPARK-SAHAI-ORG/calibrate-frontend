@@ -71,6 +71,7 @@ import {
   deleteEvaluatorVersion,
   supportsEvaluatorVariables,
 } from "@/lib/evaluatorApi";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 async function getEvaluatorErrorMessage(
   response: Response,
@@ -1360,14 +1361,12 @@ function EvaluatorDetailPageInner() {
                       </div>
 
                       <label className="flex items-center gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-500/15 px-3 md:px-4 py-3 cursor-pointer">
-                        <input
-                          type="checkbox"
+                        <CheckboxInput
                           checked={newVersionMarkLive}
                           onChange={(e) =>
                             setNewVersionMarkLive(e.target.checked)
                           }
                           disabled={newVersionSaving}
-                          className="h-4 w-4 shrink-0 rounded border-emerald-500/50 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
                         />
                         <span className="flex flex-col gap-0.5 min-w-0">
                           <span className="text-sm md:text-base font-medium text-emerald-700 dark:text-emerald-300">

@@ -2,7 +2,6 @@ import React from "react";
 import { render, screen, setupUser, within, fireEvent } from "@/test-utils";
 import {
   StatusIcon,
-  LabellingRowCheckbox,
   SmallStatusBadge,
   normalizeToolCall,
   ToolCallCard,
@@ -43,23 +42,6 @@ describe("StatusIcon", () => {
   ] as const)("renders for status=%s", (status) => {
     const { container } = render(<StatusIcon status={status} />);
     expect(container.firstChild).toBeTruthy();
-  });
-});
-
-describe("LabellingRowCheckbox", () => {
-  it("renders unchecked by default", () => {
-    const { container } = render(<LabellingRowCheckbox checked={false} />);
-    expect(container.querySelector("svg")).not.toBeInTheDocument();
-  });
-
-  it("renders the checkmark when checked and enabled", () => {
-    const { container } = render(<LabellingRowCheckbox checked />);
-    expect(container.querySelector("svg")).toBeInTheDocument();
-  });
-
-  it("hides the checkmark when disabled even if checked", () => {
-    const { container } = render(<LabellingRowCheckbox checked disabled />);
-    expect(container.querySelector("svg")).not.toBeInTheDocument();
   });
 });
 
