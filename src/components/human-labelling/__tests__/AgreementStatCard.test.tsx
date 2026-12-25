@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, setupUser, waitFor } from "@/test-utils";
+import { render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
 import {
   AgreementStatCard,
   agreementColor,
@@ -160,6 +160,7 @@ describe("AgreementStatCard", () => {
     );
 
     await user.hover(screen.getByRole("button", { name: /Correctness/ }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText("Open Correctness")).toBeNull();
   });
 

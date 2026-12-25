@@ -1,4 +1,4 @@
-import { render, screen, setupUser, waitFor } from "@/test-utils";
+import { render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
 import { AddSttItemsDialog } from "../AddSttItemsDialog";
 
 // bulk-upload-shared.tsx pulls in jspdf (ESM, not transformed by Jest) for
@@ -124,7 +124,7 @@ describe("AddSttItemsDialog", () => {
       "helo",
     );
     await user.hover(screen.getByRole("button", { name: "Add another item" }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitOutTooltipDelay();
     expect(
       screen.queryByText("Fill in all items before adding another"),
     ).not.toBeInTheDocument();

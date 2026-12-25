@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, screen, setupUser, fireEvent } from "@/test-utils";
+import { act, render, screen, setupUser, fireEvent, waitFor } from "@/test-utils";
 import { SettingsTabContent } from "../SettingsTabContent";
 import type { TraceScoringControls } from "@/hooks/useAgentTraceScoring";
 
@@ -299,14 +299,17 @@ describe("SettingsTabContent", () => {
     // The reason rides on the control, so the card stays the height of its
     // neighbours instead of carrying an extra line.
     await user.hover(switchEl);
-    const inTooltip = (
-      await screen.findAllByRole("button", { name: "Evaluators tab" })
-    ).find((el) =>
-      el.parentElement?.textContent?.includes(
-        "None of the evaluators added to this agent have been configured for traces",
-      ),
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("button", { name: "Evaluators tab" })
+          .find((el) =>
+            el.parentElement?.textContent?.includes(
+              "None of the evaluators added to this agent have been configured for traces",
+            ),
+          ),
+      ).toBeDefined(),
     );
-    expect(inTooltip).toBeDefined();
   });
 
   it("shows the save error", () => {

@@ -8,6 +8,7 @@ describe("DuplicateIconButton", () => {
       <DuplicateIconButton onClick={jest.fn()} tooltipPassThrough />,
     );
     await user.hover(screen.getByRole("button", { name: "Duplicate" }));
+    await screen.findByText("Duplicate");
     const popup = () => screen.getByText("Duplicate").parentElement;
     expect(popup()).toHaveClass("pointer-events-none");
 
