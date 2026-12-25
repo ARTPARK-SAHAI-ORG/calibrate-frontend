@@ -39,6 +39,8 @@ type SingleSelectPickerProps<T> = {
   panelWidth?: number;
   // Draws a line above this option.
   isItemSeparated?: (item: T) => boolean;
+  // A heading that cannot be picked, drawn just above this option.
+  renderHeadingAbove?: (item: T) => React.ReactNode;
 };
 
 type Rect = { left: number; top: number; width: number; bottom: number };
@@ -66,6 +68,7 @@ export function SingleSelectPicker<T>({
   triggerClassName,
   panelWidth,
   isItemSeparated,
+  renderHeadingAbove,
 }: SingleSelectPickerProps<T>) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -302,6 +305,7 @@ export function SingleSelectPicker<T>({
                         {isItemSeparated?.(item) && (
                           <div className="my-1 border-t border-border" />
                         )}
+                        {renderHeadingAbove?.(item)}
                         <button
                           type="button"
                           role="option"

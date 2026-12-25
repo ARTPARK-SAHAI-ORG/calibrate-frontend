@@ -6,6 +6,7 @@ import {
   screen,
   setupUser,
   within,
+  waitOutTooltipDelay,
 } from "@/test-utils";
 
 // AnnotationJobView pulls in canvas-confetti and backend API helpers that
@@ -1599,6 +1600,7 @@ describe("EvaluatorRunDetailView", () => {
     const pill = screen.getByRole("button", { name: /Binary Evaluator/i });
     expect(pill).not.toHaveAttribute("title");
     await user.hover(pill);
+    await waitOutTooltipDelay();
     expect(screen.queryByText("Open Binary Evaluator")).toBeNull();
   });
 

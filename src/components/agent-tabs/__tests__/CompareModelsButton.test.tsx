@@ -51,8 +51,9 @@ describe("CompareModelsButton", () => {
     expect(button).toBeDisabled();
     await user.click(button);
     expect(onClick).not.toHaveBeenCalled();
+    await user.hover(button.parentElement!);
     expect(
-      screen.getByText("Verify agent connection first"),
+      await screen.findByText("Verify agent connection first"),
     ).toBeInTheDocument();
   });
 
@@ -72,8 +73,9 @@ describe("CompareModelsButton", () => {
     expect(button).toBeDisabled();
     await user.click(button);
     expect(onClick).not.toHaveBeenCalled();
+    await user.hover(button.parentElement!);
     expect(
-      screen.getByText(/turned off benchmarking models/i),
+      await screen.findByText(/turned off benchmarking models/i),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Verify agent connection first"),
@@ -98,7 +100,8 @@ describe("CompareModelsButton", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("prioritizes the connection tooltip when both disabled reasons apply", () => {
+  it("prioritizes the connection tooltip when both disabled reasons apply", async () => {
+    const user = setupUser();
     render(
       <CompareModelsButton
         label="Compare"
@@ -108,8 +111,9 @@ describe("CompareModelsButton", () => {
       />,
     );
 
+    await user.hover(screen.getByRole("button", { name: /compare/i }).parentElement!);
     expect(
-      screen.getByText("Verify agent connection first"),
+      await screen.findByText("Verify agent connection first"),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/turned off benchmarking models/i),

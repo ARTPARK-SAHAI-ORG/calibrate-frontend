@@ -1,5 +1,8 @@
-import { fireEvent, render, screen, setupUser, waitFor } from "@/test-utils";
-import { Tooltip } from "../Tooltip";
+import { act, fireEvent, render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
+import { Tooltip, TOOLTIP_DELAY_MS } from "../Tooltip";
+
+const wait = (ms: number) =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
 describe("Tooltip", () => {
   it("does not render the tooltip content initially", () => {
@@ -26,6 +29,49 @@ describe("Tooltip", () => {
     await waitFor(() =>
       expect(screen.queryByText("Hello there")).not.toBeInTheDocument(),
     );
+  });
+
+  it("shows nothing when the pointer only crosses the trigger", async () => {
+    const user = setupUser();
+    render(
+      <Tooltip content="Hello there">
+        <button>Trigger</button>
+      </Tooltip>,
+    );
+
+    await user.hover(screen.getByText("Trigger"));
+    await wait(TOOLTIP_DELAY_MS / 2);
+    expect(screen.queryByText("Hello there")).not.toBeInTheDocument();
+
+    await user.unhover(screen.getByText("Trigger"));
+    await wait(TOOLTIP_DELAY_MS);
+    expect(screen.queryByText("Hello there")).not.toBeInTheDocument();
+  });
+
+  it("does not show after a click made before the wait was over", async () => {
+    const user = setupUser();
+    render(
+      <Tooltip content="Hello there">
+        <button>Trigger</button>
+      </Tooltip>,
+    );
+
+    await user.click(screen.getByText("Trigger"));
+    await waitOutTooltipDelay();
+    expect(screen.queryByText("Hello there")).not.toBeInTheDocument();
+  });
+
+  it("draws no box when there is nothing to say", async () => {
+    const user = setupUser();
+    render(
+      <Tooltip content={false}>
+        <button>Trigger</button>
+      </Tooltip>,
+    );
+
+    await user.hover(screen.getByText("Trigger"));
+    await waitOutTooltipDelay();
+    expect(document.querySelector("div.fixed")).toBeNull();
   });
 
   it("keeps the tooltip open while the pointer is inside it", async () => {

@@ -758,7 +758,7 @@ describe("EvaluatorsTabContent", () => {
       await user.click(
         screen.getByRole("button", { name: `Source for ${variable}` }),
       );
-      await user.click(screen.getByRole("option", { name: option }));
+      await user.click(screen.getByRole("option", { name: new RegExp(`^${option}(?! ID)`) }));
     };
     const withVariables = (over: Partial<EvaluatorData> = {}) =>
       evaluator({

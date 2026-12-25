@@ -6,6 +6,7 @@ import {
   ttsProviders,
   type LLMModel,
 } from "./constants/providers";
+import { Tooltip } from "@/components/Tooltip";
 import { LLMSelectorModal } from "./LLMSelectorModal";
 import { useEnabledProviders, isProviderEnabled } from "@/hooks";
 import { useModelAvailability } from "@/hooks/useModelAvailability";
@@ -67,7 +68,10 @@ export function AgentTabContent({
             <label className="text-sm md:text-base font-medium text-foreground">
               System prompt
             </label>
-            <div className="relative group">
+            <Tooltip
+              content="The system prompt is used to determine the persona of the agent and the context of the conversation."
+              keepOpenOnClick
+            >
               <button className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
                 <svg
                   className="w-4 h-4"
@@ -83,11 +87,7 @@ export function AgentTabContent({
                   />
                 </svg>
               </button>
-              <div className="absolute left-0 top-full mt-2 w-72 p-3 bg-white text-gray-900 text-base leading-relaxed rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
-                The system prompt is used to determine the persona of the agent
-                and the context of the conversation.
-              </div>
-            </div>
+            </Tooltip>
           </div>
           <div className="bg-muted/30 rounded-xl overflow-hidden border border-border md:flex-1 h-[350px] md:h-auto">
             <textarea

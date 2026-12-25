@@ -120,10 +120,15 @@ describe("AgentTabContent", () => {
     expect(screen.queryByText("Select LLM")).not.toBeInTheDocument();
   });
 
-  it("shows a tooltip explaining the system prompt on hover", () => {
+  it("shows a tooltip explaining the system prompt on hover or tap", async () => {
+    const user = setupUser();
     renderComponent();
+    // A click hovers first, as a tap on a phone does.
+    await user.click(
+      screen.getByText("System prompt").parentElement!.querySelector("button")!,
+    );
     expect(
-      screen.getByText(/used to determine the persona of the agent/i)
+      await screen.findByText(/used to determine the persona of the agent/i)
     ).toBeInTheDocument();
   });
 

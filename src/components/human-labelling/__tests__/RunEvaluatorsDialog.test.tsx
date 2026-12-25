@@ -191,7 +191,7 @@ describe("RunEvaluatorsDialog", () => {
     // The row measures itself after it first draws, and the name it draws once
     // it knows the name is cut off is a new one, so hover what is there now.
     await waitFor(async () => {
-      await user.hover(screen.getByText("Relevance"));
+      await user.hover(screen.getAllByText("Relevance")[0]);
       expect(screen.getAllByText("Relevance").length).toBeGreaterThan(1);
     });
 
