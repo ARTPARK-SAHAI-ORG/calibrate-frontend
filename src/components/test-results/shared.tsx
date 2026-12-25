@@ -25,7 +25,8 @@ import {
   toRatingScale,
 } from "@/lib/binaryLabels";
 import { copyToClipboard } from "@/lib/clipboard";
-import { readTurnExtras } from "@/lib/messageVersions";
+import { readTurnExtras, versionTags } from "@/lib/messageVersions";
+import { ReadByEvaluator, VersionRows } from "@/components/VersionTags";
 
 // Re-export icons for backwards compatibility
 export { CheckIcon, XIcon, SpinnerIcon, ToolIcon, CloseIcon, DocumentIcon };
@@ -902,57 +903,57 @@ function CopyJsonButton({ value }: { value: string }) {
   );
 }
 
-// A basic-agent item's input and output each draw every name in one colour,
-// heading and versions alike, in the item view and in the edit window.
-export const TEXT_FIELD_COLOR_CLASS = {
-  input: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
-  output:
-    "border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300",
-} as const;
 export const PILL_CLASS =
   "inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-medium";
 
-export const TURN_BUBBLE_CLASS =
-  "px-3 md:px-4 py-2.5 md:py-3 rounded-xl border border-border";
+const TURN_BUBBLE_PADDING = "px-3 md:px-4 py-2.5 md:py-3";
+export const TURN_BUBBLE_CLASS = `${TURN_BUBBLE_PADDING} rounded-xl border border-border`;
 
-export function TurnVersionBubbles({
-  versions,
-  side,
-  pillColor,
+/** A message's text, with its other versions under it in the same box. */
+function TurnBubble({
+  message,
+  tags,
+  background,
+  isEvalTarget,
+  markEvaluatorText,
 }: {
-  versions?: Record<string, string>;
-  side: "user" | "assistant";
-  /** Draws each name as a pill in this colour instead of plain text. */
-  pillColor?: string;
+  message: TestCaseHistory;
+  tags: Map<string, string>;
+  background: string;
+  isEvalTarget: boolean;
+  markEvaluatorText: boolean;
 }) {
-  const { versions: safe } = readTurnExtras({ versions });
-  if (!safe) return null;
+  const text = (
+    <p className="text-sm text-foreground whitespace-pre-wrap">
+      {message.content}
+    </p>
+  );
+  if (!readTurnExtras(message).versions) {
+    return <div className={`${TURN_BUBBLE_CLASS} ${background}`}>{text}</div>;
+  }
   return (
-    <>
-      {Object.entries(safe).map(([name, text]) => (
-        <div
-          key={name}
-          className={`max-w-[88%] md:max-w-3/4 w-fit flex flex-col ${
-            pillColor ? "mt-4" : "mt-2"
-          } ${side === "user" ? "items-end" : ""}`}
-        >
+    <div className="rounded-xl border border-border">
+      <div
+        className={`relative rounded-t-xl ${TURN_BUBBLE_PADDING} ${background}`}
+      >
+        {/* Only the main text is judged, so the blue line stops where the
+            versions start. It reaches up past the name above the box. */}
+        {isEvalTarget && (
           <span
-            className={
-              pillColor
-                ? `${PILL_CLASS} ${pillColor} self-start mb-3`
-                : "text-[11px] font-medium text-muted-foreground mb-1"
-            }
-          >
-            {name}
-          </span>
-          <div className={`${TURN_BUBBLE_CLASS} border-dashed bg-muted/30`}>
-            <p className="text-sm text-foreground whitespace-pre-wrap">
-              {text}
-            </p>
-          </div>
-        </div>
-      ))}
-    </>
+            aria-hidden="true"
+            data-testid="eval-target-line"
+            className="absolute -left-[19px] -top-[25px] bottom-0 w-0.5 bg-blue-500"
+          />
+        )}
+        {markEvaluatorText && <ReadByEvaluator />}
+        {text}
+      </div>
+      <VersionRows
+        versions={message.versions}
+        tags={tags}
+        className={TURN_BUBBLE_PADDING}
+      />
+    </div>
   );
 }
 
@@ -973,7 +974,10 @@ export function TestDetailView({
   markOutput = true,
   afterOutput,
   afterTurn,
+  markEvaluatorText = false,
 }: {
+  /** Says which text the evaluator read on a message that has versions. */
+  markEvaluatorText?: boolean;
   /** Drawn right under the conversation, lined up with it. */
   afterHistory?: React.ReactNode;
   history: TestCaseHistory[];
@@ -1061,6 +1065,7 @@ export function TestDetailView({
   const hasJudgeResults =
     Array.isArray(effectiveJudgeResults) && effectiveJudgeResults.length > 0;
   const [historyView, setHistoryView] = useState<"ui" | "json">("ui");
+  const tags = versionTags(history);
   const outputAccent = !markOutput
     ? ""
     : showVerdict
@@ -1163,7 +1168,7 @@ export function TestDetailView({
               {history.map((message, index) => {
                 const isEvalTarget =
                   index >= evalTarget.start && index <= evalTarget.last;
-                const turnLabel = readTurnExtras(message).label;
+                const { label: turnLabel, versions } = readTurnExtras(message);
                 const timestamp = formatTurnTimestamp(message.created_at);
                 // Tool-response entries are surfaced inline on their parent
                 // tool_call card via the `output` prop — skip them here so
@@ -1176,7 +1181,10 @@ export function TestDetailView({
                       message.role === "user" ? "flex flex-col items-end" : ""
                     } ${
                       isEvalTarget
-                        ? "border-l-2 border-blue-500 pl-4 -ml-4"
+                        ? `border-l-2 pl-4 -ml-4 ${
+                            // `TurnBubble` draws the line beside the main text.
+                            versions ? "border-transparent" : "border-blue-500"
+                          }`
                         : ""
                     }`}
                   >
@@ -1189,21 +1197,19 @@ export function TestDetailView({
                           </span>
                         )}
                         <div className="max-w-[88%] md:max-w-3/4 w-fit flex flex-col">
-                          <div className={`${TURN_BUBBLE_CLASS} bg-muted`}>
-                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                              {message.content}
-                            </p>
-                          </div>
+                          <TurnBubble
+                            message={message}
+                            tags={tags}
+                            background="bg-muted"
+                            isEvalTarget={isEvalTarget}
+                            markEvaluatorText={markEvaluatorText}
+                          />
                           {timestamp && (
                             <span className="self-start text-[11px] text-muted-foreground tabular-nums mt-1">
                               {timestamp}
                             </span>
                           )}
                         </div>
-                        <TurnVersionBubbles
-                          versions={message.versions}
-                          side="user"
-                        />
                       </>
                     )}
 
@@ -1221,21 +1227,19 @@ export function TestDetailView({
                           )}
                         </div>
                         <div className="max-w-[88%] md:max-w-3/4 w-fit flex flex-col">
-                          <div className={`${TURN_BUBBLE_CLASS} bg-background`}>
-                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                              {message.content}
-                            </p>
-                          </div>
+                          <TurnBubble
+                            message={message}
+                            tags={tags}
+                            background="bg-background"
+                            isEvalTarget={isEvalTarget}
+                            markEvaluatorText={markEvaluatorText}
+                          />
                           {timestamp && (
                             <span className="self-end text-[11px] text-muted-foreground tabular-nums mt-1">
                               {timestamp}
                             </span>
                           )}
                         </div>
-                        <TurnVersionBubbles
-                          versions={message.versions}
-                          side="assistant"
-                        />
                         {afterTurn?.(index)}
                       </>
                     )}

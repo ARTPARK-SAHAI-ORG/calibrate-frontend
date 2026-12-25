@@ -6,8 +6,10 @@ import { normaliseHistoryItem } from "./shared";
 
 export function ConversationItemPane({
   payload,
+  markEvaluatorText,
 }: {
   payload: Record<string, unknown>;
+  markEvaluatorText?: boolean;
 }) {
   // Reuse the same read-only conversation renderer used by the test
   // runner / benchmark dialogs (and the LLM labelling pane), so all
@@ -31,6 +33,7 @@ export function ConversationItemPane({
   return (
     <TestDetailView
       history={history}
+      markEvaluatorText={markEvaluatorText}
       passed={true}
     />
   );

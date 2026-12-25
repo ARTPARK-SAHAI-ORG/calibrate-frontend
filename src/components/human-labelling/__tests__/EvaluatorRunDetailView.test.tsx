@@ -14,8 +14,16 @@ import {
 // their own logic (pagination, filtering, evaluator card rendering).
 jest.mock("../AnnotationJobView", () => ({
   __esModule: true,
-  ItemPane: ({ item }: { item: { uuid: string } }) => (
-    <div data-testid="item-pane">{item.uuid}</div>
+  ItemPane: ({
+    item,
+    markEvaluatorText,
+  }: {
+    item: { uuid: string };
+    markEvaluatorText?: boolean;
+  }) => (
+    <div data-testid="item-pane" data-marks-text={!!markEvaluatorText}>
+      {item.uuid}
+    </div>
   ),
   itemPaneHasOwnPadding: (taskType: string) =>
     taskType === "llm" || taskType === "conversation",
@@ -1222,6 +1230,11 @@ describe("EvaluatorRunDetailView", () => {
     );
     expect(screen.getByText("Item 1 of 2")).toBeInTheDocument();
     expect(screen.queryByText(/Rating Evaluator is/)).toBeNull();
+    // The run page says which text the evaluator read.
+    expect(screen.getByTestId("item-pane")).toHaveAttribute(
+      "data-marks-text",
+      "true",
+    );
   });
 
   it("does not offer the filter while the run is still going", () => {
@@ -2837,67 +2850,6 @@ describe("ItemDetailPane", () => {
     const pane = screen.getByTestId("item-detail-left-pane");
     expect(pane.className).toContain("py-4");
     expect(pane.className).toContain("md:py-6");
-  });
-
-  const versionsNote =
-    "The evaluator read the default text of each message. Other versions are shown for comparison and were not sent to it";
-
-  const renderWithPayload = (
-    payload: Record<string, unknown>,
-    showJudgeNote = true,
-  ) =>
-    render(
-      <ItemDetailPane
-        showJudgeNote={showJudgeNote}
-        item={{
-          id: 0,
-          uuid: "item-1",
-          task_id: "task-1",
-          payload,
-          created_at: "",
-          deleted_at: null,
-        }}
-        taskType="llm"
-        evaluators={[]}
-        evaluatorNamesById={{}}
-        getJobEvaluator={() => null}
-        runs={[]}
-        versionLabels={{}}
-        jobStatus="completed"
-        humanAgreementForItem={null}
-        evaluatorVariablesByEvaluatorId={{}}
-      />,
-    );
-
-  it("says the evaluator read only the default text when a turn carries versions", () => {
-    renderWithPayload({
-      chat_history: [
-        { role: "user", content: "hello", versions: { Hindi: "namaste" } },
-      ],
-      agent_response: "hi",
-    });
-    expect(screen.getByText(versionsNote)).toBeInTheDocument();
-  });
-
-  it("shows no such note outside an evaluator run, where no judge read the item", () => {
-    renderWithPayload(
-      {
-        chat_history: [
-          { role: "user", content: "hello", versions: { Hindi: "namaste" } },
-        ],
-        agent_response: "hi",
-      },
-      false,
-    );
-    expect(screen.queryByText(versionsNote)).not.toBeInTheDocument();
-  });
-
-  it("shows no such note when no turn carries versions", () => {
-    renderWithPayload({
-      chat_history: [{ role: "user", content: "hello" }],
-      agent_response: "hi",
-    });
-    expect(screen.queryByText(versionsNote)).not.toBeInTheDocument();
   });
 });
 

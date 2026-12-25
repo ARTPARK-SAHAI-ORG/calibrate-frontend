@@ -168,22 +168,55 @@ describe("LlmGeneralItemPane", () => {
   });
 });
 
-describe("LlmGeneralItemPane name pills", () => {
-  it("draws every input name in one colour and every output name in another", () => {
+describe("LlmGeneralItemPane version tags", () => {
+  it("gives a version one colour in the input and the output, and headings none", () => {
     render(
       <LlmGeneralItemPane
         payload={{
           input: { content: "hi", label: "Caller", versions: { Hindi: "नमस्ते" } },
-          output: { content: "ok", label: "AI draft", versions: { Nurse: "fine" } },
+          output: {
+            content: "ok",
+            label: "AI draft",
+            versions: { Nurse: "fine", Hindi: "ठीक" },
+          },
         }}
       />,
     );
-    for (const name of ["Caller", "Hindi"]) {
-      expect(screen.getByText(name).className).toContain("bg-blue-500/10");
+    for (const tag of screen.getAllByText("Hindi")) {
+      expect(tag.className).toContain("bg-teal-500/15");
     }
-    for (const name of ["AI draft", "Nurse"]) {
-      expect(screen.getByText(name).className).toContain("bg-purple-500/10");
+    expect(screen.getByText("Nurse").className).toContain("bg-purple-500/15");
+    for (const heading of ["Caller", "AI draft"]) {
+      expect(screen.getByText(heading).className).not.toContain("bg-");
     }
+    expect(screen.queryByText("Read by the evaluator")).not.toBeInTheDocument();
+  });
+
+  it("marks the main text as read by the evaluator only where there are versions", () => {
+    render(
+      <LlmGeneralItemPane
+        markEvaluatorText
+        payload={{
+          input: "hi",
+          output: { content: "ok", versions: { Nurse: "fine" } },
+        }}
+      />,
+    );
+    expect(screen.getAllByText("Read by the evaluator")).toHaveLength(1);
+  });
+
+  it("draws the tool calls under the versions", () => {
+    render(
+      <LlmGeneralItemPane
+        payload={{
+          input: "hi",
+          output: { content: "ok", versions: { Nurse: "fine" } },
+          actual_tool_calls: [{ tool: "book_bed", arguments: {} }],
+        }}
+      />,
+    );
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("fine")).toBeLessThan(text.indexOf("book_bed"));
   });
 
   it("still draws the expected answer when input and output are empty", () => {
