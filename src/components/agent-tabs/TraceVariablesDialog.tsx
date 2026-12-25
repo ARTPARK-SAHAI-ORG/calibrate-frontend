@@ -259,7 +259,8 @@ export function TraceVariablesDialog({
     <div className="flex items-center gap-1 px-3 pt-1.5 pb-0.5 text-xs font-medium text-muted-foreground">
       Trace fields
       {latest && (
-        <Tooltip content={valuesFrom} position="top">
+        // It opens over Fixed value, which has to stay clickable.
+        <Tooltip content={valuesFrom} position="top" passThrough>
           <span
             role="img"
             aria-label="About Trace fields"

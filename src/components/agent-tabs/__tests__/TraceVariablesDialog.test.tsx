@@ -189,9 +189,12 @@ it("lists every part of a trace with its value in the latest trace", async () =>
 
   expect(screen.getByText("Trace fields")).toBeInTheDocument();
   await user.hover(screen.getByRole("img", { name: "About Trace fields" }));
+  // It covers Fixed value, so clicks have to reach the option under it.
   expect(
-    await screen.findByText("Values from your latest trace"),
-  ).toBeInTheDocument();
+    (await screen.findByText("Values from your latest trace")).closest(
+      ".pointer-events-none",
+    ),
+  ).not.toBeNull();
   expect(options()).toEqual([
     FIXED_ROW,
     "InputMy child has loose motions",
