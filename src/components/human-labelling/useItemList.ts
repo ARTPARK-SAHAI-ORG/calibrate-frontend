@@ -39,6 +39,9 @@ export function useItemList<T extends ItemListItem>(
   items: T[],
   taskType: LabellingTaskType,
   isFinished: (uuid: string) => boolean,
+  /** Each item's number in the whole job, when `items` is only part of it:
+   *  search and the rows then use the number the page shows. */
+  numbering?: Map<string, number>,
 ) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<ItemListTab>("all");
@@ -48,7 +51,8 @@ export function useItemList<T extends ItemListItem>(
     const previews = new Map(
       items.map((it) => [it.uuid, itemPreviewText(taskType, it)]),
     );
-    const numbers = new Map(items.map((it, i) => [it.uuid, i + 1]));
+    const numbers =
+      numbering ?? new Map(items.map((it, i) => [it.uuid, i + 1]));
     const counts = new Map<string, Map<string, number>>();
     for (const it of items) {
       for (const key of new Set((it.metadata ?? []).map((m) => m.key))) {
@@ -69,7 +73,7 @@ export function useItemList<T extends ItemListItem>(
           .map((value) => ({ value, count: byValue.get(value)! })),
       }));
     return { previews, numbers, filterOptions };
-  }, [items, taskType]);
+  }, [items, taskType, numbering]);
 
   const q = query.trim().toLowerCase();
   const picked = Object.entries(filter).filter(([, v]) => v.length > 0);

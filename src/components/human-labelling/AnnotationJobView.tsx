@@ -863,16 +863,20 @@ function AnnotateView({
     items,
     data.task.type as LabellingTaskType,
     (uuid) => statusByItem.get(uuid) === "completed",
+    originalIndexByUuid,
   );
   const [listOpen, setListOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const isPhone = useIsPhone();
   const shown = itemList.shown;
   const currentIndex = currentItem ? items.indexOf(currentItem) : -1;
-  const before = shown.filter((it) => itemList.numberOf(it.uuid) - 1 < currentIndex);
+  const currentNumber = currentItem ? itemList.numberOf(currentItem.uuid) : 0;
+  const before = shown.filter(
+    (it) => itemList.numberOf(it.uuid) < currentNumber,
+  );
   const prevItem = before[before.length - 1];
   const nextItem = shown.find(
-    (it) => itemList.numberOf(it.uuid) - 1 > currentIndex,
+    (it) => itemList.numberOf(it.uuid) > currentNumber,
   );
 
   // Labels whose reasoning box is empty, marked red after a save was
@@ -1381,9 +1385,6 @@ function AnnotateView({
       className={className}
     />
   );
-  // Each item keeps its real number in the job, also under the admin's
-  // score filter.
-  const numberOf = (uuid: string) => originalIndexByUuid.get(uuid) ?? 0;
   const emptyText = filterActive
     ? "No items match this filter."
     : "No items in this job.";
@@ -1422,7 +1423,7 @@ function AnnotateView({
       <ItemListDrawer
         open={listOpen}
         onClose={() => setListOpen(false)}
-        list={{ ...itemList, numberOf }}
+        list={itemList}
         currentUuid={currentItem?.uuid}
         statusOf={(uuid) => statusByItem.get(uuid) ?? null}
         onPick={(uuid) => {
@@ -1690,7 +1691,7 @@ function AnnotateView({
                 {shown.map((it) => {
                   const status = statusByItem.get(it.uuid) ?? null;
                   const isCurrent = it.uuid === currentItem?.uuid;
-                  const position = numberOf(it.uuid);
+                  const position = itemList.numberOf(it.uuid);
                   return (
                     <Tooltip
                       key={it.uuid}

@@ -62,6 +62,23 @@ describe("useItemList", () => {
     expect(result.current.narrowed).toBe(true);
   });
 
+  it("numbers and searches part of a job by each item's number in the whole job", () => {
+    // Items b and d are numbers 5 and 9 in the job they come from.
+    const numbering = new Map([
+      ["b", 5],
+      ["d", 9],
+    ]);
+    const part = [items[1], items[3]];
+    const { result } = renderHook(() =>
+      useItemList(part, "llm-general", () => false, numbering),
+    );
+    expect(result.current.numberOf("d")).toBe(9);
+    act(() => result.current.setQuery("9"));
+    expect(uuids(result)).toEqual(["d"]);
+    act(() => result.current.setQuery("2"));
+    expect(uuids(result)).toEqual([]);
+  });
+
   it("splits by tab after search and filter, counting before the tab", () => {
     const { result } = setup();
     act(() => result.current.setTab("finished"));
