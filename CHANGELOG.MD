@@ -1,5 +1,6 @@
 ## December 2026
 
+- You can now tick several evaluators in any evaluator list and remove them from an agent or a run, or delete them, in one step ([#895](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/895))
 - Tapping an icon or label on a phone now shows its hover text, and tapping a greyed-out button shows why it is greyed out ([#983](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/983))
 - An evaluator's type now shows as a small icon instead of a coloured text label, and hovering over it shows the type's name and what it judges ([#981](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/981))
 - An evaluator variable can now be given a fixed value that is used unchanged for every trace, chosen from the trace values window ([#942](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/942))
