@@ -967,7 +967,7 @@ function AnnotateView({
   // left. On a phone the columns are stacked, so the row holding them is what
   // scrolls.
   useEffect(() => {
-    setQuestionsUp(questionsUpOnOpen);
+    setQuestionsUp(false);
     const pane = evaluatorsPaneRef.current;
     if (!pane || !currentItem) return;
     pane.scrollTop = 0;
@@ -1310,25 +1310,20 @@ function AnnotateView({
       )
     : null;
 
-  // On a phone the questions slide up over the end of the item. A whole
-  // conversation opens with them down so it can be read first; every other
-  // kind of item opens with them up.
-  const questionsUpOnOpen = data.task.type !== "conversation";
-  const [questionsUp, setQuestionsUp] = useState(questionsUpOnOpen);
+  // On a phone the questions slide up over the end of the item. Every item
+  // opens with them down, so the item is read first.
+  const [questionsUp, setQuestionsUp] = useState(false);
   const phoneMainRef = useRef<HTMLElement | null>(null);
   // The end of the item stays in view above the questions.
   useEffect(() => {
     const main = phoneMainRef.current;
     if (isPhone && questionsUp && main) main.scrollTop = main.scrollHeight;
   }, [isPhone, questionsUp, currentItem?.uuid]);
-  // A new item starts where it is read from: a whole conversation at its
-  // start, anything else at its end, beside the questions. Declared after the
-  // effect above so it has the last word when the item changes.
+  // A new item starts at its start. Declared after the effect above so it has
+  // the last word when the item changes.
   useEffect(() => {
     const main = phoneMainRef.current;
-    if (main) main.scrollTop = questionsUpOnOpen ? main.scrollHeight : 0;
-    // Only moving to another item resets where the reader is.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (main) main.scrollTop = 0;
   }, [isPhone, currentItem?.uuid]);
 
   const wrapperClass = fillViewport

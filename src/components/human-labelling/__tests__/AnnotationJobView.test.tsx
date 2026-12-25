@@ -2520,11 +2520,14 @@ describe("AnnotationJobView message versions", () => {
         delete (window as { matchMedia?: unknown }).matchMedia;
       });
 
-      it("opens an agent reply with the questions up, and counts the answers in their panel", async () => {
+      it("opens an agent reply with the questions down, and counts the answers once they are open", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();
         render(<AnnotationJobView token="tok" mode="public" />);
-        expect(await screen.findByText("0 of 2 answered")).toBeInTheDocument();
+        await user.click(
+          await screen.findByRole("button", { name: "Label this item" }),
+        );
+        expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
         expect(screen.getByText("Item 1 of 2")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Correct" }));
         expect(screen.getByText("1 of 2 answered")).toBeInTheDocument();
@@ -2552,13 +2555,9 @@ describe("AnnotationJobView message versions", () => {
         );
         // A labeller opens on the first unfinished item, so name the finished one.
         setSearch("?item=item-1");
-        const user = setupUser();
         render(<AnnotationJobView token="tok" mode="public" />);
-        await user.click(
-          await screen.findByRole("button", { name: "Hide the questions" }),
-        );
         expect(
-          screen.getByRole("button", { name: "See your labels" }),
+          await screen.findByRole("button", { name: "See your labels" }),
         ).toBeInTheDocument();
       });
 
@@ -2566,7 +2565,10 @@ describe("AnnotationJobView message versions", () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();
         render(<AnnotationJobView token="tok" mode="public" />);
-        await user.click(await screen.findByRole("button", { name: "Correct" }));
+        await user.click(
+          await screen.findByRole("button", { name: "Label this item" }),
+        );
+        await user.click(screen.getByRole("button", { name: "Correct" }));
         await user.click(
           screen.getByRole("button", { name: "Hide the questions" }),
         );
@@ -2651,10 +2653,7 @@ describe("AnnotationJobView message versions", () => {
           <AnnotationJobView token="tok" mode="admin" fillViewport={false} />,
         );
         await user.click(
-          await screen.findByRole("button", { name: "Hide the questions" }),
-        );
-        await user.click(
-          screen.getByRole("button", { name: "See the answers" }),
+          await screen.findByRole("button", { name: "See the answers" }),
         );
         expect(
           screen.queryByRole("button", { name: "Submit & Next" }),
@@ -2685,7 +2684,10 @@ describe("AnnotationJobView message versions", () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();
         render(<AnnotationJobView token="tok" mode="public" />);
-        expect(await screen.findByText("0 of 2 answered")).toBeInTheDocument();
+        await user.click(
+          await screen.findByRole("button", { name: "Label this item" }),
+        );
+        expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "About this job" }));
         await user.click(screen.getByRole("button", { name: "How this works" }));
         await user.click(await screen.findByRole("button", { name: "Begin" }));
@@ -2696,8 +2698,12 @@ describe("AnnotationJobView message versions", () => {
 
       it("keeps the saved answers apart for someone only reading them", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
+        const user = setupUser();
         render(
           <AnnotationJobView token="tok" mode="admin" fillViewport={false} />,
+        );
+        await user.click(
+          await screen.findByRole("button", { name: "See the answers" }),
         );
         // The box holding both answers is the one that spaces them.
         let box = (await screen.findByText("Correctness")).parentElement!;
