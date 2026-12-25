@@ -243,7 +243,13 @@ function ClippedLine({ text, className }: { text: string; className: string }) {
       {text}
     </div>
   );
-  return clipped ? <Tooltip content={text}>{line}</Tooltip> : line;
+  return clipped ? (
+    <Tooltip content={text} onPhoneTap="openRow">
+      {line}
+    </Tooltip>
+  ) : (
+    line
+  );
 }
 
 function ToolCallPreview({ call }: { call: TraceToolCall }) {

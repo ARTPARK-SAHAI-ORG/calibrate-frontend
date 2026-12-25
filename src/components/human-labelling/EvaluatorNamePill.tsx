@@ -45,7 +45,7 @@ export function EvaluatorNamePill({
     <span className={`${PILL} truncate max-w-full cursor-default`}>{text}</span>
   );
   return clipped ? (
-    <Tooltip content={name} className={fitClassName}>
+    <Tooltip content={name} className={fitClassName} onPhoneTap="openRow">
       {pill}
     </Tooltip>
   ) : (

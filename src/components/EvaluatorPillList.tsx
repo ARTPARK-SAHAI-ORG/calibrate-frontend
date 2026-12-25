@@ -57,7 +57,7 @@ function NamePill({
   );
   if (wrap) return pill;
   return clipped ? (
-    <Tooltip content={name} className="min-w-0 shrink">
+    <Tooltip content={name} className="min-w-0 shrink" onPhoneTap="openRow">
       {pill}
     </Tooltip>
   ) : (

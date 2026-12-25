@@ -1280,6 +1280,7 @@ export function AgentDetail({
               content="Click to edit name"
               position="top"
               className="min-w-0"
+              onPhoneTap="ignore"
             >
               <h1
                 className="text-lg md:text-xl font-semibold cursor-pointer hover:opacity-70 transition-opacity truncate"

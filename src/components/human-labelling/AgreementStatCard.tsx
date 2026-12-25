@@ -184,7 +184,11 @@ export function AgreementStatCard(
         {"staticPillText" in props ? (
           <div className="flex items-center gap-2 min-w-0">
             {staticPillClipped ? (
-              <Tooltip content={props.staticPillText} className="min-w-0">
+              <Tooltip
+                content={props.staticPillText}
+                className="min-w-0"
+                onPhoneTap="openRow"
+              >
                 {staticPill}
               </Tooltip>
             ) : (

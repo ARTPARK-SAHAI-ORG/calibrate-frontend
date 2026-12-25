@@ -648,7 +648,11 @@ export function TraceDetailDialog({
       <div className="bg-background rounded-xl w-full max-w-[95vw] h-[92vh] flex flex-col shadow-2xl">
         <div className="relative flex items-start justify-between gap-3 p-5 md:p-6 border-b border-border">
           {headingClipped ? (
-            <Tooltip content={headingText} className="min-w-0">
+            <Tooltip
+              content={headingText}
+              className="min-w-0"
+              onPhoneTap="openRow"
+            >
               {heading}
             </Tooltip>
           ) : (

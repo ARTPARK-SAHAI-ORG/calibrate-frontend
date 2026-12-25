@@ -7,6 +7,38 @@ import { createPortal } from "react-dom";
  *  moving across it on the way to somewhere else shows nothing. */
 export const TOOLTIP_DELAY_MS = 500;
 
+/** What a tap does on its own: these keep doing it on a phone. */
+const TAP_TARGETS =
+  'a, button, input, select, textarea, label, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]';
+
+/** What a tap on a phone does when it lands on something that is not a
+ *  button or a link. A phone has no hovering, so without this the hover text
+ *  never shows there.
+ *  - "show": shows the hover text, and the row or card it sits in does not open.
+ *  - "openRow": the row or card opens as before, and the hover text shows only
+ *    when it sits in nothing that opens. For a name cut short in a row.
+ *  - "ignore": shows nothing, as before. For something with its own click. */
+export type TooltipPhoneTap = "show" | "openRow" | "ignore";
+
+/** Whether a tap on `target`, inside `trigger`, should show the hover text. */
+export function tapShowsHoverText(
+  target: Element,
+  trigger: Element,
+  onPhoneTap: TooltipPhoneTap,
+): boolean {
+  const control = target.closest(TAP_TARGETS);
+  // A button or link inside the hover area does its own job, and shows why
+  // only when it is greyed out.
+  if (control && trigger.contains(control))
+    return (
+      control.matches(":disabled") ||
+      control.getAttribute("aria-disabled") === "true"
+    );
+  if (onPhoneTap === "ignore") return false;
+  if (onPhoneTap === "openRow") return !control;
+  return true;
+}
+
 type TooltipProps = {
   /** Nothing shows while this is empty, for a note only some states need. */
   content: React.ReactNode;
@@ -25,6 +57,8 @@ type TooltipProps = {
    *  such as copy buttons, or a trigger that only explains itself, which a
    *  phone can only tap. */
   keepOpenOnClick?: boolean;
+  /** What a tap on a phone does. See `TooltipPhoneTap`. */
+  onPhoneTap?: TooltipPhoneTap;
 };
 
 export function Tooltip({
@@ -36,6 +70,7 @@ export function Tooltip({
   contentStyle,
   passThrough = false,
   keepOpenOnClick = false,
+  onPhoneTap = "show",
 }: TooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
   // `side` is the side the popup ended up on, which is not always the one
@@ -53,6 +88,9 @@ export function Tooltip({
   // the popup itself cancels the pending close, so a popup holding pills or
   // links can be read and reached.
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set by a tap on a phone that opened the hover text, until it closes. The
+  // click that follows the tap must neither close it nor open the row behind.
+  const [openedByTap, setOpenedByTap] = useState(false);
 
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelOpen = () => {
@@ -76,13 +114,50 @@ export function Tooltip({
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
       setIsVisible(false);
+      setOpenedByTap(false);
     }, 150);
   };
   const hideNow = () => {
     cancelOpen();
     cancelClose();
     setIsVisible(false);
+    setOpenedByTap(false);
   };
+
+  // A pointer down on a touch screen, then lifted without scrolling: a tap.
+  // Lifting is also where a greyed-out button can be read, since it gets no
+  // click.
+  const onPointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch" || !content || !triggerRef.current) return;
+    if (!tapShowsHoverText(e.target as Element, triggerRef.current, onPhoneTap))
+      return;
+    cancelOpen();
+    cancelClose();
+    setOpenedByTap(true);
+    setIsVisible(true);
+  };
+
+  // Tapping anywhere else closes hover text a tap opened.
+  useEffect(() => {
+    if (!openedByTap) return;
+    const close = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        tooltipRef.current?.contains(target)
+      )
+        return;
+      // Written out rather than calling hideNow, which is a new function on
+      // every render.
+      if (openTimer.current) clearTimeout(openTimer.current);
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+      setIsVisible(false);
+      setOpenedByTap(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [openedByTap]);
 
   useEffect(
     () => () => {
@@ -249,6 +324,14 @@ export function Tooltip({
         className={`relative ${className}`}
         onMouseEnter={show}
         onMouseLeave={hide}
+        onPointerUp={onPointerUp}
+        // The click after a tap that opened the hover text stops here, so
+        // the row or card around it does not open, unless it should.
+        onClick={(e) => {
+          if (!openedByTap || onPhoneTap === "openRow") return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         // Hide on click too: clicking the trigger often opens a dialog/overlay
         // on top of it, so the pointer never physically leaves and no
         // mouseleave fires — leaving the tooltip stuck on screen. Use the
@@ -257,7 +340,11 @@ export function Tooltip({
         // A click inside the popup also reaches here, because the popup is
         // drawn as part of this component; the popup decides that one itself.
         onClickCapture={(e) => {
-          if (!keepOpenOnClick && !tooltipRef.current?.contains(e.target as Node))
+          if (openedByTap) return;
+          if (
+            !keepOpenOnClick &&
+            !tooltipRef.current?.contains(e.target as Node)
+          )
             hideNow();
         }}
       >
