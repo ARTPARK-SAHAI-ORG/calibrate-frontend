@@ -1583,6 +1583,7 @@ function AnnotateView({
             total={questionCount}
             answeredFlags={progress.questions.map(progress.looksAnswered)}
             error={topError}
+            itemKey={currentItem.uuid}
             footer={
               <PhoneFooter
                 onPrev={() => prevItem && navigateTo(prevItem.uuid)}

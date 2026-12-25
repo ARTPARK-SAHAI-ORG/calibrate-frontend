@@ -201,6 +201,30 @@ describe("PhoneQuestionsPanel", () => {
     });
   });
 
+  it("starts a new item at its first question", () => {
+    const draw = (itemKey: string) => (
+      <PhoneQuestionsPanel
+        expanded
+        onExpand={() => {}}
+        onCollapse={() => {}}
+        answered={0}
+        total={1}
+        answeredFlags={[false]}
+        footer={null}
+        itemKey={itemKey}
+      >
+        <p>Question one</p>
+      </PhoneQuestionsPanel>
+    );
+    const { rerender } = render(draw("item-1"));
+    const scroll = screen.getByTestId("questions-scroll");
+    scroll.scrollTop = 300;
+    rerender(draw("item-1"));
+    expect(scroll.scrollTop).toBe(300);
+    rerender(draw("item-2"));
+    expect(scroll.scrollTop).toBe(0);
+  });
+
   it("shows a save error with the questions down too", () => {
     panel(false, { error: "Save failed (500)" });
     expect(screen.getByRole("alert")).toHaveTextContent("Save failed (500)");

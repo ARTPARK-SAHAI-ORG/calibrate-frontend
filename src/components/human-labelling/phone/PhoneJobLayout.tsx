@@ -142,6 +142,7 @@ export function PhoneQuestionsPanel({
   answeredFlags,
   error,
   footer,
+  itemKey,
   children,
 }: {
   expanded: boolean;
@@ -153,9 +154,14 @@ export function PhoneQuestionsPanel({
   answeredFlags: boolean[];
   error?: ReactNode;
   footer: ReactNode;
+  /** Changes with the item on screen: a new item starts at its first question. */
+  itemKey?: string;
   children: ReactNode;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [itemKey]);
   const contentRef = useRef<HTMLDivElement>(null);
   // Fades the bottom of the questions only while there is more below.
   const [moreBelow, setMoreBelow] = useState(false);
