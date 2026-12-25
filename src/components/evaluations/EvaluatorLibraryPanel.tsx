@@ -12,7 +12,7 @@ import {
   EVALUATOR_CARD_BUTTON_CLASS,
 } from "@/components/evaluators/DuplicateEvaluatorButton";
 import { TrashIcon } from "@/components/icons";
-import { ErrorNote, SearchInput } from "@/components/ui";
+import { SearchInput } from "@/components/ui";
 import {
   canDeleteEvaluator,
   deleteEvaluator,
@@ -145,6 +145,9 @@ export function EvaluatorLibraryPanel({
       url: `${backendUrl}/evaluators/${uuid}`,
       method: "DELETE",
     }),
+    bulkRejectionStatus: 404,
+    formatBulkRejection: () =>
+      "One of these evaluators no longer exists, so nothing was deleted. Reload the page and try again.",
     failureMessage:
       "Could not delete these evaluators. Nothing was deleted. Please try again.",
   });
@@ -262,11 +265,7 @@ export function EvaluatorLibraryPanel({
         }
         confirmText="Delete"
         isDeleting={bulkDeletion.isDeleting}
-        extraContent={
-          bulkDeletion.deleteError && (
-            <ErrorNote>{bulkDeletion.deleteError}</ErrorNote>
-          )
-        }
+        error={bulkDeletion.deleteError}
       />
 
       <DeleteConfirmationDialog
@@ -281,9 +280,7 @@ export function EvaluatorLibraryPanel({
         message={deleteEvaluatorWarning(deleteTarget?.name ?? "")}
         confirmText="Delete"
         isDeleting={isDeleting}
-        extraContent={
-          deleteError && <ErrorNote>{deleteError}</ErrorNote>
-        }
+        error={deleteError}
       />
 
       <CreateEvaluatorFlow

@@ -36,7 +36,6 @@ import {
   needsTraceValues,
   takesTraceValues,
 } from "@/lib/traceScoring";
-import { ErrorNote } from "@/components/ui";
 import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 // Two remove flavours share one confirmation dialog:
@@ -232,7 +231,13 @@ export function EvaluatorsTabContent({
         setCreateFlowOpen(false);
       }
     },
-    [agentUuid, backendAccessToken, loadAttached, loadLibrary, askForTraceValues],
+    [
+      agentUuid,
+      backendAccessToken,
+      loadAttached,
+      loadLibrary,
+      askForTraceValues,
+    ],
   );
 
   const openRemoveDialog = (evaluator: EvaluatorData) => {
@@ -365,9 +370,9 @@ export function EvaluatorsTabContent({
           </h3>
           <p className="text-sm md:text-base text-muted-foreground mb-3 md:mb-4 text-center max-w-md">
             Choose the evaluators that score the agent&rsquo;s{" "}
-            {agentNature === "general" ? "output" : "responses"} and tool
-            calls. Add an
-            existing one from your list of evaluators or create a new one.
+            {agentNature === "general" ? "output" : "responses"} and tool calls.
+            Add an existing one from your list of evaluators or create a new
+            one.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3">
             {addButtons}
@@ -446,7 +451,9 @@ export function EvaluatorsTabContent({
         onClose={bulkRemoval.closeDeleteDialog}
         onConfirm={bulkRemoval.deleteItems}
         title={
-          bulkCount === 1 ? "Remove evaluator" : `Remove ${bulkCount} evaluators`
+          bulkCount === 1
+            ? "Remove evaluator"
+            : `Remove ${bulkCount} evaluators`
         }
         message={
           bulkCount === 1
@@ -455,11 +462,7 @@ export function EvaluatorsTabContent({
         }
         confirmText="Remove"
         isDeleting={bulkRemoval.isDeleting}
-        extraContent={
-          bulkRemoval.deleteError && (
-            <ErrorNote>{bulkRemoval.deleteError}</ErrorNote>
-          )
-        }
+        error={bulkRemoval.deleteError}
       />
 
       {/* Shared detach/delete confirmation */}
@@ -471,29 +474,26 @@ export function EvaluatorsTabContent({
         message={deleteDialogMessage}
         confirmText={deleteMode === "permanent" ? "Delete" : "Remove"}
         isDeleting={isDeleting}
+        error={deleteError}
         extraContent={
-          <div className="space-y-3">
-            {canPermanentlyDelete && (
-              <label className="flex items-start gap-2.5 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2.5 cursor-pointer">
-                <CheckboxInput
-                  checked={deleteMode === "permanent"}
-                  onChange={(e) =>
-                    setDeleteMode(e.target.checked ? "permanent" : "remove")
-                  }
-                  disabled={isDeleting}
-                  className="mt-0.5"
-                />
-                <span className="text-sm text-foreground">
-                  Also delete this evaluator permanently from my evaluator
-                  library
-                  <span className="block text-xs text-muted-foreground mt-0.5">
-                    Removes the evaluator from every agent that uses it
-                  </span>
+          canPermanentlyDelete && (
+            <label className="flex items-start gap-2.5 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2.5 cursor-pointer">
+              <CheckboxInput
+                checked={deleteMode === "permanent"}
+                onChange={(e) =>
+                  setDeleteMode(e.target.checked ? "permanent" : "remove")
+                }
+                disabled={isDeleting}
+                className="mt-0.5"
+              />
+              <span className="text-sm text-foreground">
+                Also delete this evaluator permanently from my evaluator library
+                <span className="block text-xs text-muted-foreground mt-0.5">
+                  Removes the evaluator from every agent that uses it
                 </span>
-              </label>
-            )}
-            {deleteError && <ErrorNote>{deleteError}</ErrorNote>}
-          </div>
+              </span>
+            </label>
+          )
         }
       />
     </div>

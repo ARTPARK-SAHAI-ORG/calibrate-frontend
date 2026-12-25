@@ -124,10 +124,7 @@ test("offers no Delete on an evaluator that cannot be deleted", async () => {
   ]);
 
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   await screen.findByText("Word accuracy");
@@ -144,10 +141,7 @@ test("lists only the evaluators of this kind", async () => {
   ]);
 
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   expect(await screen.findByText("Word accuracy")).toBeInTheDocument();
@@ -167,10 +161,7 @@ test("shows the empty state with a create action when there are none", async () 
 
   const user = setupUser();
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   expect(await screen.findByText("No evaluators yet")).toBeInTheDocument();
@@ -182,10 +173,7 @@ test("re-reads the list after an evaluator is created", async () => {
   mockFetch.mockResolvedValue([]);
   const user = setupUser();
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   await screen.findByText("No evaluators yet");
@@ -201,10 +189,7 @@ test("deletes an evaluator after confirmation", async () => {
 
   const user = setupUser();
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   await user.click(await screen.findByRole("button", { name: "Delete" }));
@@ -227,10 +212,7 @@ test("keeps the dialog open and says what failed when a delete fails", async () 
 
   const user = setupUser();
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   await user.click(await screen.findByRole("button", { name: "Delete" }));
@@ -249,10 +231,7 @@ test("offers a retry when the list cannot be loaded", async () => {
 
   const user = setupUser();
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   expect(await screen.findByText("Network down")).toBeInTheDocument();
@@ -287,10 +266,7 @@ test("narrows the list by the search box", async () => {
 
   const user = setupUser();
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   await screen.findByText("Word accuracy");
@@ -338,10 +314,7 @@ test.each([
     const user = setupUser();
 
     render(
-      <PanelInTab
-        evaluatorTypes={["stt"]}
-        description="Score transcripts"
-      />,
+      <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
     );
 
     await user.click(await screen.findByRole("button", { name: buttonName }));
@@ -370,10 +343,7 @@ test("every row offers Duplicate, and a finished copy re-reads the list", async 
   const user = setupUser();
 
   render(
-    <PanelInTab
-      evaluatorTypes={["stt"]}
-      description="Score transcripts"
-    />,
+    <PanelInTab evaluatorTypes={["stt"]} description="Score transcripts" />,
   );
 
   expect(
@@ -405,10 +375,7 @@ describe("deleting several evaluators at once", () => {
     global.fetch = originalFetch;
   });
 
-  const confirm = async (
-    user: ReturnType<typeof setupUser>,
-    heading: string,
-  ) =>
+  const confirm = async (user: ReturnType<typeof setupUser>, heading: string) =>
     user.click(
       within(screen.getByText(heading).parentElement!).getByRole("button", {
         name: "Delete",
@@ -466,10 +433,7 @@ describe("deleting several evaluators at once", () => {
       screen.getByRole("button", { name: "Select Clarity" }),
     ).toHaveAttribute("aria-disabled", "true");
 
-    await user.type(
-      screen.getByPlaceholderText("Search evaluators"),
-      "number",
-    );
+    await user.type(screen.getByPlaceholderText("Search evaluators"), "number");
     expect(
       screen.getByRole("button", { name: "Delete selected (2)" }),
     ).toBeInTheDocument();
@@ -483,25 +447,39 @@ describe("deleting several evaluators at once", () => {
     ).toBeInTheDocument();
   });
 
-  test("names the evaluator when one is ticked, and keeps it when the call fails", async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 500 });
-    const user = await openPanel();
-    await user.click(
-      screen.getByRole("button", { name: "Select Word accuracy" }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Delete selected (1)" }),
-    );
-    expect(
-      screen.getByText(
-        'Permanently deleting "Word accuracy" will remove it from everywhere it is used and cannot be undone.',
-      ),
-    ).toBeInTheDocument();
-    await confirm(user, "Delete evaluator");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+  test.each([
+    [
+      500,
       "Could not delete these evaluators. Nothing was deleted. Please try again.",
-    );
-    expect(screen.getByText("Word accuracy")).toBeInTheDocument();
-  });
+    ],
+    [
+      404,
+      "One of these evaluators no longer exists, so nothing was deleted. Reload the page and try again.",
+    ],
+  ])(
+    "names the one ticked, and keeps it when the call fails with %s",
+    async (status, message) => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => ({ detail: "Evaluator not found" }),
+      });
+      const user = await openPanel();
+      await user.click(
+        screen.getByRole("button", { name: "Select Word accuracy" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Delete selected (1)" }),
+      );
+      expect(
+        screen.getByText(
+          'Permanently deleting "Word accuracy" will remove it from everywhere it is used and cannot be undone.',
+        ),
+      ).toBeInTheDocument();
+      await confirm(user, "Delete evaluator");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(screen.getByText("Word accuracy")).toBeInTheDocument();
+    },
+  );
 });
