@@ -135,7 +135,9 @@ function AudioFileName({ name }: { name: string }) {
     </span>
   );
   return clipped ? (
-    <Tooltip content={name}>{label}</Tooltip>
+    <Tooltip content={name} onPhoneTap="openRow">
+      {label}
+    </Tooltip>
   ) : (
     <div className="relative">{label}</div>
   );

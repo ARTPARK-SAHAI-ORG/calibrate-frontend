@@ -552,7 +552,11 @@ export function ItemDetailDialog({
         <div className="relative flex items-center justify-between gap-3 px-4 md:px-6 py-4 md:py-5 border-b border-border">
           <div className="flex-1 min-w-0 flex items-center gap-2 md:max-w-[calc(50%-6rem)]">
             {headingClipped ? (
-              <Tooltip content={heading} className="min-w-0">
+              <Tooltip
+                content={heading}
+                className="min-w-0"
+                onPhoneTap="openRow"
+              >
                 {headingNode}
               </Tooltip>
             ) : (

@@ -269,7 +269,12 @@ export function EvaluatorVerdictCard(props: EvaluatorVerdictCardProps) {
               // Only a name the card has had to cut short goes in hover text,
               // and never the browser's own box. Repeating a name that is
               // already fully readable just covers the card.
-              <Tooltip content={props.name} position="top" className="min-w-0">
+              <Tooltip
+                content={props.name}
+                position="top"
+                className="min-w-0"
+                onPhoneTap="openRow"
+              >
                 {nameBlock}
               </Tooltip>
             ) : (

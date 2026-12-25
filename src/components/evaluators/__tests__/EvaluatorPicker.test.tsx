@@ -81,12 +81,12 @@ describe("EvaluatorPicker", () => {
       ],
     });
 
-    // Both boxes sit centred in a box the height of one line of the name, so
+    // Both boxes are the height of one line of the name, so
     // the description underneath one of them changes nothing.
     const [withText, withoutText] = screen.getAllByRole("checkbox");
     for (const box of [withText, withoutText]) {
-      expect(box.parentElement).toHaveClass("h-5", "items-center");
-      expect(box).not.toHaveClass("mt-0.5");
+      expect(box.parentElement).toHaveClass("h-5");
+      expect(box.parentElement).not.toHaveClass("mt-0.5");
       expect(box.parentElement?.parentElement).toHaveClass("items-start");
     }
   });

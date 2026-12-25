@@ -117,6 +117,7 @@ import {
   storesEmptyToolCallList,
 } from "@/lib/labellingItem";
 import { parseBackendTime } from "@/lib/relativeTime";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type Tab = "overview" | "items" | "jobs" | "runs";
 
@@ -745,15 +746,11 @@ function JobsList({
   return (
     <div className="border border-border rounded-xl overflow-hidden">
       <div className="grid grid-cols-[40px_180px_minmax(0,1fr)_120px_120px_60px] gap-4 [&>*:nth-child(4)]:pl-6 px-4 py-2 border-b border-border bg-muted/30 items-center">
-        <input
-          type="checkbox"
+        <CheckboxInput
           checked={allSelected}
-          ref={(el) => {
-            if (el) el.indeterminate = someSelected;
-          }}
+          partial={someSelected}
           onChange={onToggleSelectAll}
           aria-label="Select all jobs"
-          className="w-4 h-4 cursor-pointer accent-foreground"
         />
         <div className="text-sm font-medium text-muted-foreground">
           Annotator
@@ -790,12 +787,11 @@ function JobsList({
               isSelected ? "bg-muted/30" : "hover:bg-muted/20"
             }`}
           >
-            <input
-              type="checkbox"
+            <CheckboxInput
               checked={isSelected}
               onChange={() => onToggleJob(job.uuid)}
               aria-label={`Select job ${job.annotator_name}`}
-              className="w-4 h-4 self-center cursor-pointer accent-foreground"
+              className="self-center"
             />
             {cell(
               "flex items-center py-3 min-w-0",
@@ -2997,15 +2993,11 @@ function LabellingTaskPageInner() {
               ) : taskType === "stt" || taskType === "tts" ? (
                 <div className="border border-border rounded-xl overflow-hidden">
                   <div className="grid grid-cols-[40px_minmax(0,1fr)_200px_180px_300px] gap-6 px-4 py-2 border-b border-border bg-muted/30 items-center">
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={allSelected}
-                      ref={(el) => {
-                        if (el) el.indeterminate = someSelected;
-                      }}
+                      partial={someSelected}
                       onChange={toggleSelectAll}
                       aria-label="Select all"
-                      className="w-5 h-5 cursor-pointer accent-foreground"
                     />
                     <div className="text-sm font-medium text-muted-foreground">
                       Name
@@ -3052,8 +3044,7 @@ function LabellingTaskPageInner() {
                             isSelected ? "bg-muted/30" : "hover:bg-muted/20"
                           }`}
                         >
-                          <input
-                            type="checkbox"
+                          <CheckboxInput
                             checked={isSelected}
                             onMouseDown={(e) => {
                               pendingShiftRef.current = e.shiftKey;
@@ -3068,7 +3059,6 @@ function LabellingTaskPageInner() {
                             }}
                             onClick={(e) => e.stopPropagation()}
                             aria-label={`Select item ${item.id}`}
-                            className="w-5 h-5 cursor-pointer accent-foreground"
                           />
                           <p className="text-sm text-foreground line-clamp-2">
                             {name || "—"}
@@ -3167,15 +3157,11 @@ function LabellingTaskPageInner() {
               ) : (
                 <div className="border border-border rounded-xl overflow-hidden">
                   <div className="grid grid-cols-[40px_minmax(0,1fr)_200px_180px_300px] gap-6 px-4 py-2 border-b border-border bg-muted/30 items-center">
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={allSelected}
-                      ref={(el) => {
-                        if (el) el.indeterminate = someSelected;
-                      }}
+                      partial={someSelected}
                       onChange={toggleSelectAll}
                       aria-label="Select all"
-                      className="w-5 h-5 cursor-pointer accent-foreground"
                     />
                     <div className="text-sm font-medium text-muted-foreground">
                       Name
@@ -3220,8 +3206,7 @@ function LabellingTaskPageInner() {
                             isSelected ? "bg-muted/30" : "hover:bg-muted/20"
                           }`}
                         >
-                          <input
-                            type="checkbox"
+                          <CheckboxInput
                             checked={isSelected}
                             onMouseDown={(e) => {
                               pendingShiftRef.current = e.shiftKey;
@@ -3236,7 +3221,6 @@ function LabellingTaskPageInner() {
                             }}
                             onClick={(e) => e.stopPropagation()}
                             aria-label={`Select item ${item.id}`}
-                            className="w-5 h-5 cursor-pointer accent-foreground"
                           />
                           <p className="text-sm text-foreground line-clamp-1">
                             {previewItemPayload(item.payload, taskType)}

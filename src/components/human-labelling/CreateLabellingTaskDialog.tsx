@@ -13,6 +13,7 @@ import { EvaluatorTypeQuestions } from "@/components/evaluators/EvaluatorTypeQue
 import { apiClient, unwrapList } from "@/lib/api";
 import { evaluatorTypesForTask, fitsTaskType } from "@/lib/labellingItem";
 import { readNameConflictFromError } from "@/lib/parseBackendError";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 // Labelling tasks support every evaluator use case.
 type TaskType = Extract<
@@ -379,14 +380,10 @@ export function CreateLabellingTaskDialog({
                             key={ev.uuid}
                             className="flex items-start gap-3 px-3 py-2.5 hover:bg-muted/30 transition-colors cursor-pointer"
                           >
-                            <span className="flex h-5 items-center flex-shrink-0">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleEvaluator(ev.uuid)}
-                                className="w-4 h-4 cursor-pointer accent-foreground"
-                              />
-                            </span>
+                            <CheckboxInput
+                              checked={checked}
+                              onChange={() => toggleEvaluator(ev.uuid)}
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className="text-sm font-medium truncate">

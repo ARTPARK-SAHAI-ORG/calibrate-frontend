@@ -86,6 +86,7 @@ import {
 import { CreateEvaluatorFlow } from "@/components/evaluators/CreateEvaluatorFlow";
 import { sampleTest } from "@/lib/testSamples";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 const RESPONSE_PLACEHOLDER = `// any valid JSON value\n${DEFAULT_WEBHOOK_RESPONSE}`;
 
@@ -2533,19 +2534,15 @@ export function AddTestDialog({
                       key={o.uuid}
                       className="flex items-start gap-3 px-4 py-2.5 hover:bg-muted/30 transition-colors"
                     >
-                      <span className="flex h-5 items-center flex-shrink-0">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${o.name}`}
-                          checked={checked}
-                          onChange={() =>
-                            toggleEvaluatorPickerSelection(
-                              o.uuid,
-                            )
-                          }
-                          className="w-4 h-4 cursor-pointer accent-foreground"
-                        />
-                      </span>
+                      <CheckboxInput
+                        aria-label={`Select ${o.name}`}
+                        checked={checked}
+                        onChange={() =>
+                          toggleEvaluatorPickerSelection(
+                            o.uuid,
+                          )
+                        }
+                      />
                       {/* Opens the prompt on top rather than
                           ticking the box, so an evaluator can
                           be read before it is added. */}

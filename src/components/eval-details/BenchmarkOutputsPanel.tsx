@@ -5,7 +5,6 @@ import {
   JudgeResult,
   TestRunEvaluator,
   StatusIcon,
-  LabellingRowCheckbox,
   TestDetailView,
   EmptyStateView,
   EvaluationCriteriaPanel,
@@ -27,6 +26,7 @@ import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { LIST_PANEL_MIN_WIDTH_FOR_WORDS } from "./SelectedTestsStrip";
 import { isUnanswered, rowVerdict } from "@/lib/testTypes";
 import { displayModelName } from "@/lib/modelName";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 export type BenchmarkTestResult = {
   name?: string;
@@ -529,7 +529,7 @@ export function BenchmarkOutputsPanel({
                 onClick={() => onLabellingBulkToggle!(visibleLabellingKeys)}
                 className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors border border-border bg-muted/60 text-foreground hover:bg-muted"
               >
-                <LabellingRowCheckbox checked={allVisibleLabellingSelected} />
+                <CheckboxMark checked={allVisibleLabellingSelected} />
                 {allVisibleLabellingSelected ? "Deselect all" : "Select all"}
               </button>
             )}
@@ -929,7 +929,7 @@ function ModelSection({
                 aria-label={modelSelectAllLabel}
                 className="px-3 py-3 cursor-pointer"
               >
-                <LabellingRowCheckbox checked={modelAllSelected} />
+                <CheckboxMark checked={modelAllSelected} />
               </button>
             </Tooltip>
           )}
@@ -1009,9 +1009,9 @@ function ModelSection({
                                   onToggleLabellingSelection(labellingKey)
                                 }
                                 aria-label="Select for labelling"
-                                className="cursor-pointer"
+                                className="flex cursor-pointer"
                               >
-                                <LabellingRowCheckbox
+                                <CheckboxMark
                                   checked={
                                     labellingSelection?.has(labellingKey) ??
                                     false

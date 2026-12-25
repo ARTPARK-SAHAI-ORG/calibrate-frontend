@@ -337,6 +337,16 @@ className =
 - `appearance-none` to hide default arrow
 - `cursor-pointer` required
 
+#### Tick boxes
+
+Every tick box comes from `src/components/ui/SelectCheckbox.tsx`. Never draw one by hand and never use a bare `<input type="checkbox">`. All are 20px.
+
+- `SelectCheckbox`: a clickable box on its own, such as row selection or select all
+- `CheckboxInput`: a real checkbox, for one inside a `<label>` or a form
+- `CheckboxMark`: only the drawing, for a row or button that is itself clickable
+
+`CheckboxInput` and `CheckboxMark` take `partial` for a box that is partly ticked (a dash).
+
 ### Cards & Containers
 
 #### Card Container

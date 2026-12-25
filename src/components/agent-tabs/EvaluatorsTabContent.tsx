@@ -32,6 +32,7 @@ import {
   needsTraceValues,
   takesTraceValues,
 } from "@/lib/traceScoring";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 // Two remove flavours share one confirmation dialog:
 //   "remove"     → detach from this agent only (evaluator stays in library).
@@ -519,14 +520,13 @@ export function EvaluatorsTabContent({
           <div className="space-y-3">
             {canPermanentlyDelete && (
               <label className="flex items-start gap-2.5 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
+                <CheckboxInput
                   checked={deleteMode === "permanent"}
                   onChange={(e) =>
                     setDeleteMode(e.target.checked ? "permanent" : "remove")
                   }
                   disabled={isDeleting}
-                  className="mt-0.5 w-4 h-4 accent-red-600 cursor-pointer flex-shrink-0 disabled:cursor-not-allowed"
+                  className="mt-0.5"
                 />
                 <span className="text-sm text-foreground">
                   Also delete this evaluator permanently from my evaluator

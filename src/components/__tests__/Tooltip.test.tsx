@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
+import { act, createEvent, fireEvent, render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
+import Link from "next/link";
 import { Tooltip, TOOLTIP_DELAY_MS } from "../Tooltip";
 
 const wait = (ms: number) =>
@@ -535,5 +536,196 @@ describe("Tooltip", () => {
     expect(await screen.findByText("Bottom edge tip")).toBeInTheDocument();
 
     rectSpy.mockRestore();
+  });
+});
+
+describe("Tooltip on a phone", () => {
+  // A finger on a touch screen, which user-event reports as a touch pointer.
+  const tap = async (
+    user: ReturnType<typeof setupUser>,
+    target: Element,
+  ) => user.pointer({ keys: "[TouchA]", target });
+
+  it("shows the hover text at once when an icon is tapped, and the row behind it does not open", async () => {
+    const user = setupUser();
+    const openRow = jest.fn();
+    render(
+      <div onClick={openRow}>
+        <Tooltip content="Tool call">
+          <span>icon</span>
+        </Tooltip>
+      </div>,
+    );
+
+    await tap(user, screen.getByText("icon"));
+    expect(screen.getByText("Tool call")).toBeInTheDocument();
+    expect(openRow).not.toHaveBeenCalled();
+  });
+
+  it("does not follow a link the icon sits in", async () => {
+    const user = setupUser();
+    render(
+      <Link href="#task">
+        <Tooltip content="Tool call">
+          <span>icon</span>
+        </Tooltip>
+      </Link>,
+    );
+
+    await tap(user, screen.getByText("icon"));
+    expect(screen.getByText("Tool call")).toBeInTheDocument();
+    expect(window.location.hash).not.toBe("#task");
+  });
+
+  it("lets a button do its job, with no hover text", async () => {
+    const user = setupUser();
+    const onClick = jest.fn();
+    render(
+      <Tooltip content="Copy the link">
+        <button onClick={onClick}>Copy</button>
+      </Tooltip>,
+    );
+
+    await tap(user, screen.getByText("Copy"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    await waitOutTooltipDelay();
+    expect(screen.queryByText("Copy the link")).not.toBeInTheDocument();
+  });
+
+  it("says why a greyed-out button cannot be used", () => {
+    render(
+      <Tooltip content="Verify your agent connection first">
+        <button disabled>Run</button>
+      </Tooltip>,
+    );
+
+    // A greyed-out button gets no click, only the finger lifting. The test
+    // browser has no pointer events of its own, so the touch is set by hand.
+    const lift = createEvent.pointerUp(screen.getByText("Run"));
+    Object.defineProperty(lift, "pointerType", { value: "touch" });
+    fireEvent(screen.getByText("Run"), lift);
+    expect(
+      screen.getByText("Verify your agent connection first"),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the row for a name cut short in it, with no hover text", async () => {
+    const user = setupUser();
+    const openRow = jest.fn();
+    render(
+      <button onClick={openRow}>
+        <Tooltip content="A very long evaluator name" onPhoneTap="openRow">
+          <span>A very long…</span>
+        </Tooltip>
+      </button>,
+    );
+
+    await tap(user, screen.getByText("A very long…"));
+    expect(openRow).toHaveBeenCalledTimes(1);
+    await waitOutTooltipDelay();
+    expect(
+      screen.queryByText("A very long evaluator name"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a name cut short when nothing around it opens", async () => {
+    const user = setupUser();
+    render(
+      <Tooltip content="A very long heading" onPhoneTap="openRow">
+        <h2>A very long…</h2>
+      </Tooltip>,
+    );
+
+    await tap(user, screen.getByText("A very long…"));
+    expect(screen.getByText("A very long heading")).toBeInTheDocument();
+  });
+
+  it("shows nothing for something with its own click, which still runs", async () => {
+    const user = setupUser();
+    const edit = jest.fn();
+    render(
+      <Tooltip content="Click to edit name" onPhoneTap="ignore">
+        <h1 onClick={edit}>Clinic helpline</h1>
+      </Tooltip>,
+    );
+
+    await tap(user, screen.getByText("Clinic helpline"));
+    expect(edit).toHaveBeenCalledTimes(1);
+    await waitOutTooltipDelay();
+    expect(screen.queryByText("Click to edit name")).not.toBeInTheDocument();
+  });
+
+  it("closes when the reader taps anywhere else", async () => {
+    const user = setupUser();
+    render(
+      <>
+        <Tooltip content="Tool call">
+          <span>icon</span>
+        </Tooltip>
+        <p>elsewhere</p>
+      </>,
+    );
+
+    await tap(user, screen.getByText("icon"));
+    expect(screen.getByText("Tool call")).toBeInTheDocument();
+    await tap(user, screen.getByText("elsewhere"));
+    expect(screen.queryByText("Tool call")).not.toBeInTheDocument();
+  });
+
+  it("stays open when the reader taps the hover text itself", async () => {
+    const user = setupUser();
+    render(
+      <Tooltip content="Tool call">
+        <span>icon</span>
+      </Tooltip>,
+    );
+
+    await tap(user, screen.getByText("icon"));
+    await tap(user, screen.getByText("Tool call"));
+    expect(screen.getByText("Tool call")).toBeInTheDocument();
+  });
+
+  it("lets a link inside hover text a tap opened do its job", async () => {
+    const user = setupUser();
+    const follow = jest.fn<void, [React.MouseEvent]>();
+    render(
+      <div onClick={jest.fn()}>
+        <Tooltip
+          content={
+            <a href="#more" onClick={(e) => follow(e)}>
+              Read more
+            </a>
+          }
+        >
+          <span>icon</span>
+        </Tooltip>
+      </div>,
+    );
+
+    await tap(user, screen.getByText("icon"));
+    await tap(user, screen.getByText("Read more"));
+    // Read once the click has finished going up through the page.
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(follow.mock.calls[0][0].nativeEvent.defaultPrevented).toBe(false);
+  });
+
+  it("still lets a mouse click open the row once a tap has closed", async () => {
+    const user = setupUser();
+    const openRow = jest.fn();
+    render(
+      <>
+        <div onClick={openRow}>
+          <Tooltip content="Tool call">
+            <span>icon</span>
+          </Tooltip>
+        </div>
+        <p>elsewhere</p>
+      </>,
+    );
+
+    await tap(user, screen.getByText("icon"));
+    await tap(user, screen.getByText("elsewhere"));
+    await user.click(screen.getByText("icon"));
+    expect(openRow).toHaveBeenCalledTimes(1);
   });
 });
