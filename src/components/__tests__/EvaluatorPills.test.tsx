@@ -42,6 +42,12 @@ describe("EvaluatorPills", () => {
     },
   );
 
+  it("writes the type's name beside the icon when asked, said once to a screen reader", () => {
+    render(<EvaluatorTypePill evaluatorType="tool-call" showName />);
+    expect(screen.getByText("Tool call")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
   it("gives every evaluator type its own icon and its own colour", () => {
     const types = Object.keys(EVALUATOR_TYPE_LABELS) as EvaluatorType[];
     render(

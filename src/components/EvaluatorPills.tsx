@@ -61,8 +61,12 @@ const EVALUATOR_TYPE_ICON_PATHS: Record<EvaluatorType, string> = {
  *  what it judges show on hover. */
 export function EvaluatorTypePill({
   evaluatorType,
+  showName = false,
 }: {
   evaluatorType: EvaluatorType;
+  /** Writes the type's name beside the icon, for a column that holds only
+   *  the type and so has room for it. */
+  showName?: boolean;
 }) {
   return (
     <Tooltip
@@ -77,23 +81,34 @@ export function EvaluatorTypePill({
       position="top"
       className="inline-block align-middle shrink-0"
     >
-      <span
-        role="img"
-        aria-label={EVALUATOR_TYPE_LABELS[evaluatorType]}
-        className={`flex items-center justify-center w-5 h-5 rounded-md ${EVALUATOR_TYPE_COLORS[evaluatorType]} cursor-pointer`}
-      >
-        <svg
-          className="w-3.5 h-3.5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+      <span className="flex items-center gap-2 cursor-pointer">
+        <span
+          // With the name written beside it, the icon would only repeat it.
+          role={showName ? undefined : "img"}
+          aria-label={
+            showName ? undefined : EVALUATOR_TYPE_LABELS[evaluatorType]
+          }
+          aria-hidden={showName || undefined}
+          className={`flex items-center justify-center w-5 h-5 rounded-md ${EVALUATOR_TYPE_COLORS[evaluatorType]}`}
         >
-          <path d={EVALUATOR_TYPE_ICON_PATHS[evaluatorType]} />
-        </svg>
+          <svg
+            className="w-3.5 h-3.5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d={EVALUATOR_TYPE_ICON_PATHS[evaluatorType]} />
+          </svg>
+        </span>
+        {showName && (
+          <span className="text-sm text-foreground">
+            {EVALUATOR_TYPE_LABELS[evaluatorType]}
+          </span>
+        )}
       </span>
     </Tooltip>
   );
