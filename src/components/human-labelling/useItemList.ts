@@ -77,7 +77,7 @@ export function useItemList<T extends ItemListItem>(
     if (
       q &&
       String(numbers.get(it.uuid)) !== q &&
-      !(previews.get(it.uuid) ?? "").toLowerCase().includes(q) &&
+      !previews.get(it.uuid)!.toLowerCase().includes(q) &&
       !itemNameOf(it.payload).toLowerCase().includes(q)
     )
       return false;
@@ -108,7 +108,8 @@ export function useItemList<T extends ItemListItem>(
     },
     narrowed: q !== "" || picked.length > 0 || tab !== "all",
     filterOptions,
-    previewOf: (item: T) => previews.get(item.uuid) ?? "",
-    numberOf: (uuid: string) => numbers.get(uuid) ?? 0,
+    // Only ever asked about the items it was given.
+    previewOf: (item: T) => previews.get(item.uuid)!,
+    numberOf: (uuid: string) => numbers.get(uuid)!,
   };
 }

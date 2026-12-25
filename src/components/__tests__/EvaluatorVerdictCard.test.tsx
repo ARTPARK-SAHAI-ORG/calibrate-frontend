@@ -1581,6 +1581,48 @@ describe("EvaluatorVerdictCard - phone layout", () => {
   const optionRow = (name: string | RegExp) =>
     screen.getByRole("button", { name }).parentElement!.parentElement!;
 
+  it("puts a stacked rating's score before its name, or alone when it has none", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        ratingScale={[
+          { value: 1, name: "Hard", description: "Hard to follow" },
+          { value: 2, description: "Easy to follow" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("1 · Hard")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    // A picked option's description turns light, to read on its colour.
+    expect(screen.getByText("Hard to follow")).toHaveClass(
+      "text-muted-foreground",
+    );
+  });
+
+  it("lightens the description of the picked option", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        value={1}
+        ratingScale={[
+          { value: 1, name: "Hard", description: "Hard to follow" },
+          { value: 2, description: "Easy to follow" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Hard to follow")).toHaveClass("text-white/85");
+  });
+
   it("draws the question as a plain block, not a card", () => {
     const { container } = render(
       <EvaluatorVerdictCard

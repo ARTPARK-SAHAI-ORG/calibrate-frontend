@@ -12,8 +12,7 @@ export function AutoGrowTextarea({
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    const el = ref.current!;
     const s = getComputedStyle(el);
     const px = (v: string) => parseFloat(v) || 0;
     const lineHeight = px(s.lineHeight) || 20;

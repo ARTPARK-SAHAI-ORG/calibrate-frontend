@@ -127,6 +127,12 @@ describe("PhoneQuestionsPanel", () => {
     ).toBeTruthy();
   });
 
+  it("still draws the questions where the window cannot watch their size", () => {
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    panel(true);
+    expect(screen.getByText("Questions")).toBeInTheDocument();
+  });
+
   it("shows a save error with the questions down too", () => {
     panel(false, { error: "Save failed (500)" });
     expect(screen.getByRole("alert")).toHaveTextContent("Save failed (500)");

@@ -2592,6 +2592,14 @@ describe("AnnotationJobView message versions", () => {
         ).not.toBeInTheDocument();
       });
 
+      it("says so when the job has no items", async () => {
+        fetchMock.mockResolvedValue(jsonResponse(jobResponse({ items: [] })));
+        render(<AnnotationJobView token="tok" mode="public" />);
+        expect(
+          await screen.findByText("No items in this job."),
+        ).toBeInTheDocument();
+      });
+
       it("moves between items with the arrows at the bottom", async () => {
         fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
         const user = setupUser();
@@ -2710,6 +2718,10 @@ describe("AnnotationJobView message versions", () => {
       await screen.findByText("Item Two");
       await user.keyboard("{ArrowDown}");
       expect(screen.getByText("Item Two")).toBeInTheDocument();
+      await user.keyboard("{ArrowUp}");
+      await screen.findByText("Item One");
+      await user.keyboard("{ArrowDown}");
+      await screen.findByText("Item Two");
       await user.click(
         screen.getByPlaceholderText("Add any notes about this item"),
       );

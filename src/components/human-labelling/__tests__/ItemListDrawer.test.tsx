@@ -148,6 +148,10 @@ describe("ItemListDrawer", () => {
 
     const panel = screen.getByText("Filter items", { selector: "h3" }).parentElement!;
     await user.click(within(panel).getByText("Tamil"));
+    // A second tap unticks it, a third ticks it again.
+    await user.click(within(panel).getByText("Tamil"));
+    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+    await user.click(within(panel).getByText("Tamil"));
     // Nothing changes until Apply.
     expect(rows()).toHaveLength(3);
     await user.click(screen.getByRole("button", { name: "Apply (1)" }));
