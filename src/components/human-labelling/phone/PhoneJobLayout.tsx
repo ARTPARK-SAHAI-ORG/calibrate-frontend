@@ -159,6 +159,18 @@ export function PhoneQuestionsPanel({
   children: ReactNode;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  // The tallest the questions may be: never past most of the screen, never
+  // past their own length, and never past the room the item above can give up.
+  const tallestNow = () => {
+    const now = scrollRef.current?.getBoundingClientRect().height ?? 0;
+    const above = sectionRef.current?.previousElementSibling;
+    return Math.min(
+      window.innerHeight * MAX_SHARE,
+      contentRef.current?.scrollHeight ?? Infinity,
+      above ? now + above.getBoundingClientRect().height : Infinity,
+    );
+  };
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [itemKey]);
@@ -202,6 +214,7 @@ export function PhoneQuestionsPanel({
     let moved = false;
     let opened = expanded;
     let last = start;
+    const max = tallestNow();
     dragged.current = false;
     const move = (ev: PointerEvent) => {
       const up = fromY - ev.clientY;
@@ -212,7 +225,7 @@ export function PhoneQuestionsPanel({
         opened = true;
         onExpand();
       }
-      last = Math.min(Math.max(0, start + up), window.innerHeight * MAX_SHARE);
+      last = Math.min(Math.max(0, start + up), max);
       setHeight(last);
     };
     const end = () => {
@@ -230,9 +243,79 @@ export function PhoneQuestionsPanel({
   };
   const dragProps = { onPointerDown: startDrag };
 
+  // A swipe on the questions themselves moves the panel first, the way panels
+  // in phone apps work: up grows it until it is as tall as it can go, and the
+  // rest of the swipe scrolls the questions; down shrinks it once they are
+  // scrolled to the top. A short tap is left alone, so it still picks an answer.
+  const collapseRef = useRef(onCollapse);
+  useEffect(() => {
+    collapseRef.current = onCollapse;
+  });
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!expanded || !el) return;
+    let max = 0;
+    let fromY = 0;
+    let start = 0;
+    let startScroll = 0;
+    let last = 0;
+    let mode: "resize" | "scroll" | null = null;
+    const onStart = (e: TouchEvent) => {
+      fromY = e.touches[0].clientY;
+      start = last = el.getBoundingClientRect().height;
+      startScroll = el.scrollTop;
+      max = tallestNow();
+      mode = null;
+    };
+    const onMove = (e: TouchEvent) => {
+      const y = e.touches[0].clientY;
+      if (mode === null) {
+        const up = fromY - y;
+        if (Math.abs(up) < DRAG_START) return;
+        mode =
+          (up > 0 && start < max - 1) || (up < 0 && el.scrollTop <= 0)
+            ? "resize"
+            : "scroll";
+      }
+      if (mode === "scroll") {
+        // Scrolled back to the top while swiping down: carry on by shrinking.
+        if (y > fromY && el.scrollTop <= 0) {
+          mode = "resize";
+          fromY = y;
+          start = last = el.getBoundingClientRect().height;
+          startScroll = 0;
+        } else return;
+      }
+      if (e.cancelable) e.preventDefault();
+      const wanted = start + (fromY - y);
+      last = Math.min(Math.max(0, wanted), max);
+      setHeight(last);
+      // Grown as far as it goes: the rest of the swipe scrolls the questions.
+      if (wanted > max) el.scrollTop = startScroll + (wanted - max);
+    };
+    const onEnd = () => {
+      if (mode === "resize" && last < CLOSE_BELOW) {
+        setHeight(null);
+        collapseRef.current();
+      }
+      mode = null;
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchcancel", onEnd);
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, [expanded]);
+
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Questions"
       className="relative z-[2] min-h-0 flex flex-col -mt-4 bg-background rounded-t-[20px] shadow-[0_-6px_24px_rgba(20,30,60,0.16)] px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >

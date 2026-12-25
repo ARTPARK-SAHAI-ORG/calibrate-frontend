@@ -153,6 +153,13 @@ describe("PhoneQuestionsPanel", () => {
         (window as unknown as { PointerEvent: unknown }).PointerEvent =
           class extends MouseEvent {};
     });
+    // jsdom lays nothing out: give the questions a length to grow into.
+    const questionsLong = (px: number) =>
+      Object.defineProperty(
+        screen.getByTestId("questions-scroll").firstElementChild!,
+        "scrollHeight",
+        { configurable: true, value: px },
+      );
     // The press lands on the handle; the finger then moves over the window.
     const dragBy = (el: HTMLElement, from: number, to: number) => {
       fireEvent.pointerDown(el, { clientY: from });
@@ -163,6 +170,7 @@ describe("PhoneQuestionsPanel", () => {
 
     it("follows the finger and stays at the height it is let go at", () => {
       panel(true);
+      questionsLong(1000);
       dragBy(screen.getByTestId("questions-drag"), 600, 400);
       expect(screen.getByTestId("questions-scroll").style.height).toBe(
         "200px",
@@ -171,6 +179,7 @@ describe("PhoneQuestionsPanel", () => {
 
     it("drags by the heading too", () => {
       panel(true);
+      questionsLong(1000);
       dragBy(screen.getByText("Questions"), 600, 450);
       expect(screen.getByTestId("questions-scroll").style.height).toBe(
         "150px",
@@ -223,6 +232,100 @@ describe("PhoneQuestionsPanel", () => {
     expect(scroll.scrollTop).toBe(300);
     rerender(draw("item-2"));
     expect(scroll.scrollTop).toBe(0);
+  });
+
+  describe("swiping on the questions", () => {
+    // jsdom lays nothing out: the questions area is 300 tall, its content
+    // 1000, and the window 1000, so the panel may grow to 800.
+    const setUp = (scrollTop = 0) => {
+      const view = panel(true);
+      const scroll = screen.getByTestId("questions-scroll");
+      scroll.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
+      Object.defineProperty(scroll.firstElementChild!, "scrollHeight", {
+        configurable: true,
+        value: 1000,
+      });
+      scroll.scrollTop = scrollTop;
+      window.innerHeight = 1000;
+      return { ...view, scroll };
+    };
+    const swipe = (el: HTMLElement, from: number, to: number) => {
+      fireEvent.touchStart(el, { touches: [{ clientY: from }] });
+      fireEvent.touchMove(el, { touches: [{ clientY: (from + to) / 2 }] });
+      fireEvent.touchMove(el, { touches: [{ clientY: to }] });
+      fireEvent.touchEnd(el, { touches: [] });
+    };
+
+    it("grows the panel when swiped up on the questions", () => {
+      const { scroll } = setUp();
+      swipe(scroll, 600, 500);
+      expect(scroll.style.height).toBe("400px");
+    });
+
+    it("scrolls the questions with the rest of the swipe once the panel is as tall as it goes", () => {
+      const { scroll } = setUp();
+      swipe(scroll, 900, 300);
+      expect(scroll.style.height).toBe("800px");
+      expect(scroll.scrollTop).toBe(100);
+    });
+
+    it("shrinks the panel when swiped down with the questions at the top", () => {
+      const { scroll } = setUp(0);
+      swipe(scroll, 400, 500);
+      expect(scroll.style.height).toBe("200px");
+    });
+
+    it("leaves a swipe down to the questions while they are not at the top", () => {
+      const { scroll } = setUp(150);
+      swipe(scroll, 400, 500);
+      expect(scroll.style.height).toBe("");
+    });
+
+    it("closes when swiped nearly shut", () => {
+      const { scroll, onCollapse } = setUp(0);
+      swipe(scroll, 300, 600);
+      expect(onCollapse).toHaveBeenCalledTimes(1);
+    });
+
+    it("grows no further than the room the item above can give up", () => {
+      render(
+        <div>
+          <main
+            ref={(el) => {
+              if (el) el.getBoundingClientRect = () => ({ height: 150 }) as DOMRect;
+            }}
+          />
+          <PhoneQuestionsPanel
+            expanded
+            onExpand={() => {}}
+            onCollapse={() => {}}
+            answered={0}
+            total={1}
+            answeredFlags={[false]}
+            footer={null}
+          >
+            <p>Question one</p>
+          </PhoneQuestionsPanel>
+        </div>,
+      );
+      const scroll = screen.getByTestId("questions-scroll");
+      scroll.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
+      Object.defineProperty(scroll.firstElementChild!, "scrollHeight", {
+        configurable: true,
+        value: 1000,
+      });
+      window.innerHeight = 1000;
+      swipe(scroll, 900, 500);
+      // 300 now, plus the 150 the item above can give up.
+      expect(scroll.style.height).toBe("450px");
+    });
+
+    it("leaves a tap alone", () => {
+      const { scroll, onCollapse } = setUp(0);
+      swipe(scroll, 400, 403);
+      expect(scroll.style.height).toBe("");
+      expect(onCollapse).not.toHaveBeenCalled();
+    });
   });
 
   it("shows a save error with the questions down too", () => {
