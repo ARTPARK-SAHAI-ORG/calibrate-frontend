@@ -8,6 +8,7 @@ import { SingleSelectPicker } from "@/components/SingleSelectPicker";
 import { apiClient } from "@/lib/api";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
 import { evaluatorFitsItem } from "@/lib/labellingItem";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type LinkedEvaluator = {
   uuid: string;
@@ -316,19 +317,15 @@ export function RunEvaluatorsDialog({
             <>
               {evaluators.length > 1 && (
                 <label className="flex items-center gap-3 px-3 py-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                  <CheckboxInput
                     checked={allPicked}
-                    ref={(el) => {
-                      if (el) el.indeterminate = somePicked;
-                    }}
+                    partial={somePicked}
                     onChange={toggleSelectAll}
                     aria-label={
                       pickedCount > 0
                         ? "Unselect all evaluators"
                         : "Select all evaluators"
                     }
-                    className="w-4 h-4 cursor-pointer accent-foreground"
                   />
                   <span className="text-xs font-medium text-muted-foreground">
                     {pickedCount > 0 ? "Unselect all" : "Select all"}
@@ -358,18 +355,18 @@ export function RunEvaluatorsDialog({
                     className={`flex items-center gap-3 px-3 py-2 rounded-md border transition-colors cursor-pointer hover:bg-muted/30 ${
                       isPicked
                         ? "border-border bg-background"
-                        : "border-border bg-muted/20 opacity-60"
+                        : "border-border bg-muted/20"
                     }`}
                   >
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={isPicked}
                       onChange={() => togglePicked(ev.uuid)}
                       onClick={(e) => e.stopPropagation()}
                       aria-label={`Pick ${ev.name}`}
-                      className="w-4 h-4 cursor-pointer accent-foreground"
                     />
-                    <div className="flex-1 min-w-0">
+                    <div
+                      className={`flex-1 min-w-0 ${isPicked ? "" : "opacity-60"}`}
+                    >
                       <EvaluatorName name={ev.name} />
                     </div>
                     {versions.length === 0 ? (

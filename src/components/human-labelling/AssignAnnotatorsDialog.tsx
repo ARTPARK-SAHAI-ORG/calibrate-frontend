@@ -30,6 +30,7 @@ import {
   YesNo,
   useLabellingDefaults,
 } from "./labellingSettings";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type Annotator = {
   uuid: string;
@@ -494,19 +495,15 @@ export function AssignAnnotatorsDialog({
                   <>
                     {visible.length > 1 && (
                       <label className="flex items-center gap-3 px-3 py-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
+                        <CheckboxInput
                           checked={allPicked}
-                          ref={(el) => {
-                            if (el) el.indeterminate = somePicked;
-                          }}
+                          partial={somePicked}
                           onChange={toggleSelectAll}
                           aria-label={
                             picked.size > 0
                               ? "Unselect all annotators"
                               : "Select all annotators"
                           }
-                          className="w-4 h-4 cursor-pointer accent-foreground"
                         />
                         <span className="text-xs font-medium text-muted-foreground">
                           {picked.size > 0 ? "Unselect all" : "Select all"}
@@ -596,11 +593,9 @@ export function AssignAnnotatorsDialog({
                           }`}
                         >
                           <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
-                            <input
-                              type="checkbox"
+                            <CheckboxInput
                               checked={picked.has(a.uuid)}
                               onChange={() => toggle(a.uuid)}
-                              className="w-4 h-4 cursor-pointer accent-foreground"
                             />
                             <span className="text-sm font-medium truncate">
                               {a.name}
@@ -671,14 +666,11 @@ export function AssignAnnotatorsDialog({
                 )}
                 {choosableEvaluators.length > 1 && (
                   <label className="flex items-center gap-3 px-3 py-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={allEvaluatorsPicked}
-                      ref={(el) => {
-                        if (el)
-                          el.indeterminate =
-                            pickedEvaluators.size > 0 && !allEvaluatorsPicked;
-                      }}
+                      partial={
+                        pickedEvaluators.size > 0 && !allEvaluatorsPicked
+                      }
                       onChange={() =>
                         setPickedEvaluators(
                           pickedEvaluators.size > 0
@@ -691,7 +683,6 @@ export function AssignAnnotatorsDialog({
                           ? "Unselect all labels"
                           : "Select all labels"
                       }
-                      className="w-4 h-4 cursor-pointer accent-foreground"
                     />
                     <span className="text-xs font-medium text-muted-foreground">
                       {pickedEvaluators.size > 0
@@ -712,14 +703,10 @@ export function AssignAnnotatorsDialog({
                             : "border-border hover:bg-muted/30"
                         }`}
                       >
-                        <span className="flex h-5 items-center flex-shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleEvaluator(ev.uuid)}
-                            className="w-4 h-4 accent-foreground cursor-pointer"
-                          />
-                        </span>
+                        <CheckboxInput
+                          checked={checked}
+                          onChange={() => toggleEvaluator(ev.uuid)}
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-medium truncate">
                             {ev.name}

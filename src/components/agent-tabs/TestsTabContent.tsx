@@ -54,6 +54,7 @@ import {
   readNameConflictMessage,
 } from "@/lib/parseBackendError";
 import { type EvaluatorData, fetchAgentEvaluators } from "@/lib/evaluatorApi";
+import { CheckboxMark, SelectCheckbox } from "@/components/ui/SelectCheckbox";
 
 type TestData = {
   uuid: string;
@@ -78,48 +79,6 @@ type TestDetail = TestData & {
     variable_values?: Record<string, string> | null;
   }> | null;
 };
-
-/**
- * Square check indicator shared by every test checkbox — the attach-existing
- * dropdown (select-all + rows) and the agent tests table (select-all + desktop
- * and mobile rows). Renders only the box and checkmark; the caller owns the
- * click target. Pass `hoverBorder` for the table variant (border highlights on
- * hover) and `className` for layout tweaks like `mt-0.5`.
- */
-function TestCheckbox({
-  checked,
-  hoverBorder = false,
-  className = "",
-}: {
-  checked: boolean;
-  hoverBorder?: boolean;
-  className?: string;
-}) {
-  const stateClass = checked
-    ? "bg-foreground border-foreground"
-    : `border-border${hoverBorder ? " hover:border-muted-foreground" : ""}`;
-  return (
-    <span
-      className={`w-5 h-5 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${stateClass} ${className}`}
-    >
-      {checked && (
-        <svg
-          className="w-3 h-3 text-background"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={3}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M4.5 12.75l6 6 9-13.5"
-          />
-        </svg>
-      )}
-    </span>
-  );
-}
 
 type TestsTabContentProps = {
   agentUuid: string;
@@ -1620,7 +1579,7 @@ export function TestsTabContent({
               onClick={toggleSelectAllAvailable}
               className="w-full flex items-center gap-2.5 px-4 py-2 border-b border-border hover:bg-muted/50 transition-colors cursor-pointer text-left"
             >
-              <TestCheckbox checked={allFilteredAvailableSelected} />
+              <CheckboxMark checked={allFilteredAvailableSelected} />
               <span className="text-sm font-medium text-foreground">
                 Select all
                 {searchQuery ? " matching" : ""}
@@ -1670,7 +1629,7 @@ export function TestsTabContent({
                     onClick={() => toggleAvailableTest(test.uuid)}
                     className="w-full flex items-start gap-2.5 px-4 py-3 text-left hover:bg-muted/50 transition-colors cursor-pointer border-b border-border last:border-b-0"
                   >
-                    <TestCheckbox checked={checked} className="mt-0.5" />
+                    <CheckboxMark checked={checked} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium text-foreground truncate">
                         {test.name}
@@ -2068,22 +2027,15 @@ export function TestsTabContent({
                       {/* Table Header */}
                       <div className="grid grid-cols-[40px_minmax(0,1fr)_160px_300px] gap-4 px-4 py-2 border-b border-border bg-background sticky top-0 z-10">
                         <div className="flex items-center">
-                          <Tooltip content="Select all">
-                            <button
-                              type="button"
-                              onClick={toggleSelectAll}
-                              aria-label="Select all"
-                              className="cursor-pointer"
-                            >
-                              <TestCheckbox
-                                checked={
-                                  selectedTestUuids.size ===
-                                    agentTests.length && agentTests.length > 0
-                                }
-                                hoverBorder
-                              />
-                            </button>
-                          </Tooltip>
+                          <SelectCheckbox
+                            checked={
+                              selectedTestUuids.size === agentTests.length &&
+                              agentTests.length > 0
+                            }
+                            onToggle={toggleSelectAll}
+                            label="Select all"
+                            tooltip="Select all"
+                          />
                         </div>
                         <div className="text-sm font-medium text-muted-foreground">
                           Name
@@ -2101,22 +2053,12 @@ export function TestsTabContent({
                         >
                           {/* Checkbox */}
                           <div className="flex items-center py-2">
-                            <Tooltip content="Select test">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleTestSelection(test.uuid);
-                                }}
-                                aria-label="Select test"
-                                className="cursor-pointer"
-                              >
-                                <TestCheckbox
-                                  checked={selectedTestUuids.has(test.uuid)}
-                                  hoverBorder
-                                />
-                              </button>
-                            </Tooltip>
+                            <SelectCheckbox
+                              checked={selectedTestUuids.has(test.uuid)}
+                              onToggle={() => toggleTestSelection(test.uuid)}
+                              label="Select test"
+                              tooltip="Select test"
+                            />
                           </div>
                           {/* Name Column */}
                           <Link
@@ -2199,22 +2141,13 @@ export function TestsTabContent({
                         />
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-start gap-2 flex-1 min-w-0">
-                            <Tooltip content="Select test">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleTestSelection(test.uuid);
-                                }}
-                                aria-label="Select test"
-                                className="mt-0.5 cursor-pointer"
-                              >
-                                <TestCheckbox
-                                  checked={selectedTestUuids.has(test.uuid)}
-                                  hoverBorder
-                                />
-                              </button>
-                            </Tooltip>
+                            <SelectCheckbox
+                              checked={selectedTestUuids.has(test.uuid)}
+                              onToggle={() => toggleTestSelection(test.uuid)}
+                              label="Select test"
+                              tooltip="Select test"
+                              className="mt-0.5"
+                            />
                             <div className="flex-1 min-w-0">
                               <h4 className="text-sm font-medium text-foreground truncate">
                                 {test.name}

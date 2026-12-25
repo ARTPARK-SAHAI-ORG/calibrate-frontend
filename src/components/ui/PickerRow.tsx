@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type PickerRowProps = {
   /** What the checkbox's own aria-label announces, e.g. "Select Weather lookup". */
@@ -45,17 +46,13 @@ export function PickerRow({
           : "hover:bg-muted/50"
       }`}
     >
-      {/* The box is centred against the name's own line, so it sits the
-          same way whether or not a description follows underneath. */}
-      <span className="flex h-5 items-center flex-shrink-0">
-        <input
-          type="checkbox"
-          aria-label={ariaLabel}
-          checked={checked}
-          onChange={onToggle}
-          className="w-4 h-4 cursor-pointer accent-foreground"
-        />
-      </span>
+      {/* The box is as tall as the name's own line, so it sits the same way
+          whether or not a description follows underneath. */}
+      <CheckboxInput
+        aria-label={ariaLabel}
+        checked={checked}
+        onChange={onToggle}
+      />
       {/* The body opens the preview on the right rather than ticking the
           box, so an item can be read before it is added. */}
       <button

@@ -12,6 +12,7 @@ import { ErrorNote, NestedContainer, ViewMoreToggle } from "@/components/ui";
 import { readToolParameters, NormalizedToolParam } from "@/lib/toolParams";
 import { INBUILT_TOOLS } from "@/constants/inbuilt-tools";
 import { isPlainObject } from "@/components/human-labelling/itemConversation";
+import { SelectCheckbox } from "@/components/ui/SelectCheckbox";
 
 /** One expected tool call as it is saved: on a tool-call test's evaluation,
  * and as `expected_tool_calls` on a labelling item. */
@@ -1783,35 +1784,16 @@ export function ToolCallExpectationsEditor({
                 {tool.expectation === "should-call" &&
                   toolHasParams(tool.id, tool.name) && (
                     <div className="mt-4 flex items-center gap-3">
-                      <button
-                        onClick={() =>
+                      <SelectCheckbox
+                        checked={!!tool.acceptAnyParameterValues}
+                        onToggle={() =>
                           updateToolConfig(tool.cardId, {
                             acceptAnyParameterValues:
                               !tool.acceptAnyParameterValues,
                           })
                         }
-                        className={`w-5 h-5 rounded border-2 flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-                          tool.acceptAnyParameterValues
-                            ? "bg-foreground border-foreground"
-                            : "bg-background border-muted-foreground hover:border-foreground"
-                        }`}
-                      >
-                        {tool.acceptAnyParameterValues && (
-                          <svg
-                            className="w-3 h-3 text-background"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={3}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M4.5 12.75l6 6 9-13.5"
-                            />
-                          </svg>
-                        )}
-                      </button>
+                        label="Accept any values for the parameters"
+                      />
                       <span className="text-sm font-medium text-foreground">
                         Accept any values for the parameters
                       </span>

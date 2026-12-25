@@ -176,10 +176,10 @@ describe("first-eval tour step actions", () => {
     dialog.setAttribute("data-tour", "add-evaluators-dialog");
     const correctness = document.createElement("div");
     correctness.innerHTML =
-      '<input type="checkbox" aria-label="Select Correctness" /><span>Correctness</span>';
+      '<span><input type="checkbox" aria-label="Select Correctness" /></span><span>Correctness</span>';
     const second = document.createElement("div");
     second.innerHTML =
-      '<input type="checkbox" aria-label="Select Politeness" /><span>Politeness</span>';
+      '<span><input type="checkbox" aria-label="Select Politeness" /></span><span>Politeness</span>';
     dialog.append(correctness, second);
     document.body.appendChild(dialog);
 
@@ -188,6 +188,8 @@ describe("first-eval tour step actions", () => {
     expect(
       second.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked,
     ).toBe(true);
+    // The whole row lights up, not only the box.
+    expect(second.style.borderRadius).toBe("8px");
     // Correctness is already on the agent, so the tour must not touch it.
     expect(
       correctness.querySelector<HTMLInputElement>('input[type="checkbox"]')

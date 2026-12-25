@@ -10,6 +10,7 @@ import {
   toRatingScale,
   type BinaryScaleEntryLike,
 } from "@/lib/binaryLabels";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 /**
  * Shared "show only items scored X" filter for the two item-carousel
@@ -434,33 +435,7 @@ export function ItemValueFilter({
                       onClick={() => toggleValue(openEvaluator.uuid, opt.value)}
                       className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-sm text-left hover:bg-muted/60 transition-colors cursor-pointer"
                     >
-                      {/* A plain mark, not SelectCheckbox — that renders a
-                          button, and a button inside this row's button is
-                          invalid nesting. */}
-                      <span
-                        aria-hidden="true"
-                        className={`w-4 h-4 shrink-0 rounded border inline-flex items-center justify-center ${
-                          checked
-                            ? "bg-foreground border-foreground text-background"
-                            : "border-foreground/40"
-                        }`}
-                      >
-                        {checked && (
-                          <svg
-                            className="w-2.5 h-2.5"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={4}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M5 13l4 4L19 7"
-                            />
-                          </svg>
-                        )}
-                      </span>
+                      <CheckboxMark checked={checked} />
                       <span className="truncate">{opt.label}</span>
                     </button>
                   );
