@@ -1,5 +1,6 @@
 ## December 2026
 
+- Hover text now appears only after the pointer rests on something for half a second, so moving the mouse across a pill or button no longer flashes it ([#977](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/977))
 - You can now tick several labelling tasks or annotators on the Human alignment page and delete or remove them all at once ([#964](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/964))
 - You can now delete several labelling tasks or several annotators at once from the Human alignment page ([#342](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/342))
 - When deleting a labelling task or removing an annotator fails, the error now shows inside the confirmation window and the list stays on screen ([#962](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/962))
