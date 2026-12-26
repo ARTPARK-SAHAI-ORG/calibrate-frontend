@@ -78,6 +78,7 @@ jest.mock("../EvaluatorRunDetailView", () => {
         <span data-testid="pane-runs-count">
           {Array.isArray(props.runs) ? props.runs.length : 0}
         </span>
+        <span data-testid="pane-runs">{JSON.stringify(props.runs)}</span>
         <span data-testid="pane-annotator-filter-active">
           {String(props.annotatorFilterActive)}
         </span>
@@ -458,6 +459,33 @@ describe("ItemDetailDialog", () => {
     await waitFor(() =>
       expect(screen.getByText("No labels yet")).toBeInTheDocument(),
     );
+  });
+
+  it("passes on why the evaluator could not run when it gave a reason and no score", async () => {
+    const summary = baseSummary();
+    Object.assign(summary.rows[0], {
+      evaluator_value: null,
+      evaluator_value_name: null,
+      evaluator_reasoning: "It has one or more images",
+    });
+    apiClientMock.mockResolvedValue(summary);
+    render(
+      <ItemDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        task={task}
+        item={item}
+        accessToken="tok"
+      />,
+    );
+    const runs = JSON.parse(
+      (await screen.findByTestId("pane-runs")).textContent!,
+    );
+    expect(runs[0].value).toEqual({
+      value: null,
+      reasoning: "It has one or more images",
+      skipped: true,
+    });
   });
 
   it("keeps a spinner in the header while the next item loads", async () => {

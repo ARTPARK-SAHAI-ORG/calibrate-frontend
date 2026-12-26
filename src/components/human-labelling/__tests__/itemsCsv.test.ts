@@ -127,6 +127,18 @@ describe("buildItemsCsv for each task type", () => {
     }
   });
 
+  it("names the file of a message instead of leaving it blank", () => {
+    const file = { type: "audio", path: "p/1.mp3" };
+    const item = {
+      uuid: "i",
+      payload: { name: "A", input: "Hi", output: { content: "", file } },
+    };
+    const { rows } = buildItemsCsv([item], null, "llm-general");
+    expect(rows[0]).toEqual(
+      expect.objectContaining({ input: "Hi", output: "[voice note]" }),
+    );
+  });
+
   it("leaves a missing value blank rather than writing undefined", () => {
     const { rows } = buildItemsCsv(
       [{ uuid: "i", payload: null }],

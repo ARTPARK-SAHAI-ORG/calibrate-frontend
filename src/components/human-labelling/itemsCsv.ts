@@ -1,6 +1,6 @@
 import type { ExportColumn } from "@/components/ExportResultsButton";
 import type { MetadataEntry } from "@/components/ui";
-import { textOf } from "@/lib/messageVersions";
+import { exportTextOf } from "@/lib/messageVersions";
 import { agentToolCalls } from "@/lib/labellingItem";
 
 // Denormalized one-row-per-(item × linked evaluator) view from
@@ -238,10 +238,10 @@ export function buildItemsCsv(
       out.conversation_history = Array.isArray(p.chat_history)
         ? JSON.stringify(p.chat_history)
         : "";
-      out.agent_response = textOf(p.agent_response);
+      out.agent_response = exportTextOf(p.agent_response);
     } else if (taskType === "llm-general") {
-      out.input = textOf(p.input);
-      out.output = textOf(p.output);
+      out.input = exportTextOf(p.input);
+      out.output = exportTextOf(p.output);
     }
     if (taskType === "llm" || taskType === "llm-general") {
       out.actual_tool_calls = actualToolCallsCell(p);

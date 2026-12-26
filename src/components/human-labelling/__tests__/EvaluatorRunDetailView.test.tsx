@@ -479,6 +479,13 @@ describe("serializeMessages", () => {
       ]),
     ).toBe("user: ok");
   });
+  it("names a file rather than leaving an empty message", () => {
+    expect(
+      serializeMessages([
+        { role: "user", content: "", file: { type: "video", path: "p" } },
+      ]),
+    ).toBe("user: [video]");
+  });
   it("defaults role to 'unknown' and content to empty string", () => {
     expect(serializeMessages([{}])).toBe("unknown: ");
   });
@@ -2215,6 +2222,24 @@ describe("EvaluatorResultsPane", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("says why the evaluator could not run", () => {
+    const reasoning =
+      "The evaluator cannot run on this item because it has one or more images";
+    render(
+      <EvaluatorResultsPane
+        {...baseProps}
+        evaluators={[
+          { evaluator_id: "ev-bin", evaluator_version_id: "v-bin-1" },
+        ]}
+        runs={[makeRun({ value: { skipped: true, reasoning } })]}
+      />,
+    );
+    expect(screen.getByText(reasoning)).toHaveClass("text-orange-700");
+    expect(
+      screen.queryByText("This item was not judged."),
+    ).not.toBeInTheDocument();
+  });
+
   const optionalWithRequired = (requiredValue: number | null) => (
     <EvaluatorResultsPane
       {...baseProps}
@@ -2548,6 +2573,46 @@ describe("EvaluatorResultsPane", () => {
     expect(screen.getByText("Wrong")).toBeInTheDocument();
   });
 
+  it("says why a grouped evaluator could not run, and keeps the human label one click away", async () => {
+    const user = setupUser();
+    const reason = "The evaluator cannot run on this item";
+    render(
+      <EvaluatorResultsPane
+        {...baseProps}
+        groupVersionsByEvaluator
+        evaluators={[
+          { evaluator_id: "ev-bin", evaluator_version_id: "v-bin-1" },
+        ]}
+        runs={[makeRun({ value: { skipped: true, reasoning: reason } })]}
+        humanAgreementForItem={{
+          item_id: "item-1",
+          annotator_count: 1,
+          evaluators: [
+            {
+              evaluator_id: "ev-bin",
+              agreement: null,
+              pair_count: 1,
+              human_annotations: [
+                {
+                  annotation_id: "ann-a1",
+                  annotator_id: "a1",
+                  annotator_name: "Alice",
+                  job_id: "job-1",
+                  value: { value: true },
+                  updated_at: "",
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Alice" }));
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+  });
+
   it("shows the perfect agreement glyph when the evaluator matches all human annotators", () => {
     const humanAgreementForItem = {
       item_id: "item-1",
@@ -2847,6 +2912,7 @@ describe("ItemDetailPane", () => {
   const renderWithPayload = (
     payload: Record<string, unknown>,
     showJudgeNote = true,
+    runs: React.ComponentProps<typeof ItemDetailPane>["runs"] = [],
   ) =>
     render(
       <ItemDetailPane
@@ -2863,13 +2929,31 @@ describe("ItemDetailPane", () => {
         evaluators={[]}
         evaluatorNamesById={{}}
         getJobEvaluator={() => null}
-        runs={[]}
+        runs={runs}
         versionLabels={{}}
         jobStatus="completed"
         humanAgreementForItem={null}
         evaluatorVariablesByEvaluatorId={{}}
       />,
     );
+
+  it("says the evaluator read a voice note's transcript, once it was judged", () => {
+    const note =
+      "The evaluator read the transcript of the voice note, not the audio";
+    const payload = {
+      chat_history: [
+        { role: "user", content: "hello", file: { type: "audio", path: "p" } },
+      ],
+      agent_response: "hi",
+    };
+    const { unmount } = renderWithPayload(payload, true, [
+      makeRun({ value: { skipped: true } }),
+    ]);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    unmount();
+    renderWithPayload(payload, true, [makeRun({ value: { value: false } })]);
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
 
   it("says the evaluator read only the default text when a turn carries versions", () => {
     renderWithPayload({
@@ -3215,4 +3299,3 @@ describe("EvaluatorRunDetailView summary", () => {
     );
   });
 });
-

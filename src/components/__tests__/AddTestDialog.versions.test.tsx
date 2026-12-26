@@ -717,3 +717,44 @@ describe("AddTestDialog heading and version names stay apart", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("AddTestDialog messages with a file", () => {
+  const image = { type: "image" as const, path: "p/1.png", url: "https://x/1" };
+  const voice = { type: "audio" as const, path: "p/2.ogg" };
+  const history = [
+    { role: "user" as const, content: "", file: image },
+    { role: "assistant" as const, content: "Accha", file: voice },
+  ];
+
+  it("shows the file above the text and saves it with no text", async () => {
+    const user = setupUser();
+    const onSubmit = renderDialog(jest.fn(), {
+      initialConfig: { history, evaluation: { type: "response" } },
+    });
+    expect(
+      await screen.findByAltText("Image sent in the chat"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("This voice note could not be loaded"),
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Caption (optional)")).toHaveValue("");
+    expect(screen.getByPlaceholderText("Transcript (optional)")).toHaveValue(
+      "Accha",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit.mock.calls[0][0].history).toEqual(history);
+  });
+
+  it("still needs a text beside versions", async () => {
+    const user = setupUser();
+    const onSubmit = renderDialog(jest.fn(), {
+      initialConfig: {
+        history: [{ ...history[0], versions: { Hindi: "x" } }, history[1]],
+        evaluation: { type: "response" },
+      },
+    });
+    await screen.findByAltText("Image sent in the chat");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});

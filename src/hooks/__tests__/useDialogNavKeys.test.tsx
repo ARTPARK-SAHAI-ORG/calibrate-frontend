@@ -22,7 +22,7 @@ function setup(args: Partial<Args> = {}) {
 }
 
 /** A focusable element of the given kind, attached to the page. */
-function fieldOfType(tag: "input" | "textarea" | "select") {
+function fieldOfType(tag: "input" | "textarea" | "select" | "video") {
   const el = document.createElement(tag);
   document.body.appendChild(el);
   return el;
@@ -53,8 +53,8 @@ describe("useDialogNavKeys", () => {
     expect(onNext).not.toHaveBeenCalled();
   });
 
-  it.each(["input", "textarea", "select"] as const)(
-    "ignores the arrow keys while the reader is typing in a %s",
+  it.each(["input", "textarea", "select", "video"] as const)(
+    "ignores the arrow keys while the reader is in a %s",
     (tag) => {
       const { onPrev, onNext } = setup();
       const field = fieldOfType(tag);

@@ -6,7 +6,8 @@ import {
   sameExtras,
   versionsComplete,
 } from "./TextVersionsEditor";
-import type { TurnExtras } from "@/lib/messageVersions";
+import { MessageFile } from "@/components/MessageFile";
+import { filePlaceholder, type TurnExtras } from "@/lib/messageVersions";
 import { useEffect, useRef, useState } from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
 import { Tooltip } from "@/components/Tooltip";
@@ -549,7 +550,7 @@ export function AddLlmGeneralItemsDialog({
   const showsText = !textRemoved || !isToolCallItem;
   const removeText = () => {
     setOutput("");
-    setOutputExtras({});
+    setOutputExtras((x) => (x.file ? { file: x.file } : {}));
     setTextRemoved(true);
   };
   const varsComplete = evaluatorsWithVariables
@@ -559,10 +560,13 @@ export function AddLlmGeneralItemsDialog({
     );
   // A tool-call item may have no output: its agent can have made no call,
   // which its expected calls grade.
+  // A file stands on its own, but versions need a text beside them.
+  const fileAlone = (x: TurnExtras) => !!x.file && !x.versions;
   const valid =
     !!name.trim() &&
-    !!input.trim() &&
-    (!!output.trim() || isToolCallItem) &&
+    (!!input.trim() || fileAlone(inputExtras)) &&
+    (!!output.trim() ||
+      (outputExtras.file ? fileAlone(outputExtras) : isToolCallItem)) &&
     varsComplete &&
     versionsComplete(inputExtras) &&
     (!output.trim() || versionsComplete(outputExtras)) &&
@@ -607,7 +611,7 @@ export function AddLlmGeneralItemsDialog({
           output: output.trim(),
           inputExtras,
           // Versions beside an empty output would be refused on save.
-          outputExtras: output.trim() ? outputExtras : {},
+          outputExtras: output.trim() || outputExtras.file ? outputExtras : {},
           toolCalls: restoreToolCalls(
             toolCalls.map((tc) => ({
               tool: tc.tool,
@@ -797,10 +801,19 @@ export function AddLlmGeneralItemsDialog({
                 onPendingChange={setInputPending}
                 disabled={submitting}
               >
+                {inputExtras.file && (
+                  <div className="mb-3">
+                    <MessageFile file={inputExtras.file} />
+                  </div>
+                )}
                 <textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="The prompt or input given to the LLM"
+                  placeholder={
+                    inputExtras.file
+                      ? filePlaceholder(inputExtras.file)
+                      : "The prompt or input given to the LLM"
+                  }
                   disabled={submitting}
                   className="flex-1 min-h-[10rem] w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50"
                 />
@@ -830,17 +843,25 @@ export function AddLlmGeneralItemsDialog({
                   onPendingChange={setOutputPending}
                   disabled={submitting || !output.trim()}
                 >
+                  {outputExtras.file && (
+                    <div className="mb-3 shrink-0">
+                      <MessageFile file={outputExtras.file} />
+                    </div>
+                  )}
                   {showsText && (
                     <>
                       {/* Remove sits beside the box, the same as on a tool
                           call below it. The box fills the column under its
                           heading (3.25rem), or half of it once the item has
-                          a tool call; either way a fixed height, so tool
-                          calls below scroll the column, never shrink it. */}
+                          a file above or a tool call below; either way a
+                          fixed height, so tool calls below scroll the
+                          column, never shrink it. */}
                       <div
                         data-testid="output-text-box"
                         className={`flex shrink-0 w-full gap-2 min-h-[10rem] ${
-                          isToolCallItem ? "h-1/2" : "h-[calc(100%-3.25rem)]"
+                          isToolCallItem || outputExtras.file
+                            ? "h-1/2"
+                            : "h-[calc(100%-3.25rem)]"
                         }`}
                       >
                         {isToolCallItem && (
@@ -868,7 +889,11 @@ export function AddLlmGeneralItemsDialog({
                             // added again.
                             setTextRemoved(false);
                           }}
-                          placeholder="The output the LLM produced"
+                          placeholder={
+                            outputExtras.file
+                              ? filePlaceholder(outputExtras.file)
+                              : "The output the LLM produced"
+                          }
                           disabled={submitting}
                           className="flex-1 min-w-0 min-h-[10rem] w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50"
                         />

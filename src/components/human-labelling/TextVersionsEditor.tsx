@@ -131,6 +131,7 @@ export function TextVersionsEditor({
   const withVersions = (next: Record<string, string>): TurnExtras => ({
     ...(extras.label ? { label: extras.label } : {}),
     ...(Object.keys(next).length > 0 ? { versions: next } : {}),
+    ...(extras.file ? { file: extras.file } : {}),
   });
 
   const label = extras.label ?? "";
@@ -152,6 +153,7 @@ export function TextVersionsEditor({
     onChange({
       ...(to ? { label: to } : {}),
       ...(extras.versions ? { versions: extras.versions } : {}),
+      ...(extras.file ? { file: extras.file } : {}),
     });
   };
 

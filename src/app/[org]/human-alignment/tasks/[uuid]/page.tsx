@@ -49,8 +49,9 @@ import {
   keepList,
   payloadToHistory,
   textFieldsToPayload,
+  turnsToSave,
 } from "@/components/human-labelling/itemConversation";
-import { textOf } from "@/lib/messageVersions";
+import { exportTextOf } from "@/lib/messageVersions";
 import {
   buildItemsCsv,
   sanitizeCsvName,
@@ -267,7 +268,7 @@ function previewItemPayload(payload: unknown, kind: TaskKind): string {
     if (typeof p.text === "string" && p.text) return p.text;
   }
   if (kind === "llm") {
-    const reply = textOf(p.agent_response);
+    const reply = exportTextOf(p.agent_response);
     if (reply) return reply;
     if (Array.isArray(p.chat_history) && p.chat_history.length > 0) {
       const last = p.chat_history[p.chat_history.length - 1] as {
@@ -283,9 +284,9 @@ function previewItemPayload(payload: unknown, kind: TaskKind): string {
     }
   }
   if (kind === "llm-general") {
-    const output = textOf(p.output);
+    const output = exportTextOf(p.output);
     if (output) return output;
-    const input = textOf(p.input);
+    const input = exportTextOf(p.input);
     if (input) return input;
   }
   try {
@@ -3463,22 +3464,8 @@ function LabellingTaskPageInner() {
 
             // Preserve the rich TestConfig.history shape — assistant
             // messages with `tool_calls`, and `tool` messages with their
-            // `tool_call_id` — the same shape tests are saved with. Drop
-            // only entries that have neither content nor tool_calls.
-            const history = (config.history ?? []).filter((h) => {
-              if (h.role === "assistant") {
-                if (Array.isArray(h.tool_calls) && h.tool_calls.length > 0)
-                  return true;
-                return typeof h.content === "string" && h.content.length > 0;
-              }
-              if (h.role === "user") {
-                return typeof h.content === "string" && h.content.length > 0;
-              }
-              if (h.role === "tool") {
-                return typeof h.content === "string";
-              }
-              return false;
-            });
+            // `tool_call_id` — the same shape tests are saved with.
+            const history = turnsToSave(config.history);
 
             // Capture per-evaluator variable values entered in the dialog,
             // keyed by evaluator uuid for easy lookup on edit.
@@ -3576,20 +3563,7 @@ function LabellingTaskPageInner() {
           ) => {
             if (!editLlmItemUuid || !editLlmItemName.trim() || !accessToken)
               return;
-            const history = (config.history ?? []).filter((h) => {
-              if (h.role === "assistant") {
-                if (Array.isArray(h.tool_calls) && h.tool_calls.length > 0)
-                  return true;
-                return typeof h.content === "string" && h.content.length > 0;
-              }
-              if (h.role === "user") {
-                return typeof h.content === "string" && h.content.length > 0;
-              }
-              if (h.role === "tool") {
-                return typeof h.content === "string";
-              }
-              return false;
-            });
+            const history = turnsToSave(config.history);
             const evaluator_variables: Record<
               string,
               Record<string, string>

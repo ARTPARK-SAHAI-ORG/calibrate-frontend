@@ -2337,3 +2337,62 @@ describe("AddLlmGeneralItemsDialog headings and versions", () => {
     expect(screen.getByText("Discard changes?")).toBeInTheDocument();
   });
 });
+
+describe("AddLlmGeneralItemsDialog items with a file", () => {
+  const file = { type: "image" as const, path: "p/1.png", url: "https://x/1" };
+  const row = {
+    uuid: "i1",
+    name: "Item one",
+    input: "",
+    output: "",
+    inputExtras: { file },
+    outputExtras: { file: { ...file, type: "video" as const } },
+  };
+
+  it("shows each file and saves it back with no text", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({ mode: "edit", initialRows: [row], onSubmit });
+    expect(screen.getByAltText("Image sent in the chat")).toBeInTheDocument();
+    expect(screen.getByLabelText("Video sent in the chat")).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText("Caption (optional)")).toHaveLength(2);
+    expect(screen.getByTestId("output-text-box")).toHaveClass("h-1/2");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.inputExtras).toEqual(row.inputExtras);
+    expect(saved.outputExtras).toEqual(row.outputExtras);
+  });
+
+  it("keeps the output's file when its text is removed", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          ...row,
+          output: "A caption",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+      onSubmit,
+    });
+    await user.click(screen.getByRole("button", { name: "Remove text reply" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.output).toBe("");
+    expect(saved.outputExtras).toEqual(row.outputExtras);
+  });
+
+  it("still needs a text beside versions", () => {
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        { ...row, inputExtras: { file, versions: { Hindi: "x" } } },
+      ],
+    });
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled();
+  });
+});
