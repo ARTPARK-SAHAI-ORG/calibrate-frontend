@@ -84,6 +84,9 @@ jest.mock("../EvaluatorRunDetailView", () => {
         <span data-testid="pane-item-comments">
           {JSON.stringify(props.itemComments)}
         </span>
+        <span data-testid="pane-cannot-rate">
+          {JSON.stringify(props.cannotRate)}
+        </span>
       </div>
     ),
   };
@@ -738,5 +741,40 @@ describe("ItemDetailDialog", () => {
         screen.getByRole("button", { name: /Live versions only/ }),
       ).toHaveAttribute("aria-pressed", "true"),
     );
+  });
+
+  it("hands the pane who could not rate the item, and filters by them", async () => {
+    apiClientMock.mockResolvedValue(
+      baseSummary({
+        cannot_rate_items: {
+          "item-1": { "ann-2": "I do not read Odia" },
+          "item-2": { "ann-1": "Another item" },
+        },
+      }),
+    );
+    const user = setupUser();
+    render(
+      <ItemDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        task={task}
+        item={item}
+        accessToken="tok"
+      />,
+    );
+    const marks = async () =>
+      JSON.parse((await screen.findByTestId("pane-cannot-rate")).textContent!);
+    const bobs = [{ name: "Bob", reason: "I do not read Odia" }];
+    expect(await marks()).toEqual(bobs);
+    expect(screen.queryByText("No labels yet")).not.toBeInTheDocument();
+
+    // Bob left no label and no comment, and can still be picked.
+    await user.click(screen.getByRole("button", { name: "Bob" }));
+    expect(await marks()).toEqual(bobs);
+    expect(screen.getByTestId("pane-runs-count")).toHaveTextContent("0");
+
+    await user.click(screen.getByRole("button", { name: "Bob" }));
+    await user.click(screen.getByRole("button", { name: "Alice" }));
+    expect(await marks()).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { buildJobHumanScoreCards } from "../jobHumanScores";
+import { buildJobHumanScoreCards, readCannotRateReason } from "../jobHumanScores";
 
 const binary = { uuid: "ev-yes", name: "Correct", output_type: "binary" };
 const rating = {
@@ -92,6 +92,29 @@ describe("buildJobHumanScoreCards", () => {
     );
     expect(cards[0].stat.title).toBe("Correct on 2 of 3 labels");
     expect(cards[1].stat.title).toBe("Average across 2 labels");
+  });
+
+  it("leaves out the answers on an item marked as one that cannot be rated", () => {
+    const mark = {
+      ...ann("i2", "ev-yes", { cannot_rate: true, cannot_rate_reason: "Silent" }),
+      evaluator_id: null,
+    };
+    const cards = buildJobHumanScoreCards(
+      [binary],
+      [
+        ann("i1", "ev-yes", { value: true }),
+        ann("i2", "ev-yes", { value: false }),
+        mark,
+      ],
+    );
+    expect(cards[0].stat.title).toBe("Correct on 1 of 1 label");
+    expect(readCannotRateReason(mark)).toBe("Silent");
+    expect(
+      readCannotRateReason({ ...mark, value: { cannot_rate: true } }),
+    ).toBe("");
+    expect(
+      readCannotRateReason({ ...mark, value: { comment: "ok" } }),
+    ).toBeNull();
   });
 
   it("leaves out an evaluator nobody labelled", () => {

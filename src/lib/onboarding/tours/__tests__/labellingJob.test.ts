@@ -25,6 +25,7 @@ const build = (
     hasItemList: false,
     questions: [binary],
     commentsEnabled: false,
+    canMarkUnrateable: true,
     onPhone: false,
     ...overrides,
   }).steps;
@@ -41,6 +42,7 @@ describe("buildLabellingJobTour", () => {
         hasItemList: false,
         questions: [],
         commentsEnabled: false,
+        canMarkUnrateable: true,
         onPhone: false,
       }).id;
     expect(id("a")).toBe("labelling-job:a");
@@ -57,6 +59,7 @@ describe("buildLabellingJobTour", () => {
         hasItemList: false,
         questions: [],
         commentsEnabled: false,
+        canMarkUnrateable: true,
         onPhone: false,
       }),
     ).toMatchObject({ showStepCount: true, allowBack: true });
@@ -67,6 +70,7 @@ describe("buildLabellingJobTour", () => {
       "Read the conversation",
       "Binary questions",
       "Check your progress",
+      "Items that cannot be rated",
       "Submit your answers",
     ]);
   });
@@ -204,6 +208,7 @@ describe("buildLabellingJobTour", () => {
       "Add a reason",
       "Leave a comment",
       "Check your progress",
+      "Items that cannot be rated",
       "Submit your answers",
     ]);
     const step = (title: string) => steps.find((s) => s.title === title)!;
@@ -270,6 +275,8 @@ describe("buildLabellingJobTour", () => {
       "Add a reason",
       "Leave a comment",
       "Check your progress",
+      "Items that cannot be rated",
+      "Submit your answers",
     ]);
     expect(await run(false)).toEqual([]);
   });
@@ -282,6 +289,20 @@ describe("buildLabellingJobTour", () => {
     expect(onHideQuestions).toHaveBeenCalledTimes(1);
     for (const s of steps.filter((s) => s !== answer)) await s.prepare?.();
     expect(onHideQuestions).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the button for an item that cannot be rated just before the last step, unless the item is marked", () => {
+    const steps = build({ onPhone: true });
+    expect(titles(steps).slice(-2)).toEqual([
+      "Items that cannot be rated",
+      "Submit your answers",
+    ]);
+    expect(steps.at(-2)!.description).toBe(
+      "Tap this and add your reasoning. You can then skip the questions.",
+    );
+    expect(titles(build({ canMarkUnrateable: false, questions: [] }))).toEqual([
+      "Read the conversation",
+    ]);
   });
 
   it("leaves reasons out when every question hides them", () => {

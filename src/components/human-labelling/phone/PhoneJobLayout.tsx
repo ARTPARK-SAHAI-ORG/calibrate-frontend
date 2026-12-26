@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ErrorNote } from "@/components/ui";
+import { FlagIcon } from "../CannotRateCard";
 
 // The pieces of the labelling page on a phone. They only draw: the page hands
 // them their content and decides what every button does.
@@ -166,6 +167,8 @@ export function PhoneQuestionsPanel({
   error,
   footer,
   itemKey,
+  cannotRate = false,
+  headingAction,
   children,
 }: {
   expanded: boolean;
@@ -179,6 +182,10 @@ export function PhoneQuestionsPanel({
   footer: ReactNode;
   /** Changes with the item on screen: a new item starts at its first question. */
   itemKey?: string;
+  /** The item is marked as one that cannot be rated: there are no questions. */
+  cannotRate?: boolean;
+  /** The button beside the heading. */
+  headingAction?: ReactNode;
   children: ReactNode;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -378,11 +385,18 @@ export function PhoneQuestionsPanel({
           )}
           <div
             {...dragProps}
-            className="shrink-0 flex items-center justify-between -mr-3 mt-1 touch-none select-none"
+            className="shrink-0 flex items-center justify-between -mr-3 mt-2 mb-2 touch-none select-none"
           >
-            <h2 className="text-lg leading-6 font-semibold">Questions</h2>
-            <div className="flex items-center text-[13px] font-medium text-muted-foreground">
-              {answered} of {total} answered
+            {cannotRate ? (
+              <h2 className="flex items-center gap-2 text-lg leading-6 font-semibold text-red-700 dark:text-red-400">
+                <FlagIcon className="w-[18px] h-[18px] shrink-0" />
+                Cannot be rated
+              </h2>
+            ) : (
+              <h2 className="text-lg leading-6 font-semibold">Questions</h2>
+            )}
+            <div className="flex items-center">
+              {headingAction}
               <button
                 type="button"
                 aria-label="Hide the questions"
@@ -393,19 +407,23 @@ export function PhoneQuestionsPanel({
               </button>
             </div>
           </div>
-          <div
-            data-tutorial="job-progress"
-            className="shrink-0 flex gap-1 mt-0.5 mb-1.5"
-          >
-            {answeredFlags.map((done, i) => (
-              <span
-                key={i}
-                className={`flex-1 h-1 rounded-sm ${
-                  done ? "bg-green-500" : "bg-foreground/10"
-                }`}
-              />
-            ))}
-          </div>
+          {!cannotRate && (
+            <div data-tutorial="job-progress" className="shrink-0 mb-2.5">
+              <div className="flex gap-1">
+                {answeredFlags.map((done, i) => (
+                  <span
+                    key={i}
+                    className={`flex-1 h-1 rounded-sm ${
+                      done ? "bg-green-500" : "bg-foreground/10"
+                    }`}
+                  />
+                ))}
+              </div>
+              <p className="mt-2 text-[13px] font-medium text-muted-foreground">
+                {answered} of {total} answered
+              </p>
+            </div>
+          )}
           <div
             ref={scrollRef}
             onScroll={measure}
