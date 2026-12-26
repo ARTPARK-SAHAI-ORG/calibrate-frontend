@@ -2573,6 +2573,46 @@ describe("EvaluatorResultsPane", () => {
     expect(screen.getByText("Wrong")).toBeInTheDocument();
   });
 
+  it("says why a grouped evaluator could not run, and keeps the human label one click away", async () => {
+    const user = setupUser();
+    const reason = "The evaluator cannot run on this item";
+    render(
+      <EvaluatorResultsPane
+        {...baseProps}
+        groupVersionsByEvaluator
+        evaluators={[
+          { evaluator_id: "ev-bin", evaluator_version_id: "v-bin-1" },
+        ]}
+        runs={[makeRun({ value: { skipped: true, reasoning: reason } })]}
+        humanAgreementForItem={{
+          item_id: "item-1",
+          annotator_count: 1,
+          evaluators: [
+            {
+              evaluator_id: "ev-bin",
+              agreement: null,
+              pair_count: 1,
+              human_annotations: [
+                {
+                  annotation_id: "ann-a1",
+                  annotator_id: "a1",
+                  annotator_name: "Alice",
+                  job_id: "job-1",
+                  value: { value: true },
+                  updated_at: "",
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Alice" }));
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+  });
+
   it("shows the perfect agreement glyph when the evaluator matches all human annotators", () => {
     const humanAgreementForItem = {
       item_id: "item-1",

@@ -966,23 +966,12 @@ export function EvaluatorResultsPane({
         // The judge did not run on this row, so there is no score to draw.
         if (r.value?.skipped === true) {
           return (
-            <div
+            <DidNotRunCard
               key={`${ev.evaluator_id}-${ev.evaluator_version_id ?? ""}`}
-              className={`${DID_NOT_RUN_CARD} space-y-2`}
-            >
-              <DidNotRunName name={evaluatorName}>
-                {versionLabel && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border border-foreground/20 bg-background text-foreground">
-                    {versionLabel}
-                  </span>
-                )}
-              </DidNotRunName>
-              <p className={DID_NOT_RUN_TEXT}>
-                {typeof r.value.reasoning === "string" && r.value.reasoning
-                  ? r.value.reasoning
-                  : "This item was not judged."}
-              </p>
-            </div>
+              name={evaluatorName}
+              versionLabel={versionLabel}
+              reason={r.value.reasoning}
+            />
           );
         }
 
@@ -1165,6 +1154,34 @@ export function EvaluatorResultsPane({
   );
 }
 
+/** An evaluator that did not judge the item, and why. */
+function DidNotRunCard({
+  name,
+  versionLabel,
+  reason,
+}: {
+  name: string;
+  versionLabel?: string | null;
+  reason: unknown;
+}) {
+  return (
+    <div className={`${DID_NOT_RUN_CARD} space-y-2`}>
+      <DidNotRunName name={name}>
+        {versionLabel && (
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border border-foreground/20 bg-background text-foreground">
+            {versionLabel}
+          </span>
+        )}
+      </DidNotRunName>
+      <p className={DID_NOT_RUN_TEXT}>
+        {typeof reason === "string" && reason
+          ? reason
+          : "This item was not judged."}
+      </p>
+    </div>
+  );
+}
+
 /**
  * Item-level "Comments" block — heading + per-annotator pills that
  * switch the displayed comment. Matches the source-pill UX on the
@@ -1281,7 +1298,9 @@ function GroupedEvaluatorCard({
       ? (versionLabels[ev.evaluator_version_id] ?? null)
       : null;
     const v = r?.value?.value;
-    const hasValue = v !== null && v !== undefined;
+    // A version that could not run still has something to show: the reason.
+    const hasValue =
+      (v !== null && v !== undefined) || r?.value?.skipped === true;
     return { ev, r, versionLabel, hasValue };
   });
 
@@ -1423,28 +1442,35 @@ function GroupedEvaluatorCard({
         })}
       </div>
       )}
-      <EvaluatorVerdictCard
-        mode="read"
-        name={evaluatorName}
-        isOptional={evaluators[0]?.is_optional === true}
-        notAnswered={notAnswered}
-        description={jobEvaluator?.description ?? null}
-        outputType={outputType}
-        evaluatorUuid={evaluatorId}
-        enableLink={linkEvaluators}
-        variableValues={
-          evaluatorVariablesByEvaluatorId[evaluatorId] ?? null
-        }
-        match={displayMatch}
-        score={displayScore}
-        scaleMin={scaleMin}
-        scaleMax={scaleMax}
-        trueLabel={getBinaryLabel(binaryScale, true)}
-        falseLabel={getBinaryLabel(binaryScale, false)}
-        binaryScale={binaryScale}
-        ratingScale={toRatingScale(jobEvaluator?.output_config?.scale)}
-        reasoning={displayReasoning}
-      />
+      {selectedVersion?.r?.value?.skipped === true ? (
+        <DidNotRunCard
+          name={evaluatorName}
+          reason={selectedVersion.r.value.reasoning}
+        />
+      ) : (
+        <EvaluatorVerdictCard
+          mode="read"
+          name={evaluatorName}
+          isOptional={evaluators[0]?.is_optional === true}
+          notAnswered={notAnswered}
+          description={jobEvaluator?.description ?? null}
+          outputType={outputType}
+          evaluatorUuid={evaluatorId}
+          enableLink={linkEvaluators}
+          variableValues={
+            evaluatorVariablesByEvaluatorId[evaluatorId] ?? null
+          }
+          match={displayMatch}
+          score={displayScore}
+          scaleMin={scaleMin}
+          scaleMax={scaleMax}
+          trueLabel={getBinaryLabel(binaryScale, true)}
+          falseLabel={getBinaryLabel(binaryScale, false)}
+          binaryScale={binaryScale}
+          ratingScale={toRatingScale(jobEvaluator?.output_config?.scale)}
+          reasoning={displayReasoning}
+        />
+      )}
     </div>
   );
 }
