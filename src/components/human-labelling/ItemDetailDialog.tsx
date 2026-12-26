@@ -384,10 +384,14 @@ export function ItemDetailDialog({
       const evDescription =
         summaryEv?.description ?? taskEv?.description ?? null;
       const evOutputType =
-        summaryEv?.output_type ??
-        (taskEv?.output_type as "binary" | "rating" | undefined);
+        summaryEv?.output_type ?? (taskEv?.output_type as
+          | "binary"
+          | "rating"
+          | undefined);
       const evVersion = row.evaluator_version_id
-        ? summaryEv?.versions?.find((v) => v.uuid === row.evaluator_version_id)
+        ? summaryEv?.versions?.find(
+            (v) => v.uuid === row.evaluator_version_id,
+          )
         : undefined;
 
       const evKey = `${row.evaluator_id}-${row.evaluator_version_id ?? ""}`;

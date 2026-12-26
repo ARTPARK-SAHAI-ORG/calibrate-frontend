@@ -300,9 +300,9 @@ describe("buildLabellingJobTour", () => {
     expect(steps.at(-2)!.description).toBe(
       "Tap this and add your reasoning. You can then skip the questions.",
     );
-    expect(titles(build({ canMarkUnrateable: false }))).not.toContain(
-      "Items that cannot be rated",
-    );
+    expect(titles(build({ canMarkUnrateable: false, questions: [] }))).toEqual([
+      "Read the conversation",
+    ]);
   });
 
   it("leaves reasons out when every question hides them", () => {

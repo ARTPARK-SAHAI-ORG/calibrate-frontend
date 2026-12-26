@@ -1526,7 +1526,10 @@ function AnnotateView({
     <button
       type="button"
       data-tutorial="job-cannot-rate"
-      onClick={() => setCannotRateOpen(true)}
+      onClick={() => {
+        setTopError(null);
+        setCannotRateOpen(true);
+      }}
       disabled={submitting}
       className="h-9 px-3 rounded-lg md:rounded-md inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
     >
@@ -2085,7 +2088,12 @@ function EvaluatorsPane({
     );
     return (
       <div className="space-y-4 pb-4">
-        {readOnly ? (
+        {readOnly && phone ? (
+          // The panel's own heading already says it cannot be rated.
+          <p className="text-[15px] whitespace-pre-wrap break-words">
+            {cannotRateReason}
+          </p>
+        ) : readOnly ? (
           <CannotRateCard entries={[{ reason: cannotRateReason }]} />
         ) : phone ? (
           reasoning

@@ -1,4 +1,11 @@
-import { render, screen, setupUser, waitFor, within } from "@/test-utils";
+import {
+  cleanup,
+  render,
+  screen,
+  setupUser,
+  waitFor,
+  within,
+} from "@/test-utils";
 import {
   AnnotationJobView,
   jobStatusLabel,
@@ -3561,6 +3568,16 @@ describe("an item that cannot be rated", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("opens the dialog without an error left by an earlier save", async () => {
+    saveStatus = 500;
+    const user = await open({ evaluators: [evaluators[0]] });
+    await press(user, "Correct");
+    await press(user, "Submit & Next");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await press(user, "Cannot rate this item");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("opens on the first item that is neither answered nor marked", async () => {
     await open({ annotations: [mark("item-1")] });
     expect(screen.getByText("Item 2 of 2")).toBeInTheDocument();
@@ -3729,6 +3746,15 @@ describe("an item that cannot be rated", () => {
         screen.getByRole("button", { name: "Cannot rate this item" }),
       ).toBeInTheDocument();
       expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
+      cleanup();
+      // A reader sees the heading once, with the reasoning under it.
+      await open(
+        { read_only: true, annotations: [mark("item-1")] },
+        "public-readonly",
+      );
+      await press(user, "See the reasoning");
+      expect(screen.getAllByText("Cannot be rated")).toHaveLength(1);
+      expect(screen.getByText("The recording is silent")).toBeInTheDocument();
     } finally {
       delete (window as { matchMedia?: unknown }).matchMedia;
     }

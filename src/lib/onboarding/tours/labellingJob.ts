@@ -212,24 +212,27 @@ export function buildLabellingJobTour({
       prepare: previewFirstAnswer,
       leave: () => onPreviewAnswer(null),
     });
+  // A marked item has neither button: its save button puts it back to be rated.
   if (canMarkUnrateable)
-    steps.push({
-      anchor: '[data-tutorial="job-cannot-rate"]',
-      side: "bottom",
-      align: "end",
-      title: "Items that cannot be rated",
-      description: `${onPhone ? "Tap" : "Press"} this and add your reasoning. You can then skip the questions.`,
-      prepare: showQuestions,
-    });
-  steps.push({
-    anchor: '[data-tutorial="job-save"]',
-    side: onPhone ? "top" : "bottom",
-    align: "end",
-    title: "Submit your answers",
-    description: `${onPhone ? "Tap" : "Press"} this to submit your answers and go to the next item`,
-    actionLabel: "Start labelling",
-    prepare: showQuestions,
-  });
+    steps.push(
+      {
+        anchor: '[data-tutorial="job-cannot-rate"]',
+        side: "bottom",
+        align: "end",
+        title: "Items that cannot be rated",
+        description: `${onPhone ? "Tap" : "Press"} this and add your reasoning. You can then skip the questions.`,
+        prepare: showQuestions,
+      },
+      {
+        anchor: '[data-tutorial="job-save"]',
+        side: onPhone ? "top" : "bottom",
+        align: "end",
+        title: "Submit your answers",
+        description: `${onPhone ? "Tap" : "Press"} this to submit your answers and go to the next item`,
+        actionLabel: "Start labelling",
+        prepare: showQuestions,
+      },
+    );
   return {
     id: labellingJobTourId(jobUuid),
     steps,

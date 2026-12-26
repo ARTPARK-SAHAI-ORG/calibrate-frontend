@@ -151,8 +151,7 @@ export function valueFilterTagParts(
   const name = evaluatorFilterName(ev);
   if (labels.length === 0) return { name, values: null };
   if (labels.length === 1) return { name, values: labels[0] };
-  if (labels.length === 2)
-    return { name, values: `${labels[0]} or ${labels[1]}` };
+  if (labels.length === 2) return { name, values: `${labels[0]} or ${labels[1]}` };
   return { name, values: `${labels.length} of ${options.length} scores` };
 }
 
