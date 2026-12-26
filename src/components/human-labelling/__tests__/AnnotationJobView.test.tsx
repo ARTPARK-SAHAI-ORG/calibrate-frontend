@@ -3256,6 +3256,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
       "Add a reason",
       "Leave a comment",
       "Check your progress",
+      "Items that cannot be rated",
       "Submit your answers",
     ]);
   });
@@ -3454,5 +3455,282 @@ describe("AnnotationJobView intro and walkthrough", () => {
     isTourActiveMock.mockReturnValueOnce(true);
     await user.keyboard("{ArrowDown}");
     expect(screen.getByText("Item One")).toBeInTheDocument();
+  });
+});
+
+describe("an item that cannot be rated", () => {
+  const introless = () =>
+    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+  const row = (
+    item: string,
+    evaluator_id: string | null,
+    value: Record<string, unknown>,
+  ) => ({
+    uuid: `${item}-${evaluator_id}`,
+    job_id: "job-1",
+    item_id: item,
+    evaluator_id,
+    value,
+    created_at: "",
+    updated_at: "",
+  });
+  const mark = (item: string, extra: Record<string, unknown> = {}) =>
+    row(item, null, {
+      cannot_rate: true,
+      cannot_rate_reason: "The recording is silent",
+      ...extra,
+    });
+
+  let posts: { item_id: string; annotations: unknown[] }[];
+  let saveStatus: number;
+  const open = async (
+    overrides: Record<string, unknown> = {},
+    mode: "public" | "admin" | "public-readonly" = "public",
+  ) => {
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return jsonResponse(jobResponse(overrides));
+      posts.push(JSON.parse(init.body as string));
+      return jsonResponse({ job_status: "in_progress" }, saveStatus);
+    }) as unknown as typeof fetch;
+    const user = setupUser();
+    render(<AnnotationJobView token="tok" mode={mode} />);
+    await screen.findByText(/^Item \d of 2$/);
+    return user;
+  };
+  const press = (
+    user: ReturnType<typeof setupUser>,
+    name: string | RegExp,
+    root: { getByRole: typeof screen.getByRole } = screen,
+  ) => user.click(root.getByRole("button", { name }));
+  const dialog = () =>
+    within(screen.getByRole("dialog", { name: "Cannot rate this item" }));
+
+  beforeEach(() => {
+    posts = [];
+    saveStatus = 200;
+    introless();
+    setSearch("");
+  });
+
+  it("asks for reasoning, saves the mark with the comment and none of the answers, and moves on", async () => {
+    const user = await open({
+      comments_enabled: true,
+      evaluators: evaluatorsWithReasoning("required"),
+      annotations: [row("item-1", null, { comment: "Odd one" })],
+    });
+    await press(user, "Correct");
+    await press(user, "Cannot rate this item");
+    await press(user, "Submit & Next", dialog());
+    expect(dialog().getByText("Add your reasoning")).toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+
+    await user.type(dialog().getByLabelText(/Reasoning/), " No sound ");
+    expect(dialog().queryByText("Add your reasoning")).not.toBeInTheDocument();
+    await press(user, "Submit & Next", dialog());
+    expect(await screen.findByText("Item 2 of 2")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(posts).toEqual([
+      {
+        item_id: "item-1",
+        annotations: [
+          {
+            evaluator_id: null,
+            value: {
+              comment: "Odd one",
+              cannot_rate: true,
+              cannot_rate_reason: "No sound",
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps the dialog and what was typed when the save fails, and marks nothing", async () => {
+    saveStatus = 500;
+    const user = await open();
+    await press(user, "Cannot rate this item");
+    await user.type(dialog().getByLabelText(/Reasoning/), "No sound");
+    await press(user, "Submit & Next", dialog());
+    expect(await dialog().findByRole("alert")).toBeInTheDocument();
+    expect(dialog().getByLabelText(/Reasoning/)).toHaveValue("No sound");
+    await press(user, "Cancel", dialog());
+    expect(
+      screen.getByRole("button", { name: "Cannot rate this item" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("opens on the first item that is neither answered nor marked", async () => {
+    await open({ annotations: [mark("item-1")] });
+    expect(screen.getByText("Item 2 of 2")).toBeInTheDocument();
+  });
+
+  it("shows the reasoning in place of the questions, and saves an edit to it", async () => {
+    setSearch("?item=item-1");
+    const user = await open({ annotations: [mark("item-1")] });
+    const box = screen.getByLabelText(/Reasoning/);
+    expect(box).toHaveValue("The recording is silent");
+    expect(
+      screen.queryByRole("button", { name: "Correct" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cannot rate this item" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Rate this item" }),
+    ).toBeInTheDocument();
+
+    await user.clear(box);
+    await press(user, "Update");
+    expect(screen.getByText("Add your reasoning")).toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+    await user.type(screen.getByLabelText(/Reasoning/), "Wrong language");
+    await press(user, "Update");
+    expect(
+      await screen.findByRole("button", { name: "Rate this item" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Item 1 of 2")).toBeInTheDocument();
+    expect(posts[0].annotations).toEqual([
+      {
+        evaluator_id: null,
+        value: { cannot_rate: true, cannot_rate_reason: "Wrong language" },
+      },
+    ]);
+  });
+
+  it("brings the questions and earlier answers back, and takes the mark off on submit", async () => {
+    setSearch("?item=item-1");
+    const user = await open({
+      annotations: [
+        mark("item-1"),
+        row("item-1", "ev-1", { value: true }),
+        row("item-1", "ev-2", { value: 3 }),
+      ],
+    });
+    await press(user, "Rate this item");
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(posts).toHaveLength(0);
+    await press(user, "Submit & Next");
+    expect(await screen.findByText("Item 2 of 2")).toBeInTheDocument();
+    expect(posts[0].annotations).toContainEqual({
+      evaluator_id: null,
+      value: null,
+    });
+  });
+
+  it("keeps the comment when the mark is taken off", async () => {
+    setSearch("?item=item-1");
+    const user = await open({
+      comments_enabled: true,
+      annotations: [
+        mark("item-1", { comment: "Odd one" }),
+        row("item-1", "ev-1", { value: true }),
+        row("item-1", "ev-2", { value: 3 }),
+      ],
+    });
+    await press(user, "Rate this item");
+    await press(user, "Submit & Next");
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].annotations).toContainEqual({
+      evaluator_id: null,
+      value: { comment: "Odd one" },
+    });
+  });
+
+  it("asks before leaving an item put back to be rated, and restores the mark on leaving", async () => {
+    setSearch("?item=item-1");
+    const user = await open({ annotations: [mark("item-1")] });
+    await press(user, "Rate this item");
+    await press(user, /^Next/);
+    expect(
+      screen.getByText(/did not press Submit & Next/),
+    ).toBeInTheDocument();
+    await press(user, /Discard|Leave/);
+    expect(await screen.findByText("Item 2 of 2")).toBeInTheDocument();
+    await press(user, /^Previous/);
+    expect(screen.getByLabelText(/Reasoning/)).toHaveValue(
+      "The recording is silent",
+    );
+    expect(posts).toHaveLength(0);
+  });
+
+  it.each(["admin", "public-readonly"] as const)(
+    "shows the mark to a reader in %s mode, with nothing to press",
+    async (mode) => {
+      await open(
+        {
+          read_only: true,
+          annotations: [mark("item-1"), row("item-1", "ev-1", { value: true })],
+        },
+        mode,
+      );
+      expect(screen.getByText("The recording is silent")).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Reasoning/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /rate this item/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("filters a job by what has been rated and what cannot be", async () => {
+    const user = await open(
+      {
+        read_only: true,
+        annotations: [
+          mark("item-1"),
+          row("item-1", "ev-1", { value: true }),
+          row("item-2", "ev-1", { value: true }),
+        ],
+      },
+      "admin",
+    );
+    const pick = async (name: string) => {
+      await press(user, "+ Add filter");
+      await press(user, name);
+    };
+    await pick("Has been rated");
+    expect(screen.getByText("Item Two")).toBeInTheDocument();
+    expect(window.location.search).toContain("rated");
+    await press(user, "Remove Has been rated");
+    await pick("Cannot be rated");
+    expect(screen.getByText("Item One")).toBeInTheDocument();
+    expect(screen.getByText("The recording is silent")).toBeInTheDocument();
+    await press(user, "Remove Cannot be rated");
+    // Its earlier answer no longer counts, so a score filter skips it.
+    await press(user, "+ Add filter");
+    await press(user, "Correctness ›");
+    await user.click(screen.getAllByRole("button", { name: "Correct" })[0]);
+    expect(screen.getByText("Item Two")).toBeInTheDocument();
+  });
+
+  it("holds the reasoning in the panel on a phone", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      setSearch("?item=item-1");
+      const user = await open({ annotations: [mark("item-1")] });
+      await press(user, "See your reasoning");
+      expect(
+        screen.getByRole("heading", { name: "Cannot be rated" }),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Reasoning/)).toHaveValue(
+        "The recording is silent",
+      );
+      await press(user, "Rate this item");
+      expect(
+        screen.getByRole("button", { name: "Cannot rate this item" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
   });
 });

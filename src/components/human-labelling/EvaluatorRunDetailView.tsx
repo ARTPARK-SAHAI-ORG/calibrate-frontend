@@ -48,6 +48,7 @@ import {
   writeUrlParam,
 } from "@/components/human-labelling/valueFilterUrl";
 import { ErrorNote, type MetadataEntry } from "@/components/ui";
+import { CannotRateCard } from "./CannotRateCard";
 import { hasItemDetails, ItemDetailsBlock } from "./ItemDetailsBlock";
 import type { ReviewItem } from "./SendForReviewFlow";
 import type { KappaFields } from "@/lib/agreementKappa";
@@ -1467,6 +1468,7 @@ export function ItemDetailPane({
   annotatorFilterActive = false,
   singleAnnotatorFiltered = false,
   itemComments = [],
+  cannotRate = [],
   showJudgeNote = false,
 }: {
   /** Draw the description and metadata in a column of their own on the
@@ -1513,6 +1515,8 @@ export function ItemDetailPane({
     annotator_name: string;
     comment: string;
   }[];
+  /** Who marked this item as one they cannot rate, and why. */
+  cannotRate?: { name: string; reason: string }[];
 }) {
 
   // The llm / conversation panes render `TestDetailView`, which brings its own
@@ -1555,34 +1559,40 @@ export function ItemDetailPane({
         <ItemPane item={item} taskType={taskType} />
       </div>
       <div className="md:flex-[3] md:min-h-0 md:overflow-y-auto p-4 md:p-6 space-y-3">
-        <EvaluatorResultsPane
-          evaluators={evaluators}
-          evaluatorNamesById={evaluatorNamesById}
-          getJobEvaluator={getJobEvaluator}
-          runs={runs}
-          versionLabels={versionLabels}
-          jobStatus={jobStatus}
-          humanAgreementForItem={humanAgreementForItem}
-          evaluatorVariablesByEvaluatorId={evaluatorVariablesByEvaluatorId}
-          filterDisagreements={filterDisagreements}
-          linkEvaluators={linkEvaluators}
-          itemDetails={
-            itemDetailsInOwnColumn ? null : (
-              <ItemDetailsBlock
-                payload={item.payload}
-                metadata={item.metadata}
-                columns={1}
-              />
-            )
-          }
-          hideAgreementGlyph={hideAgreementGlyph}
-          alwaysShowSourcePills={alwaysShowSourcePills}
-          showVersionInSourcePill={showVersionInSourcePill}
-          groupVersionsByEvaluator={groupVersionsByEvaluator}
-          annotatorFilterActive={annotatorFilterActive}
-          singleAnnotatorFiltered={singleAnnotatorFiltered}
-          itemComments={itemComments}
-        />
+        {cannotRate.length > 0 && <CannotRateCard entries={cannotRate} />}
+        {/* Nothing else to show for a person who only marked the item. */}
+        {(cannotRate.length === 0 ||
+          evaluators.length > 0 ||
+          itemComments.length > 0) && (
+          <EvaluatorResultsPane
+            evaluators={evaluators}
+            evaluatorNamesById={evaluatorNamesById}
+            getJobEvaluator={getJobEvaluator}
+            runs={runs}
+            versionLabels={versionLabels}
+            jobStatus={jobStatus}
+            humanAgreementForItem={humanAgreementForItem}
+            evaluatorVariablesByEvaluatorId={evaluatorVariablesByEvaluatorId}
+            filterDisagreements={filterDisagreements}
+            linkEvaluators={linkEvaluators}
+            itemDetails={
+              itemDetailsInOwnColumn ? null : (
+                <ItemDetailsBlock
+                  payload={item.payload}
+                  metadata={item.metadata}
+                  columns={1}
+                />
+              )
+            }
+            hideAgreementGlyph={hideAgreementGlyph}
+            alwaysShowSourcePills={alwaysShowSourcePills}
+            showVersionInSourcePill={showVersionInSourcePill}
+            groupVersionsByEvaluator={groupVersionsByEvaluator}
+            annotatorFilterActive={annotatorFilterActive}
+            singleAnnotatorFiltered={singleAnnotatorFiltered}
+            itemComments={itemComments}
+          />
+        )}
       </div>
     </div>
   );

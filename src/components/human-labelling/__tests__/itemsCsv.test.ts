@@ -247,6 +247,33 @@ describe("buildItemsCsv with the task's answers", () => {
     );
   });
 
+  it("adds a reason column only for annotators who marked an exported item", () => {
+    const marked = {
+      ...summary,
+      cannot_rate_items: {
+        i: { a1: "I do not read Odia" },
+        "not-exported": { a2: "Other" },
+      },
+    };
+    const { columns, rows } = buildItemsCsv(
+      [
+        { uuid: "i", payload: {} },
+        { uuid: "j", payload: {} },
+      ],
+      marked,
+      "llm",
+    );
+    expect(
+      columns
+        .map((c) => c.header)
+        .filter((h) => h.endsWith("/cannot_be_rated_reason")),
+    ).toEqual(["Asha_K/cannot_be_rated_reason"]);
+    expect(rows.map((r) => r.ann_a1_cannot_be_rated_reason)).toEqual([
+      "I do not read Odia",
+      "",
+    ]);
+  });
+
   it("names a column 'unnamed' when the name has no usable characters", () => {
     expect(sanitizeCsvName("!!!")).toBe("unnamed");
     expect(sanitizeCsvName(" Asha K ")).toBe("Asha_K");

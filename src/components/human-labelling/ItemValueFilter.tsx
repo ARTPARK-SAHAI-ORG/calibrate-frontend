@@ -32,6 +32,22 @@ export type ValueFilterEvaluator = {
   output_config?: { scale?: BinaryScaleEntryLike[] | null } | null;
 };
 
+/**
+ * Whether the annotator rated the item or said it cannot be rated, on the
+ * labelling job page. It takes the shape of an evaluator with two answers so
+ * the matching and the address bar treat it as any other filter.
+ */
+export const RATED_FILTER: ValueFilterEvaluator = {
+  uuid: "rated",
+  output_type: "binary",
+  output_config: {
+    scale: [
+      { value: true, name: "Has been rated" },
+      { value: false, name: "Cannot be rated" },
+    ],
+  },
+};
+
 export type ValueFilterOption = {
   value: boolean | number;
   /** For the picker, where the level number tells the options apart. */
@@ -130,10 +146,13 @@ export function valueFilterTagParts(
   const labels = filter.values.map(
     (v) => options.find((o) => o.value === v)?.shortLabel ?? String(v),
   );
+  if (ev === RATED_FILTER && labels.length > 0)
+    return { name: labels.join(" or "), values: null };
   const name = evaluatorFilterName(ev);
   if (labels.length === 0) return { name, values: null };
   if (labels.length === 1) return { name, values: labels[0] };
-  if (labels.length === 2) return { name, values: `${labels[0]} or ${labels[1]}` };
+  if (labels.length === 2)
+    return { name, values: `${labels[0]} or ${labels[1]}` };
   return { name, values: `${labels.length} of ${options.length} scores` };
 }
 
@@ -295,9 +314,11 @@ export function ItemValueFilter({
 
   // Only evaluators without a tag yet — an evaluator already filtered on is
   // edited by clicking its tag, not added a second time.
-  const addable = filterable.filter(
+  const canAdd = filterable.filter(
     (ev) => !active.some((f) => f.evaluatorId === ev.uuid),
   );
+  const addable = canAdd.filter((ev) => ev !== RATED_FILTER);
+  const canAddRated = canAdd.includes(RATED_FILTER);
 
   return (
     <div ref={rootRef} className="relative flex items-center gap-2 flex-wrap">
@@ -309,13 +330,14 @@ export function ItemValueFilter({
           <span key={f.evaluatorId} className={tagClass}>
             <button
               type="button"
+              disabled={ev === RATED_FILTER}
               onClick={() => {
                 setPicking(false);
                 setOpenFor((prev) =>
                   prev === f.evaluatorId ? null : f.evaluatorId,
                 );
               }}
-              className="cursor-pointer"
+              className="cursor-pointer disabled:cursor-default"
             >
               {(() => {
                 const { name, values } = valueFilterTagParts(ev, f);
@@ -355,7 +377,7 @@ export function ItemValueFilter({
         );
       })}
 
-      {addable.length > 0 && (
+      {canAdd.length > 0 && (
         <button
           type="button"
           onClick={() => {
@@ -406,6 +428,26 @@ export function ItemValueFilter({
                   <span className="text-muted-foreground shrink-0">›</span>
                 </button>
               ))}
+              {canAddRated && (
+                <>
+                  {addable.length > 0 && (
+                    <div className="my-1 border-t border-border" />
+                  )}
+                  {valueFilterOptions(RATED_FILTER).map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => {
+                        setPicking(false);
+                        setValues(RATED_FILTER.uuid, [opt.value]);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-md text-sm text-left hover:bg-muted/60 transition-colors cursor-pointer"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </>
+              )}
             </>
           ) : (
             openEvaluator && (

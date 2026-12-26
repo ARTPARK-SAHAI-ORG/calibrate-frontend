@@ -1,6 +1,7 @@
 import { render, screen, setupUser } from "@/test-utils";
 import {
   ItemValueFilter,
+  RATED_FILTER,
   activeValueFilters,
   describeValueFilter,
   isValueFilterActive,
@@ -479,6 +480,45 @@ describe("ItemValueFilter", () => {
     );
     await user.click(screen.getByRole("button", { name: "Clear all" }));
     expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it("offers rated and cannot be rated in the list itself, each applied by one click", async () => {
+    const user = setupUser();
+    const onChange = jest.fn();
+    const evaluators = [binary, RATED_FILTER];
+    const { rerender } = render(
+      <ItemValueFilter
+        evaluators={evaluators}
+        filters={[]}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "+ Add filter" }));
+    expect(
+      screen.getByRole("button", { name: "Has been rated" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cannot be rated" }));
+    const picked = [{ evaluatorId: "rated", values: [false] }];
+    expect(onChange).toHaveBeenLastCalledWith(picked);
+
+    rerender(
+      <ItemValueFilter
+        evaluators={evaluators}
+        filters={picked}
+        onChange={onChange}
+      />,
+    );
+    // The tag says only the words, and the list no longer offers either.
+    expect(screen.getByText("Cannot be rated")).toBeInTheDocument();
+    expect(screen.queryByText("is")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ Add filter" }));
+    expect(
+      screen.queryByRole("button", { name: "Has been rated" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Remove Cannot be rated" }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
   it("closes the panel on Escape", async () => {

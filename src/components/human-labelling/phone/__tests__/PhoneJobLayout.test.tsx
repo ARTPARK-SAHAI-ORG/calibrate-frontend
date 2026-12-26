@@ -68,7 +68,11 @@ describe("PhoneTopBar", () => {
 });
 
 describe("PhoneQuestionsPanel", () => {
-  const panel = (expanded: boolean, extra: { error?: string } = {}) => {
+  const panel = (expanded: boolean, extra: {
+      error?: string;
+      cannotRate?: boolean;
+      headingAction?: React.ReactNode;
+    } = {}) => {
     const onExpand = jest.fn();
     const onCollapse = jest.fn();
     const view = render(
@@ -105,8 +109,9 @@ describe("PhoneQuestionsPanel", () => {
     const { container, onCollapse } = panel(true);
     expect(screen.getByText("Question one")).toBeInTheDocument();
     expect(screen.getByText("1 of 3 answered")).toBeInTheDocument();
-    const bars = container.querySelector("[data-tutorial='job-progress']")!
-      .children;
+    const bars = container.querySelector(
+      "[data-tutorial='job-progress'] > div",
+    )!.children;
     expect(bars).toHaveLength(3);
     expect(bars[0]).toHaveClass("bg-green-500");
     expect(bars[1]).not.toHaveClass("bg-green-500");
@@ -115,6 +120,22 @@ describe("PhoneQuestionsPanel", () => {
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Hide the questions" }));
     expect(onCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the button beside the heading, and no count on an item that cannot be rated", () => {
+    const { unmount } = panel(true, {
+      headingAction: <button type="button">Cannot rate this item</button>,
+    });
+    expect(
+      screen.getByRole("button", { name: "Cannot rate this item" }),
+    ).toBeInTheDocument();
+    unmount();
+    panel(true, { cannotRate: true });
+    expect(
+      screen.getByRole("heading", { name: "Cannot be rated" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Questions")).not.toBeInTheDocument();
+    expect(screen.queryByText("1 of 3 answered")).not.toBeInTheDocument();
   });
 
   it("shows a save error above the heading", () => {
