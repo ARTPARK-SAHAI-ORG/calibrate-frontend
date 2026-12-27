@@ -1,5 +1,6 @@
 ## December 2026
 
+- A labelling job's progress now agrees with its status, so a completed job no longer shows 0 items finished ([#349](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/349))
 - Annotators can now mark a labelling item as one that cannot be rated, with their reasoning, and those items are left out of the scores and can be filtered and downloaded ([#991](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/991))
 - Labellers can open a searchable list of every item in a labelling job, view an item's extra details, and label on a phone with the questions in a panel that slides up from the bottom ([#987](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/987))
 - You can now tick several evaluators in any evaluator list and remove them from an agent or a run, or delete them, in one step ([#895](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/895))
