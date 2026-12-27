@@ -59,10 +59,11 @@ import { SttItemPane } from "./item-panes/SttItemPane";
 import { TtsItemPane } from "./item-panes/TtsItemPane";
 import {
   ItemValueFilter,
+  RATED_FILTER,
   matchesAllValueFilters,
   usableValueFilters,
-  valueFilterEvaluators,
   type ValueFilter,
+  type ValueFilterEvaluator,
 } from "./ItemValueFilter";
 import {
   ITEM_PARAM,
@@ -73,7 +74,13 @@ import {
 import { scheduleScrollToFirstFieldError } from "./scrollToFieldError";
 import type { ReasoningMode } from "@/lib/orgs";
 import type { ReviewItem } from "./SendForReviewFlow";
-import { buildJobHumanScoreCards, readSavedValue } from "./jobHumanScores";
+import {
+  buildJobHumanScoreCards,
+  readCannotRateReason,
+  readSavedValue,
+} from "./jobHumanScores";
+import { CannotRateCard, FlagIcon } from "./CannotRateCard";
+import { CannotRateDialog, CannotRateReasoning } from "./CannotRateDialog";
 import type { EvaluatorScoreCard } from "./EvaluatorScoreCards";
 
 function fireConfetti() {
@@ -386,6 +393,7 @@ const NO_EVALUATORS: Evaluator[] = [];
 const ITEM_LIST_STATUS_TEXT: Record<ItemStatus, string> = {
   completed: "Completed",
   "in progress": "In progress",
+  "cannot be rated": "Cannot be rated",
 };
 
 export function AnnotationJobView({
@@ -424,6 +432,12 @@ export function AnnotationJobView({
   const [savedComments, setSavedComments] = useState<Record<string, string>>(
     {},
   );
+  // The reasoning of every item marked as one that cannot be rated, on screen
+  // and as saved. Kept on the same `evaluator_id IS NULL` slot as the comment.
+  const [cannotRate, setCannotRate] = useState<Record<string, string>>({});
+  const [savedCannotRate, setSavedCannotRate] = useState<
+    Record<string, string>
+  >({});
   const [submitting, setSubmitting] = useState(false);
   const [topError, setTopError] = useState<string | null>(null);
   // Admin-only "show items scored X" filter over the annotator's answers.
@@ -436,17 +450,22 @@ export function AnnotationJobView({
   // shared read-only link — that viewer gets the job as it was labelled,
   // with no controls of their own. It also waits for the first label,
   // since there is nothing to filter by on a job nobody has started.
-  const canFilterByValue = mode === "admin" && Object.keys(saved).length > 0;
+  const canFilterByValue =
+    mode === "admin" &&
+    (Object.keys(saved).length > 0 || Object.keys(savedCannotRate).length > 0);
 
   const initialise = useCallback(
     (data: JobResponse) => {
       const next: Record<FieldKey, FieldValue> = {};
       const savedNow: Record<FieldKey, FieldValue> = {};
       const comments: Record<string, string> = {};
+      const marks: Record<string, string> = {};
       for (const a of data.annotations) {
         if (!a.evaluator_id) {
           const c = readSavedComment(a.value);
           if (c) comments[a.item_id] = c;
+          const reason = readCannotRateReason(a);
+          if (reason !== null) marks[a.item_id] = reason;
           continue;
         }
         const value = readSavedValue(a.value);
@@ -460,6 +479,8 @@ export function AnnotationJobView({
       setSaved(savedNow);
       setItemComments(comments);
       setSavedComments(comments);
+      setCannotRate(marks);
+      setSavedCannotRate(marks);
 
       // A reload or a shared link names the item that was open; honour that
       // over either default below, in every mode.
@@ -477,10 +498,12 @@ export function AnnotationJobView({
         setCurrentUuid(data.items[0]?.uuid ?? null);
         return;
       }
-      const firstIncomplete = data.items.find((it) =>
-        requiredOnly(evaluatorsForItem(data.evaluators, it)).some(
-          (ev) => !(fieldKey(it.uuid, ev.uuid) in savedNow),
-        ),
+      const firstIncomplete = data.items.find(
+        (it) =>
+          !(it.uuid in marks) &&
+          requiredOnly(evaluatorsForItem(data.evaluators, it)).some(
+            (ev) => !(fieldKey(it.uuid, ev.uuid) in savedNow),
+          ),
       );
       setCurrentUuid((firstIncomplete ?? data.items[0])?.uuid ?? null);
     },
@@ -562,30 +585,46 @@ export function AnnotationJobView({
   const allItems = state.status === "ok" ? state.data.items : NO_ITEMS;
   const allEvaluators =
     state.status === "ok" ? state.data.evaluators : NO_EVALUATORS;
+  const filterEvaluators = useMemo(
+    () => [...allEvaluators, RATED_FILTER],
+    [allEvaluators],
+  );
   // Only the items the annotator scored one of the picked values. An item
-  // with no answer for that evaluator never matches.
+  // with no answer for that evaluator never matches, and neither does one they
+  // could not rate, whose earlier answers no longer count.
   const itemsMatching = (filters: ValueFilter[]) => {
     if (
       !canFilterByValue ||
-      usableValueFilters(filters, allEvaluators).length === 0
+      usableValueFilters(filters, filterEvaluators).length === 0
     ) {
       return allItems;
     }
-    const scoresFor = (itemUuid: string, evaluatorId: string) => [
-      fields[fieldKey(itemUuid, evaluatorId)]?.value,
-    ];
+    const scoresFor = (itemUuid: string, evaluatorId: string) => {
+      const marked = itemUuid in cannotRate;
+      if (evaluatorId === RATED_FILTER.uuid) {
+        const rated = allEvaluators.some((ev) =>
+          hasFieldValue(fields[fieldKey(itemUuid, ev.uuid)]),
+        );
+        return marked ? [false] : rated ? [true] : [];
+      }
+      return marked ? [] : [fields[fieldKey(itemUuid, evaluatorId)]?.value];
+    };
     return allItems.filter((it) =>
-      matchesAllValueFilters(it.uuid, filters, allEvaluators, scoresFor),
+      matchesAllValueFilters(it.uuid, filters, filterEvaluators, scoresFor),
     );
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const visibleItems = useMemo(() => itemsMatching(valueFilters), [
-    allItems,
-    allEvaluators,
-    fields,
-    canFilterByValue,
-    valueFilters,
-  ]);
+  const visibleItems = useMemo(
+    () => itemsMatching(valueFilters),
+    [
+      allItems,
+      filterEvaluators,
+      fields,
+      cannotRate,
+      canFilterByValue,
+      valueFilters,
+    ],
+  );
 
   // A filter change always lands the viewer on the first matching item.
   const handleValueFilterChange = (next: ValueFilter[]) => {
@@ -671,6 +710,7 @@ export function AnnotationJobView({
       data={data}
       items={visibleItems}
       valueFilters={valueFilters}
+      filterEvaluators={filterEvaluators}
       canFilterByValue={canFilterByValue}
       onValueFilterChange={handleValueFilterChange}
       isAdmin={isAdmin}
@@ -685,6 +725,10 @@ export function AnnotationJobView({
       setItemComments={setItemComments}
       savedComments={savedComments}
       setSavedComments={setSavedComments}
+      cannotRate={cannotRate}
+      setCannotRate={setCannotRate}
+      savedCannotRate={savedCannotRate}
+      setSavedCannotRate={setSavedCannotRate}
       submitting={submitting}
       setSubmitting={setSubmitting}
       topError={topError}
@@ -701,6 +745,8 @@ type ViewProps = {
   /** The items to show — `data.items` unless the admin filter narrowed them. */
   items: Item[];
   valueFilters: ValueFilter[];
+  /** What the items can be filtered by. */
+  filterEvaluators: ValueFilterEvaluator[];
   /** Admin view only — the shared read-only link gets no filter. */
   canFilterByValue: boolean;
   onValueFilterChange: (next: ValueFilter[]) => void;
@@ -720,6 +766,13 @@ type ViewProps = {
   setSavedComments: React.Dispatch<
     React.SetStateAction<Record<string, string>>
   >;
+  /** The reasoning of each item marked as one that cannot be rated. */
+  cannotRate: Record<string, string>;
+  setCannotRate: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  savedCannotRate: Record<string, string>;
+  setSavedCannotRate: React.Dispatch<
+    React.SetStateAction<Record<string, string>>
+  >;
   submitting: boolean;
   setSubmitting: (b: boolean) => void;
   topError: string | null;
@@ -732,6 +785,7 @@ function AnnotateView({
   data,
   items,
   valueFilters,
+  filterEvaluators,
   canFilterByValue,
   onValueFilterChange,
   isAdmin,
@@ -747,6 +801,10 @@ function AnnotateView({
   setItemComments,
   savedComments,
   setSavedComments,
+  cannotRate,
+  setCannotRate,
+  savedCannotRate,
+  setSavedCannotRate,
   submitting,
   setSubmitting,
   topError,
@@ -760,9 +818,7 @@ function AnnotateView({
   const showRatingScores = data.job.show_rating_scores !== false;
   const filterActive =
     canFilterByValue &&
-    usableValueFilters(valueFilters, data.evaluators).length > 0;
-  const showValueFilter =
-    canFilterByValue && valueFilterEvaluators(data.evaluators).length > 0;
+    usableValueFilters(valueFilters, filterEvaluators).length > 0;
   // 1-based position in the unfiltered list, so a filtered strip still shows
   // each item's real number.
   const originalIndexByUuid = useMemo(
@@ -827,9 +883,19 @@ function AnnotateView({
   const commentChangedFor = (itemId: string) =>
     (itemComments[itemId] ?? "").trim() !==
     (savedComments[itemId] ?? "").trim();
+  const isMarked = (itemId: string) => itemId in cannotRate;
+  // Marked as one that cannot be rated when last saved, and since put back to
+  // be rated on screen.
+  const isUnmarked = (itemId: string) =>
+    itemId in savedCannotRate && !isMarked(itemId);
+  // The answers given before an item was marked do not count, so they do not
+  // make it unsaved either.
   const itemDirty = (itemId: string) =>
-    evaluatorsFor(itemId).some((ev) => fieldDirty(itemId, ev)) ||
-    commentChangedFor(itemId);
+    commentChangedFor(itemId) ||
+    (isMarked(itemId)
+      ? cannotRate[itemId].trim() !== savedCannotRate[itemId]
+      : isUnmarked(itemId) ||
+        evaluatorsFor(itemId).some((ev) => fieldDirty(itemId, ev)));
 
   // A row counts as finished only when every required evaluator is saved,
   // something was actually saved for it (a task whose evaluators are all
@@ -837,6 +903,8 @@ function AnnotateView({
   // and nothing on screen differs from what was saved, so an edited or
   // removed answer leaves the row unfinished until it is saved.
   const itemCompleted = (itemId: string) => {
+    if (isMarked(itemId)) return true;
+    if (isUnmarked(itemId)) return false;
     const applicable = evaluatorsFor(itemId);
     const savedFor = (ev: Evaluator) => isSaved(itemId, ev);
     if (!requiredOnly(applicable).every(savedFor)) return false;
@@ -853,27 +921,27 @@ function AnnotateView({
   // How an item reads in the item list: finished, started (some answer on
   // screen, saved or not), or untouched.
   const itemListStatus = (itemId: string): ItemStatus | null =>
-    itemCompleted(itemId)
-      ? "completed"
-      : evaluatorsFor(itemId).some((ev) => evaluatorAnswered(itemId, ev))
-        ? "in progress"
-        : null;
+    isMarked(itemId)
+      ? "cannot be rated"
+      : itemCompleted(itemId)
+        ? "completed"
+        : evaluatorsFor(itemId).some((ev) => evaluatorAnswered(itemId, ev))
+          ? "in progress"
+          : null;
   // Worked out once per render: the phone list, the desktop list and the
   // count of unfinished items all read it.
   const statusByItem = new Map(
     items.map((it) => [it.uuid, itemListStatus(it.uuid)]),
   );
 
-  const itemsDone = items.filter(
-    (it) => statusByItem.get(it.uuid) === "completed",
-  ).length;
+  const itemsDone = items.filter((it) => itemCompleted(it.uuid)).length;
 
   // The list of items: its search, tab and filter narrow what Previous, Next
   // and the numbers move through, never which item is open or its number.
   const itemList = useItemList(
     items,
     data.task.type as LabellingTaskType,
-    (uuid) => statusByItem.get(uuid) === "completed",
+    itemCompleted,
     originalIndexByUuid,
   );
   const [listOpen, setListOpen] = useState(false);
@@ -896,6 +964,9 @@ function AnnotateView({
     Set<FieldKey>
   >(new Set());
   const evaluatorsPaneRef = useRef<HTMLDivElement | null>(null);
+  const [cannotRateOpen, setCannotRateOpen] = useState(false);
+  // The reasoning of a marked item was emptied and Update pressed.
+  const [reasoningMissing, setReasoningMissing] = useState(false);
   // Required questions marked red after Submit was pressed without them.
   // Emptied one by one as they are answered, and when the item changes.
   const [missingAnswerKeys, setMissingAnswerKeys] = useState<Set<FieldKey>>(
@@ -973,7 +1044,8 @@ function AnnotateView({
     pane.scrollTop = 0;
     if (pane.parentElement) pane.parentElement.scrollTop = 0;
     setMissingAnswerKeys(new Set());
-    if (isAdmin) return;
+    setReasoningMissing(false);
+    if (isAdmin || isMarked(currentItem.uuid)) return;
     const started = evaluatorsFor(currentItem.uuid).some((ev) =>
       evaluatorAnswered(currentItem.uuid, ev),
     );
@@ -995,18 +1067,27 @@ function AnnotateView({
   // the annotator navigated away: there we jump to wherever they clicked,
   // not to the next incomplete item. Returns whether the save succeeded so
   // the caller can decide whether to leave the item.
+  // `markReason` marks the item as one that cannot be rated.
   const handleSubmitItem = async ({
     advance = true,
-  }: { advance?: boolean } = {}): Promise<boolean> => {
+    markReason,
+  }: { advance?: boolean; markReason?: string } = {}): Promise<boolean> => {
     if (isAdmin) return false;
     if (!currentItem || submitting) return false;
     setTopError(null);
+
+    const reason = (markReason ?? cannotRate[currentItem.uuid])?.trim();
+    const marking = reason !== undefined;
+    if (reason === "") {
+      setReasoningMissing(true);
+      return false;
+    }
 
     // Nothing is sent until every changed label that requires reasoning has
     // it. The boxes go red and the first one is scrolled to, so the
     // annotator is told where to write rather than only that something is
     // wrong.
-    const missing = reasoningMissingFor(currentItem.uuid);
+    const missing = marking ? [] : reasoningMissingFor(currentItem.uuid);
     if (missing.length > 0) {
       setMissingReasoningKeys(new Set(missing));
       return false;
@@ -1021,7 +1102,9 @@ function AnnotateView({
     const removed: FieldKey[] = [];
     // The row's own evaluators, not the task's whole list: an AI judge that
     // does not apply to this row has no answer and would refuse the save.
-    for (const ev of evaluatorsFor(currentItem.uuid)) {
+    // A marked item sends none: its earlier answers stay stored, uncounted,
+    // and come back if the mark is taken off.
+    for (const ev of marking ? [] : evaluatorsFor(currentItem.uuid)) {
       const k = fieldKey(currentItem.uuid, ev.uuid);
       const f = fields[k];
       if (!hasFieldValue(f)) {
@@ -1053,10 +1136,23 @@ function AnnotateView({
     // an item that never had one edited.
     const currentComment = (itemComments[currentItem.uuid] ?? "").trim();
     const commentChanged = commentChangedFor(currentItem.uuid);
-    if (commentChanged) {
+    // The comment and the mark share one stored value, so each is sent with
+    // the other.
+    const unmarking = isUnmarked(currentItem.uuid);
+    if (marking) {
       annotationsBody.push({
         evaluator_id: null,
-        value: { comment: currentComment },
+        value: {
+          ...(currentComment ? { comment: currentComment } : {}),
+          cannot_rate: true,
+          cannot_rate_reason: reason,
+        },
+      });
+    } else if (commentChanged || unmarking) {
+      annotationsBody.push({
+        evaluator_id: null,
+        value:
+          unmarking && !currentComment ? null : { comment: currentComment },
       });
     }
     // Nothing answered and nothing to remove: Submit & Next just moves on.
@@ -1067,9 +1163,13 @@ function AnnotateView({
 
     // Saving an item for the first time moves on to the next one; updating
     // an item that already had answers saved stays on it.
-    const firstSave = !evaluatorsFor(currentItem.uuid).some((ev) =>
-      isSaved(currentItem.uuid, ev),
-    );
+    const firstSave =
+      markReason !== undefined ||
+      unmarking ||
+      (!marking &&
+        !evaluatorsFor(currentItem.uuid).some((ev) =>
+          isSaved(currentItem.uuid, ev),
+        ));
 
     setSubmitting(true);
     try {
@@ -1092,6 +1192,12 @@ function AnnotateView({
       const nextSaved = { ...saved, ...sent };
       for (const k of removed) delete nextSaved[k];
       setSaved(nextSaved);
+      const nextCannotRate = { ...savedCannotRate };
+      if (marking) nextCannotRate[currentItem.uuid] = reason;
+      else delete nextCannotRate[currentItem.uuid];
+      setSavedCannotRate(nextCannotRate);
+      if (marking)
+        setCannotRate((prev) => ({ ...prev, [currentItem.uuid]: reason }));
       if (commentChanged) {
         setSavedComments((prev) => ({
           ...prev,
@@ -1116,6 +1222,7 @@ function AnnotateView({
         // Asked of the row's own evaluators, so a tool-call row already
         // answered is not offered again as the next unfinished one.
         const isItemDone = (itemId: string) =>
+          itemId in nextCannotRate ||
           requiredEvaluatorsFor(itemId).every(
             (ev) => fieldKey(itemId, ev.uuid) in nextSaved,
           );
@@ -1165,6 +1272,8 @@ function AnnotateView({
       ...prev,
       [itemId]: savedComments[itemId] ?? "",
     }));
+    if (itemId in savedCannotRate)
+      setCannotRate((prev) => ({ ...prev, [itemId]: savedCannotRate[itemId] }));
     setMissingReasoningKeys((prev) => {
       const next = new Set(prev);
       keys.forEach((k) => next.delete(k));
@@ -1180,7 +1289,10 @@ function AnnotateView({
     if (!isAdmin && currentItem) {
       const uuid = currentItem.uuid;
       if (itemDirty(uuid)) {
-        if (evaluatorsFor(uuid).some((ev) => isSaved(uuid, ev))) {
+        if (
+          uuid in savedCannotRate ||
+          evaluatorsFor(uuid).some((ev) => isSaved(uuid, ev))
+        ) {
           setPendingNavReason("discard");
           setPendingNav(target);
           return;
@@ -1249,7 +1361,11 @@ function AnnotateView({
           currentItem.metadata,
         ),
         commentsEnabled,
-        questions: evaluatorsFor(currentItem.uuid).flatMap((ev) => {
+        canMarkUnrateable: !isMarked(currentItem.uuid),
+        questions: (isMarked(currentItem.uuid)
+          ? []
+          : evaluatorsFor(currentItem.uuid)
+        ).flatMap((ev) => {
           const outputType = drawableOutputType(ev);
           return outputType
             ? [
@@ -1285,7 +1401,12 @@ function AnnotateView({
 
   // The arrows belong to the page only while nothing is on top of it.
   useDialogNavKeys({
-    isOpen: pendingNav === null && !introOpen && !listOpen && !infoOpen,
+    isOpen:
+      pendingNav === null &&
+      !introOpen &&
+      !listOpen &&
+      !infoOpen &&
+      !cannotRateOpen,
     vertical: true,
     hasPrev: !!prevItem,
     onPrev: () => {
@@ -1334,13 +1455,16 @@ function AnnotateView({
   const cur = currentItem?.uuid;
   const currentHasSaved =
     !!cur && evaluatorsFor(cur).some((ev) => isSaved(cur, ev));
+  const marked = !!cur && isMarked(cur);
+  const markedUnedited = marked && !itemDirty(cur);
   const canSave = !!cur && canSaveItem(cur);
   // Finished before this edit: changing an answer on it updates it, it does
   // not finish the job.
   const wasFinished =
     !!cur &&
-    currentHasSaved &&
-    requiredEvaluatorsFor(cur).every((ev) => isSaved(cur, ev));
+    (cur in savedCannotRate ||
+      (currentHasSaved &&
+        requiredEvaluatorsFor(cur).every((ev) => isSaved(cur, ev))));
   const isLastUnsaved =
     !!cur &&
     !itemCompleted(cur) &&
@@ -1353,20 +1477,38 @@ function AnnotateView({
   // Answers left to give send the labeller to them. With nothing to answer
   // and nothing to save, pressing it would do nothing, so it is disabled.
   const unansweredRequired =
-    cur && !allEvaluatorsAnswered && !canSave
+    cur && !marked && !allEvaluatorsAnswered && !canSave
       ? firstUnansweredRequired(cur)
       : undefined;
   const nothingToDo =
-    !!cur && !allEvaluatorsAnswered && !canSave && !unansweredRequired;
+    !!cur &&
+    !marked &&
+    !allEvaluatorsAnswered &&
+    !canSave &&
+    !unansweredRequired;
   const saveLabel = submitting
     ? "Saving..."
-    : // Saving a removed required answer does not finish the job.
-      isLastUnsaved && (allEvaluatorsAnswered || !currentHasSaved)
-      ? "Mark as complete"
-      : currentHasSaved
+    : markedUnedited
+      ? "Rate this item"
+      : marked
         ? "Update"
-        : "Submit & Next";
+        : cur && isUnmarked(cur)
+          ? "Submit & Next"
+          : // Saving a removed required answer does not finish the job.
+            isLastUnsaved && (allEvaluatorsAnswered || !currentHasSaved)
+            ? "Mark as complete"
+            : currentHasSaved
+              ? "Update"
+              : "Submit & Next";
   const onSave = () => {
+    if (cur && markedUnedited) {
+      setCannotRate((prev) => {
+        const next = { ...prev };
+        delete next[cur];
+        return next;
+      });
+      return;
+    }
     if (!currentItem || !unansweredRequired) {
       handleSubmitItem();
       return;
@@ -1380,6 +1522,21 @@ function AnnotateView({
     );
     scrollToQuestion(unansweredRequired, "smooth");
   };
+  const cannotRateButton = !isAdmin && currentItem && !marked && (
+    <button
+      type="button"
+      data-tutorial="job-cannot-rate"
+      onClick={() => {
+        setTopError(null);
+        setCannotRateOpen(true);
+      }}
+      disabled={submitting}
+      className="h-9 px-3 rounded-lg md:rounded-md inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <FlagIcon className="w-4 h-4 shrink-0" />
+      Cannot rate this item
+    </button>
+  );
   const saveButton = (className: string) =>
     isAdmin ? null : (
       <button
@@ -1430,6 +1587,12 @@ function AnnotateView({
             [currentItem.uuid]: s,
           }))
         }
+        cannotRateReason={cannotRate[currentItem.uuid] ?? null}
+        reasoningMissing={reasoningMissing}
+        onCannotRateReasonChange={(s) => {
+          setReasoningMissing(false);
+          setCannotRate((prev) => ({ ...prev, [currentItem.uuid]: s }));
+        }}
       />
     );
 
@@ -1453,6 +1616,20 @@ function AnnotateView({
           onStart={startTutorial}
         />
       )}
+      {cannotRateOpen && (
+        <CannotRateDialog
+          submitting={submitting}
+          error={topError}
+          onClose={() => {
+            setCannotRateOpen(false);
+            setTopError(null);
+          }}
+          onSubmit={async (reason) => {
+            if (await handleSubmitItem({ markReason: reason }))
+              setCannotRateOpen(false);
+          }}
+        />
+      )}
       {pendingNav !== null && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
@@ -1469,7 +1646,7 @@ function AnnotateView({
             </h3>
             <p className="text-sm text-muted-foreground mt-1">
               {pendingNavReason === "discard"
-                ? "You made changes to this item but did not press Update. If you leave, those changes are discarded."
+                ? `You made changes to this item but did not press ${saveLabel}. If you leave, those changes are discarded.`
                 : pendingNavReason === "reasoning"
                   ? "This item cannot be saved yet because some labels still need reasoning. If you leave, your answers will not be saved."
                   : "This item is not completely reviewed yet and a few questions are still unanswered. If you leave, your answers will not be saved."}
@@ -1503,10 +1680,10 @@ function AnnotateView({
     </>
   );
 
-  const valueFilterRow = showValueFilter && (
+  const valueFilterRow = canFilterByValue && (
     <div className="border-b border-border px-4 md:px-6 py-2.5 flex items-center gap-2 flex-wrap">
       <ItemValueFilter
-        evaluators={data.evaluators}
+        evaluators={filterEvaluators}
         filters={valueFilters}
         onChange={onValueFilterChange}
       />
@@ -1519,13 +1696,17 @@ function AnnotateView({
     const left = questionCount - answered;
     // Someone only reading did not give the answers, so they see "the" answers;
     // the labeller sees their own labels.
-    const askLabel = isAdmin
-      ? "See the answers"
-      : cur && itemCompleted(cur)
-        ? "See your labels"
-        : answered > 0 && left > 0
-          ? "Continue labelling"
-          : "Label this item";
+    const askLabel = marked
+      ? isAdmin
+        ? "See the reasoning"
+        : "See your reasoning"
+      : isAdmin
+        ? "See the answers"
+        : cur && itemCompleted(cur)
+          ? "See your labels"
+          : answered > 0 && left > 0
+            ? "Continue labelling"
+            : "Label this item";
     return (
       <div className={`${wrapperClass} relative`}>
         <PhoneTopBar
@@ -1582,6 +1763,8 @@ function AnnotateView({
             answeredFlags={progress.questions.map(progress.looksAnswered)}
             error={topError}
             itemKey={currentItem.uuid}
+            cannotRate={marked}
+            headingAction={cannotRateButton}
             footer={
               <PhoneFooter
                 onPrev={() => prevItem && navigateTo(prevItem.uuid)}
@@ -1590,7 +1773,9 @@ function AnnotateView({
                 nextDisabled={!nextItem}
                 main={
                   questionsUp ? (
-                    (saveButton(PHONE_MAIN_BUTTON) ?? <div className="flex-1" />)
+                    (saveButton(PHONE_MAIN_BUTTON) ?? (
+                      <div className="flex-1" />
+                    ))
                   ) : (
                     <button
                       type="button"
@@ -1690,7 +1875,8 @@ function AnnotateView({
               Next
             </button>
           </div>
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {cannotRateButton}
             {saveButton(
               "h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
             )}
@@ -1767,7 +1953,6 @@ function AnnotateView({
   );
 }
 
-
 /**
  * Whether an item pane draws its own padding. The conversation renderer
  * (`TestDetailView`, behind the llm and conversation panes) already pads
@@ -1825,6 +2010,9 @@ function EvaluatorsPane({
   reasonsStillNeeded,
   itemComment,
   onItemCommentChange,
+  cannotRateReason,
+  reasoningMissing,
+  onCannotRateReasonChange,
 }: {
   /** The phone layout: questions in the panel at the bottom of the screen. */
   phone: boolean;
@@ -1849,6 +2037,11 @@ function EvaluatorsPane({
    * `evaluator_id IS NULL` annotation slot. */
   itemComment: string;
   onItemCommentChange: (s: string) => void;
+  /** Why the item cannot be rated. Null when it is not marked as such. */
+  cannotRateReason: string | null;
+  /** The reasoning was left empty and Update was pressed. */
+  reasoningMissing: boolean;
+  onCannotRateReasonChange: (s: string) => void;
 }) {
   // Per-item, per-evaluator variable values live on
   // `payload.evaluator_variables[<evaluator_uuid>]`. Surface them on
@@ -1883,6 +2076,44 @@ function EvaluatorsPane({
       )}
     </div>
   ) : null;
+
+  if (cannotRateReason !== null) {
+    const reasoning = (
+      <CannotRateReasoning
+        value={cannotRateReason}
+        onChange={onCannotRateReasonChange}
+        missing={reasoningMissing}
+        phone={phone}
+      />
+    );
+    return (
+      <div className="space-y-4 pb-4">
+        {readOnly && phone ? (
+          // The panel's own heading already says it cannot be rated.
+          <p className="text-[15px] whitespace-pre-wrap break-words">
+            {cannotRateReason}
+          </p>
+        ) : readOnly ? (
+          <CannotRateCard entries={[{ reason: cannotRateReason }]} />
+        ) : phone ? (
+          reasoning
+        ) : (
+          <div className="rounded-xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-500/10 p-4 space-y-3">
+            <h3 className="flex items-center gap-2 text-base font-semibold text-red-700 dark:text-red-400">
+              <FlagIcon className="w-[18px] h-[18px] shrink-0" />
+              Cannot be rated
+            </h3>
+            {reasoning}
+          </div>
+        )}
+        {commentBlock && (
+          <div className={phone ? "pt-4 border-t border-border" : ""}>
+            {commentBlock}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (evaluators.length === 0) {
     return (
@@ -1928,7 +2159,9 @@ function EvaluatorsPane({
   return (
     <div
       className={
-        phone && !readOnly ? "pb-2" : `space-y-3 ${phone ? "pb-2" : "pb-4 md:pb-6"}`
+        phone && !readOnly
+          ? "pb-2"
+          : `space-y-3 ${phone ? "pb-2" : "pb-4 md:pb-6"}`
       }
     >
       {showGuidance && (
@@ -2084,7 +2317,9 @@ function EvaluatorsPane({
             key={k}
             id={`question-${ev.uuid}`}
             className={
-              phone ? "py-4 border-t border-border first:border-t-0 first:pt-1" : ""
+              phone
+                ? "py-4 border-t border-border first:border-t-0 first:pt-1"
+                : ""
             }
           >
             <EvaluatorVerdictCard

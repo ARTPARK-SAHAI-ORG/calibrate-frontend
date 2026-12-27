@@ -23,17 +23,35 @@ export function readSavedValue(v: unknown): unknown {
   return v;
 }
 
-/** One card per evaluator the annotator scored, in the order given. */
+/** Why the annotator could not rate the item, when this row is that mark. */
+export function readCannotRateReason(a: JobAnnotation): string | null {
+  const v = a.value as {
+    cannot_rate?: unknown;
+    cannot_rate_reason?: unknown;
+  } | null;
+  if (a.evaluator_id || v?.cannot_rate !== true) return null;
+  return typeof v.cannot_rate_reason === "string" ? v.cannot_rate_reason : "";
+}
+
+/** One card per evaluator the annotator scored, in the order given. An item
+ *  they marked as one they cannot rate is left out. */
 export function buildJobHumanScoreCards(
   evaluators: readonly JobEvaluator[],
   annotations: readonly JobAnnotation[],
 ): EvaluatorScoreCard[] {
   const cards: EvaluatorScoreCard[] = [];
+  const cannotRate = new Set(
+    annotations
+      .filter((a) => readCannotRateReason(a) !== null)
+      .map((a) => a.item_id),
+  );
   for (const ev of evaluators) {
     // The backend keeps at most one answer per item and evaluator, and a job
     // has one annotator, so every matching row is a separate item's answer.
     const values = annotations
-      .filter((a) => a.evaluator_id === ev.uuid)
+      .filter(
+        (a) => a.evaluator_id === ev.uuid && !cannotRate.has(a.item_id),
+      )
       .map((a) => readSavedValue(a.value));
     const stat = summariseValues(values, ev, "label");
     if (stat) cards.push({ evaluatorId: ev.uuid, name: ev.name, stat });

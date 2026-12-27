@@ -80,6 +80,11 @@ type TaskSummaryResponse = {
    * annotation slot. Sparse: only `(item, annotator)` pairs with a
    * non-empty comment appear. */
   item_comments?: { [item_id: string]: { [annotator_uuid: string]: string } };
+  /** Why an annotator said they cannot rate an item. Their labels on that item
+   * are left out of `rows`. Absent on an older backend. */
+  cannot_rate_items?: {
+    [item_id: string]: { [annotator_uuid: string]: string };
+  };
 };
 
 export type ItemCommentEntry = {
@@ -210,7 +215,8 @@ export function ItemDetailDialog({
   );
 
   // Annotators who left any signal on this item — either an evaluator
-  // annotation in any row, OR a comment in `item_comments`. Comment-only
+  // annotation in any row, OR a comment in `item_comments`, OR a mark that
+  // the item cannot be rated. Comment-only
   // annotators (no evaluator labels) need to be filterable too, otherwise
   // the picker can't isolate their Comments block entry.
   const availableAnnotators = useMemo<PickerItem[]>(() => {
@@ -227,6 +233,11 @@ export function ItemDetailDialog({
       const byAnn = summary.item_comments?.[item.uuid] ?? {};
       for (const [annUuid, c] of Object.entries(byAnn)) {
         if (typeof c === "string" && c.trim()) seen.add(annUuid);
+      }
+      for (const annUuid of Object.keys(
+        summary.cannot_rate_items?.[item.uuid] ?? {},
+      )) {
+        seen.add(annUuid);
       }
     }
     return (summary.annotators ?? [])
@@ -280,8 +291,19 @@ export function ItemDetailDialog({
     return entries;
   }, [summary, item, annotatorFilter]);
 
+  const cannotRateEntries = useMemo(() => {
+    const byAnn = (item && summary?.cannot_rate_items?.[item.uuid]) || {};
+    return (summary?.annotators ?? [])
+      .filter(
+        (a) =>
+          a.uuid in byAnn && (!annotatorFilter || annotatorFilter.has(a.uuid)),
+      )
+      .map((a) => ({ name: a.name, reason: byAnn[a.uuid] }));
+  }, [summary, item, annotatorFilter]);
+
   const hasAnyLabel = useMemo(() => {
     if (!summary) return false;
+    if (item && summary.cannot_rate_items?.[item.uuid]) return true;
     for (const row of summary.rows) {
       if (row.evaluator_value !== null) return true;
       for (const ann of Object.values(row.annotations ?? {})) {
@@ -289,7 +311,7 @@ export function ItemDetailDialog({
       }
     }
     return false;
-  }, [summary]);
+  }, [summary, item]);
 
   const adapted = useMemo(() => {
     if (!summary || !task || !item) return null;
@@ -748,6 +770,7 @@ export function ItemDetailDialog({
               annotatorFilterActive={annotatorFilter !== null}
               singleAnnotatorFiltered={effectiveSelectedAnnotators.length === 1}
               itemComments={itemCommentEntries}
+              cannotRate={cannotRateEntries}
             />
           )}
         </div>

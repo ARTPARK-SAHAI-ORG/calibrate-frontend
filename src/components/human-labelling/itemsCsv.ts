@@ -71,6 +71,11 @@ export type TaskSummaryResponse = {
    * `evaluator_id IS NULL` annotation slot. Items / annotators
    * without a non-empty comment don't appear. */
   item_comments?: { [item_id: string]: { [annotator_uuid: string]: string } };
+  /** Why an annotator said they cannot rate an item. Their labels on that item
+   * are left out of `rows`. Absent on an older backend. */
+  cannot_rate_items?: {
+    [item_id: string]: { [annotator_uuid: string]: string };
+  };
   /** Item-level pagination metadata. `total` counts items in scope
    * (narrowed by `q` / `item_id`), not row count. */
   pagination?: {
@@ -210,7 +215,21 @@ export function buildItemsCsv(
     });
   }
 
-  const rows = items.map((item) => {
+  // Only for annotators who marked an exported item as one they cannot rate.
+  const markedItems = items.map(
+    (item) => taskSummary?.cannot_rate_items?.[item.uuid] ?? {},
+  );
+  const markingAnnotators = annotators.filter((ann) =>
+    markedItems.some((marks) => ann.uuid in marks),
+  );
+  for (const ann of markingAnnotators) {
+    columns.push({
+      key: `ann_${ann.uuid}_cannot_be_rated_reason`,
+      header: `${sanitizeCsvName(ann.name)}/cannot_be_rated_reason`,
+    });
+  }
+
+  const rows = items.map((item, i) => {
     const p = (item.payload ?? {}) as Record<string, unknown>;
     const out: Record<string, unknown> = {
       name: typeof p.name === "string" ? p.name : "",
@@ -288,6 +307,10 @@ export function buildItemsCsv(
     const commentsForItem = taskSummary?.item_comments?.[item.uuid];
     for (const ann of annotators) {
       out[`ann_${ann.uuid}_comment`] = commentsForItem?.[ann.uuid] ?? "";
+    }
+    for (const ann of markingAnnotators) {
+      out[`ann_${ann.uuid}_cannot_be_rated_reason`] =
+        markedItems[i][ann.uuid] ?? "";
     }
     return out;
   });

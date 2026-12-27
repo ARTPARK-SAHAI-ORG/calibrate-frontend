@@ -2771,6 +2771,43 @@ describe("EvaluatorResultsPane", () => {
 // ---------------------------------------------------------------------------
 
 describe("ItemDetailPane", () => {
+  it("shows who could not rate the item above the results, and alone when there are none", () => {
+    const pane = (evaluators: { evaluator_id: string }[]) => (
+      <ItemDetailPane
+        item={{
+          id: 0,
+          uuid: "item-1",
+          task_id: "task-1",
+          payload: {},
+          created_at: "",
+          deleted_at: null,
+        }}
+        taskType="llm"
+        evaluators={evaluators}
+        evaluatorNamesById={{ "ev-bin": "Binary Evaluator" }}
+        getJobEvaluator={() => evaluatorBinary}
+        runs={evaluators.length ? [makeRun()] : []}
+        versionLabels={{}}
+        jobStatus="completed"
+        humanAgreementForItem={null}
+        evaluatorVariablesByEvaluatorId={{}}
+        cannotRate={[{ name: "Bob", reason: "I do not read Odia" }]}
+      />
+    );
+    const { rerender } = render(pane([{ evaluator_id: "ev-bin" }]));
+    expect(
+      screen
+        .getByText("I do not read Odia")
+        .compareDocumentPosition(screen.getByText("Binary Evaluator")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    rerender(pane([]));
+    expect(screen.getByText("I do not read Odia")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No evaluators in this run."),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders ItemPane and EvaluatorResultsPane side by side", () => {
     render(
       <ItemDetailPane
