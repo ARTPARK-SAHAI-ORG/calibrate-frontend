@@ -47,22 +47,25 @@ describe("uploadItemFile", () => {
   const realFetch = global.fetch;
   beforeEach(() => {
     process.env.NEXT_PUBLIC_BACKEND_URL = "http://be";
-    URL.createObjectURL = jest.fn(() => "blob:preview");
   });
   afterEach(() => {
     global.fetch = realFetch;
   });
 
-  it("sends the file and returns what a message takes, with a preview", async () => {
+  it("sends the file and returns what a message takes, with its address", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ type: "image", path: "annotation-files/o/a.jpg" }),
+      json: async () => ({
+        type: "image",
+        path: "annotation-files/o/a.jpg",
+        url: "https://signed/a.jpg",
+      }),
     }) as jest.Mock;
     const file = named("rash.jpg");
     await expect(uploadItemFile("t1", file, "tok")).resolves.toEqual({
       type: "image",
       path: "annotation-files/o/a.jpg",
-      url: "blob:preview",
+      url: "https://signed/a.jpg",
     });
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
     expect(url).toBe("http://be/annotation-tasks/t1/files");

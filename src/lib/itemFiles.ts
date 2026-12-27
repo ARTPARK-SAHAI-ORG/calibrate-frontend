@@ -42,8 +42,8 @@ export const uploadFailedMessage = (name: string) =>
 
 /**
  * Stores a file for a message of one of the task's items and returns the
- * `file` the message takes. `url` is a preview made in the browser so the
- * file shows before the item is saved; the backend ignores it when sent.
+ * `file` the message takes. Its `url` opens the file before the item is
+ * saved; the backend ignores it when the item is sent.
  */
 export async function uploadItemFile(
   taskUuid: string,
@@ -57,6 +57,5 @@ export async function uploadItemFile(
     { method: "POST", headers: getDefaultHeaders(accessToken), body },
   );
   if (!response.ok) throw new Error(uploadFailedMessage(file.name));
-  const stored = (await response.json()) as { type: TurnFile["type"]; path: string };
-  return { type: stored.type, path: stored.path, url: URL.createObjectURL(file) };
+  return (await response.json()) as TurnFile;
 }
