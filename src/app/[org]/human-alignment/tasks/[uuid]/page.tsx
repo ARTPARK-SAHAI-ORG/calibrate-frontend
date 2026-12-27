@@ -1359,7 +1359,8 @@ function LabellingTaskPageInner() {
   ]);
 
   // Map item_id -> annotator uuids who have at least one labelled annotation
-  // for that item. Drives the "Labelled by" column on the items tab.
+  // for that item, or marked it as one they cannot rate. Drives the
+  // "Labelled by" column on the items tab.
   const labellersByItem = useMemo(() => {
     const out = new Map<string, Set<string>>();
     if (!taskSummary) return out;
@@ -1370,6 +1371,14 @@ function LabellingTaskPageInner() {
           out.get(row.item_id)!.add(annotatorUuid);
         }
       }
+    }
+    for (const [itemId, marks] of Object.entries(
+      taskSummary.cannot_rate_items ?? {},
+    )) {
+      out.set(
+        itemId,
+        new Set([...(out.get(itemId) ?? []), ...Object.keys(marks)]),
+      );
     }
     return out;
   }, [taskSummary]);
@@ -2781,6 +2790,9 @@ function LabellingTaskPageInner() {
                       const seen = new Set<string>();
                       const allItems: LabellingItem[] = [];
                       const allRows: SummaryRow[] = [];
+                      const cannotRateItems: NonNullable<
+                        TaskSummaryResponse["cannot_rate_items"]
+                      > = {};
                       let lastSummary: TaskSummaryResponse | null = null;
                       let offset = 0;
                       // Cap iterations defensively in case
@@ -2802,6 +2814,7 @@ function LabellingTaskPageInner() {
                           accessToken,
                         );
                         lastSummary = batch;
+                        Object.assign(cannotRateItems, batch.cannot_rate_items);
                         for (const row of batch.rows ?? []) {
                           allRows.push(row);
                           if (seen.has(row.item_id)) continue;
@@ -2846,6 +2859,7 @@ function LabellingTaskPageInner() {
                       const fullSummary: TaskSummaryResponse = {
                         ...lastSummary,
                         rows: allRows,
+                        cannot_rate_items: cannotRateItems,
                       };
                       return buildItemsCsv(allItems, fullSummary, taskType);
                     }}

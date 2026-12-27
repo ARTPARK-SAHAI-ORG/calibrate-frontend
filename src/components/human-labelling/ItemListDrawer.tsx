@@ -7,6 +7,7 @@ import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 import { CloseIcon, FilterIcon, SearchIcon } from "@/components/icons";
 import { useDismissOnOutside } from "@/hooks/useDismissOnOutside";
 import { useKeepInView } from "@/hooks/useKeepInView";
+import { FlagIcon } from "./CannotRateCard";
 import type {
   ItemList,
   ItemListFilterOption,
@@ -14,7 +15,7 @@ import type {
   ItemListTab,
 } from "./useItemList";
 
-export type ItemStatus = "completed" | "in progress";
+export type ItemStatus = "completed" | "in progress" | "cannot be rated";
 
 // The tile colours of an item by its state, here and in the numbers column
 // beside the item.
@@ -23,6 +24,8 @@ export const TILE_STATUS_CLASS: Record<ItemStatus, string> = {
     "border-blue-200 bg-blue-100 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/20 dark:text-blue-400",
   "in progress":
     "border-amber-200 bg-amber-100 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-400",
+  "cannot be rated":
+    "border-red-200 bg-red-100 text-red-700 dark:border-red-500/30 dark:bg-red-500/20 dark:text-red-400",
 };
 const TILE_CURRENT_CLASS = "border-foreground bg-foreground text-background";
 const TILE_PLAIN_CLASS = "border-border bg-background text-foreground";
@@ -356,6 +359,9 @@ function DrawerPanel<T extends ItemListItem>({
                   <span className="flex-1 min-w-0 text-sm text-foreground line-clamp-2">
                     {list.previewOf(item)}
                   </span>
+                  {status === "cannot be rated" && (
+                    <FlagIcon className="w-[18px] h-[18px] flex-none text-red-700 dark:text-red-400" />
+                  )}
                 </button>
               );
             })

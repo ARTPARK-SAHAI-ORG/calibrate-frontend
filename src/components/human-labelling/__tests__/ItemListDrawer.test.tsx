@@ -1,6 +1,10 @@
 import React, { useState } from "react";
 import { render, screen, setupUser, within } from "@/test-utils";
-import { ItemListButton, ItemListDrawer } from "../ItemListDrawer";
+import {
+  ItemListButton,
+  ItemListDrawer,
+  type ItemStatus,
+} from "../ItemListDrawer";
 import { useItemList, type ItemListItem } from "../useItemList";
 
 const md = (pairs: Record<string, string>) =>
@@ -24,7 +28,7 @@ const ITEMS: ItemListItem[] = [
   },
 ];
 
-const STATUS: Record<string, "completed" | "in progress" | null> = {
+const STATUS: Record<string, ItemStatus | null> = {
   a: "completed",
   b: "in progress",
   c: null,
@@ -96,6 +100,17 @@ describe("ItemListDrawer", () => {
       "bg-muted",
     );
     expect(screen.getByRole("button", { name: "Item 3" })).not.toHaveClass("bg-muted");
+  });
+
+  it("flags an item that cannot be rated", async () => {
+    STATUS.c = "cannot be rated";
+    const user = setupUser();
+    render(<Harness />);
+    await openList(user);
+    const flagged = screen.getByRole("button", { name: /cannot be rated/ });
+    expect(flagged).toHaveTextContent("Is the bank open on Saturday");
+    expect(flagged.querySelector("svg")).toBeInTheDocument();
+    STATUS.c = null;
   });
 
   it("picks an item", async () => {
