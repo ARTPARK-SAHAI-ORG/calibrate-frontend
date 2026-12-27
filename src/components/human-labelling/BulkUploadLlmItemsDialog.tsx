@@ -1,6 +1,7 @@
 "use client";
 
 import { parseJsonLenient } from "@/lib/jsonSanitize";
+import { MESSAGE_FILE_GUIDELINE } from "./BulkItemFiles";
 import {
   ChatHistoryPreview,
   toolCallColumns,
@@ -29,8 +30,7 @@ const CONTENT_COLUMNS: BulkContentColumn[] = [
     ],
     previewLabel: "Chat history",
     previewWidth: "minmax(120px, 200px)",
-    guidelineDescription:
-      'A JSON array of chat messages that represents the conversation that has happened so far, before the agent response being judged. Each message is an object with a "role" and "content" field.\n\nrole: either "user" or "assistant"\ncontent: the message said by that role\ncreated_at: (optional) ISO-8601 timestamp for when this turn happened',
+    guidelineDescription: `A JSON array of chat messages that represents the conversation that has happened so far, before the agent response being judged. Each message is an object with a "role" and "content" field.\n\nrole: either "user" or "assistant"\ncontent: the message said by that role\ncreated_at: (optional) ISO-8601 timestamp for when this turn happened\n${MESSAGE_FILE_GUIDELINE}`,
     guidelineExample: `[
   {"role": "user", "content": "What is your return policy?", "created_at": "2026-05-18T09:14:02Z"},
   {"role": "assistant", "content": "You can return any item within 30 days."}

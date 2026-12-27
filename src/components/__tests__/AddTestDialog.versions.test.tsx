@@ -737,10 +737,12 @@ describe("AddTestDialog messages with a file", () => {
     expect(
       screen.getByText("This voice note could not be loaded"),
     ).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Caption (optional)")).toHaveValue("");
-    expect(screen.getByPlaceholderText("Transcript (optional)")).toHaveValue(
-      "Accha",
-    );
+    expect(
+      screen.getByPlaceholderText("Add a caption (optional)"),
+    ).toHaveValue("");
+    expect(
+      screen.getByPlaceholderText("Add the transcript (optional)"),
+    ).toHaveValue("Accha");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit.mock.calls[0][0].history).toEqual(history);
   });

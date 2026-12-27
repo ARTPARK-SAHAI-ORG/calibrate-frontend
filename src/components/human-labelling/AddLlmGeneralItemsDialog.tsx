@@ -7,6 +7,14 @@ import {
   versionsComplete,
 } from "./TextVersionsEditor";
 import { MessageFile } from "@/components/MessageFile";
+import {
+  AttachFileButton,
+  AttachFileError,
+  AttachedFile,
+  UploadingFile,
+  useAttachFile,
+  type UploadItemFile,
+} from "./ItemFileControls";
 import { filePlaceholder, type TurnExtras } from "@/lib/messageVersions";
 import { useEffect, useRef, useState } from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
@@ -181,6 +189,9 @@ type AddLlmGeneralItemsDialogProps = {
   // Receives the single edited/added item wrapped in an array so existing
   // POST/PUT call sites that map over `rows` keep working unchanged.
   onSubmit: (rows: LlmGeneralItemRowSubmission[]) => Promise<void> | void;
+  /** Stores a file picked for the input or the output. Without it files can
+   * only be looked at, not added or removed. */
+  uploadFile?: UploadItemFile;
 } & ItemStepProps;
 
 function extractApiError(err: unknown, fallback: string): string {
@@ -215,6 +226,7 @@ export function AddLlmGeneralItemsDialog({
   hasNext,
   onView,
   position,
+  uploadFile,
 }: AddLlmGeneralItemsDialogProps) {
   useHideFloatingButton(isOpen);
   const accessToken = useAccessToken();
@@ -271,6 +283,13 @@ export function AddLlmGeneralItemsDialog({
   const [outputExtras, setOutputExtras] = useState<TurnExtras>(
     seed?.outputExtras ?? {},
   );
+  const inputFile = useAttachFile(uploadFile, (file) =>
+    setInputExtras((x) => ({ ...x, file })),
+  );
+  const outputFile = useAttachFile(uploadFile, (file) =>
+    setOutputExtras((x) => ({ ...x, file })),
+  );
+  const uploading = !!(inputFile.uploading || outputFile.uploading);
   const [inputPending, setInputPending] = useState(false);
   const [outputPending, setOutputPending] = useState(false);
   const [toolCalls, setToolCalls] = useState<DraftToolCall[]>(() =>
@@ -326,6 +345,8 @@ export function AddLlmGeneralItemsDialog({
       setVarValues(seedVarValues(s?.varValues));
       setError(null);
       setNameError(null);
+      inputFile.reset();
+      outputFile.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialRows]);
@@ -402,6 +423,9 @@ export function AddLlmGeneralItemsDialog({
     output.trim() !== (seed?.output ?? "").trim() ||
     !sameExtras(inputExtras, seed?.inputExtras ?? {}) ||
     !sameExtras(outputExtras, seed?.outputExtras ?? {}) ||
+    inputExtras.file?.path !== seed?.inputExtras?.file?.path ||
+    outputExtras.file?.path !== seed?.outputExtras?.file?.path ||
+    uploading ||
     inputPending ||
     outputPending ||
     JSON.stringify(toolCalls.map(({ tool, params }) => ({ tool, params }))) !==
@@ -573,7 +597,7 @@ export function AddLlmGeneralItemsDialog({
     Object.keys(metadataRowErrors(metadataRows)).length === 0;
 
   const handleSubmit = async () => {
-    if (!valid || submitting) return;
+    if (!valid || submitting || uploading) return;
     if (
       selectedToolsHaveInvalidParams(expected.selectedTools) ||
       expected.hasUnreadableJson
@@ -713,7 +737,7 @@ export function AddLlmGeneralItemsDialog({
 
         {/* Body: name, description and metadata on the left, input and
             output in the middle, evaluators on the right. */}
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
           {/* Left column mirrors the AddTestDialog left column. */}
           <div
             style={
@@ -721,7 +745,7 @@ export function AddLlmGeneralItemsDialog({
                 "--form-column-width": `${leftColumn.percent}%`,
               } as React.CSSProperties
             }
-            className="w-full md:w-[var(--form-column-width)] md:shrink-0 flex flex-col border-b md:border-b-0 border-border overflow-y-auto hide-scrollbar p-4 md:p-6 space-y-6"
+            className="w-full md:w-[var(--form-column-width)] shrink-0 flex flex-col border-b md:border-b-0 border-border overflow-y-auto hide-scrollbar p-4 md:p-6 space-y-6"
           >
             <div>
               <label className="block text-base font-medium text-foreground mb-2">
@@ -792,7 +816,7 @@ export function AddLlmGeneralItemsDialog({
 
           {/* Middle: input + output boxes shown side by side, each filling
               the full dialog height. */}
-          <div className="w-full md:flex-1 md:min-w-0 flex flex-col md:flex-row bg-muted/30 min-h-0">
+          <div className="w-full md:flex-1 md:min-w-0 shrink-0 md:shrink flex flex-col md:flex-row bg-muted/30 min-h-0">
             <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-y-auto hide-scrollbar p-4 md:p-6 border-b md:border-b-0 md:border-r border-border">
               <TextVersionsEditor
                 field="input"
@@ -801,10 +825,33 @@ export function AddLlmGeneralItemsDialog({
                 onPendingChange={setInputPending}
                 disabled={submitting}
               >
-                {inputExtras.file && (
-                  <div className="mb-3">
-                    <MessageFile file={inputExtras.file} />
+                {inputFile.uploading ? (
+                  <div className="mb-3 shrink-0">
+                    <UploadingFile name={inputFile.uploading} />
                   </div>
+                ) : inputExtras.file ? (
+                  <div className="mb-3 shrink-0 pt-2.5 pr-2.5">
+                    {uploadFile ? (
+                      <AttachedFile
+                        file={inputExtras.file}
+                        onRemove={() =>
+                          setInputExtras((x) => ({ ...x, file: undefined }))
+                        }
+                      />
+                    ) : (
+                      <MessageFile file={inputExtras.file} />
+                    )}
+                  </div>
+                ) : (
+                  uploadFile && (
+                    <div className="mb-3 shrink-0 flex">
+                      <AttachFileButton
+                        labelled
+                        onPick={inputFile.attach}
+                        disabled={submitting}
+                      />
+                    </div>
+                  )
                 )}
                 <textarea
                   value={input}
@@ -817,6 +864,7 @@ export function AddLlmGeneralItemsDialog({
                   disabled={submitting}
                   className="flex-1 min-h-[10rem] w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50"
                 />
+                <AttachFileError message={inputFile.error} />
               </TextVersionsEditor>
             </div>
             <div className="flex-1 min-w-0 flex flex-col min-h-0 p-4 md:p-6">
@@ -843,10 +891,34 @@ export function AddLlmGeneralItemsDialog({
                   onPendingChange={setOutputPending}
                   disabled={submitting || !output.trim()}
                 >
-                  {outputExtras.file && (
+                  {outputFile.uploading ? (
                     <div className="mb-3 shrink-0">
-                      <MessageFile file={outputExtras.file} />
+                      <UploadingFile name={outputFile.uploading} />
                     </div>
+                  ) : outputExtras.file ? (
+                    <div className="mb-3 shrink-0 pt-2.5 pr-2.5">
+                      {uploadFile ? (
+                        <AttachedFile
+                          file={outputExtras.file}
+                          onRemove={() =>
+                            setOutputExtras((x) => ({ ...x, file: undefined }))
+                          }
+                        />
+                      ) : (
+                        <MessageFile file={outputExtras.file} />
+                      )}
+                    </div>
+                  ) : (
+                    uploadFile &&
+                    showsText && (
+                      <div className="mb-3 shrink-0 flex">
+                        <AttachFileButton
+                          labelled
+                          onPick={outputFile.attach}
+                          disabled={submitting}
+                        />
+                      </div>
+                    )
                   )}
                   {showsText && (
                     <>
@@ -859,9 +931,13 @@ export function AddLlmGeneralItemsDialog({
                       <div
                         data-testid="output-text-box"
                         className={`flex shrink-0 w-full gap-2 min-h-[10rem] ${
-                          isToolCallItem || outputExtras.file
+                          isToolCallItem ||
+                          outputExtras.file ||
+                          outputFile.uploading
                             ? "h-1/2"
-                            : "h-[calc(100%-3.25rem)]"
+                            : uploadFile
+                              ? "h-[calc(100%-6rem)]"
+                              : "h-[calc(100%-3.25rem)]"
                         }`}
                       >
                         {isToolCallItem && (
@@ -898,6 +974,7 @@ export function AddLlmGeneralItemsDialog({
                           className="flex-1 min-w-0 min-h-[10rem] w-full px-4 py-3 rounded-lg text-base bg-background text-foreground placeholder:text-muted-foreground border border-border focus:outline-none focus:ring-2 focus:ring-accent resize-none disabled:opacity-50"
                         />
                       </div>
+                      <AttachFileError message={outputFile.error} />
                     </>
                   )}
                 </TextVersionsEditor>
@@ -1077,7 +1154,7 @@ export function AddLlmGeneralItemsDialog({
                 "--side-column-width": `${sideColumnPercent}%`,
               } as React.CSSProperties
             }
-            className="w-full md:w-[var(--side-column-width)] md:shrink-0 flex flex-col min-h-0 overflow-y-auto hide-scrollbar border-t md:border-t-0 border-border p-4 md:p-6"
+            className="w-full md:w-[var(--side-column-width)] shrink-0 flex flex-col min-h-0 overflow-y-auto hide-scrollbar border-t md:border-t-0 border-border p-4 md:p-6"
           >
             <label className="block text-base font-medium text-foreground mb-2">
               Evaluators
@@ -1146,7 +1223,7 @@ export function AddLlmGeneralItemsDialog({
           {error && <ErrorNote className="mr-auto">{error}</ErrorNote>}
           <button
             onClick={handleSubmit}
-            disabled={!valid || submitting}
+            disabled={!valid || submitting || uploading}
             className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {submitting

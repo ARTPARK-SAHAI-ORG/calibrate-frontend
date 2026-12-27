@@ -26,7 +26,9 @@ export const FILE_NOUN: Record<TurnFile["type"], string> = {
 
 /** What an empty text box beside a file asks for. */
 export const filePlaceholder = (file: TurnFile) =>
-  file.type === "audio" ? "Transcript (optional)" : "Caption (optional)";
+  file.type === "audio"
+    ? "Add the transcript (optional)"
+    : "Add a caption (optional)";
 
 export type TurnExtras = {
   file?: TurnFile;

@@ -37,6 +37,7 @@ import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog"
 import { AddSttItemsDialog } from "@/components/human-labelling/AddSttItemsDialog";
 import { AddTtsItemsDialog } from "@/components/human-labelling/AddTtsItemsDialog";
 import { AddLlmGeneralItemsDialog } from "@/components/human-labelling/AddLlmGeneralItemsDialog";
+import { uploadItemFile } from "@/lib/itemFiles";
 import {
   type MetadataRow,
   metadataToRows,
@@ -880,6 +881,10 @@ function LabellingTaskPageInner() {
   const [sidebarOpen, setSidebarOpen] = useSidebarState();
 
   const uuid = typeof params?.uuid === "string" ? params.uuid : "";
+  // Stores a file picked for a message of an item in this task.
+  const uploadFile = accessToken
+    ? (file: File) => uploadItemFile(uuid, file, accessToken)
+    : undefined;
 
   const initialTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<Tab>(
@@ -3443,6 +3448,7 @@ function LabellingTaskPageInner() {
       {addItemOpen && (
         <AddTestDialog
           isOpen={addItemOpen}
+          uploadFile={uploadFile}
           onClose={() => {
             if (!creatingItem) {
               setAddItemOpen(false);
@@ -3545,6 +3551,7 @@ function LabellingTaskPageInner() {
         <AddTestDialog
           key={editLlmItemUuid}
           isOpen={true}
+          uploadFile={uploadFile}
           onClose={() => {
             if (savingLlmItem) return;
             editPager.cancel();
@@ -3934,6 +3941,7 @@ function LabellingTaskPageInner() {
 
       <AddLlmGeneralItemsDialog
         isOpen={addLlmGeneralItemsOpen}
+        uploadFile={uploadFile}
         evaluators={llmGeneralEvaluatorDefs}
         storesEmptyToolCallList={storesEmptyToolCallList(
           duplicateSourcePayload,
@@ -3981,6 +3989,7 @@ function LabellingTaskPageInner() {
       <AddLlmGeneralItemsDialog
         key={`llm-general-${editLlmGeneralSingleItemUuid}`}
         isOpen={!!editLlmGeneralSingleItemUuid}
+        uploadFile={uploadFile}
         mode="edit"
         {...(editLlmGeneralSingleItemUuid
           ? {
