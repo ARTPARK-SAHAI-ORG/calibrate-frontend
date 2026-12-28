@@ -228,8 +228,8 @@ export async function seed(request: APIRequestContext, d: Demo) {
     ).uuid;
   };
   const evaluatorIds: string[] = [];
+  // Only the simulation uses these, so they are not added to the agent.
   for (const e of d.evaluators) evaluatorIds.push(await createEvaluator(e, e.name, e.prompt, "conversation"));
-  await api(request, `/agents/${agentId}/evaluators`, { evaluator_ids: evaluatorIds });
 
   // Tests: the criteria go to the built-in Correctness evaluator.
   const all = await api<{ items: { uuid: string; slug?: string; source_default_slug?: string; evaluator_type?: string }[] }>(
