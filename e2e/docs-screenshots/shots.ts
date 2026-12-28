@@ -12,6 +12,8 @@ export type Shot = {
   file: string;
   path: string;
   waitFor: (page: Page) => Locator;
+  /** Only this part of the page, in pixels, for a small marked picture. */
+  clip?: { x: number; y: number; width: number; height: number };
   action?: (page: Page) => Promise<void>;
   signedOut?: boolean;
 };
@@ -973,6 +975,50 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await click("Add evaluators")(page);
       },
       waitFor: heading("Add evaluators"),
+    },
+    {
+      // The Config tab of a new simulation, with a pink box and arrow on
+      // Add evaluators, drawn the way the docs' other marked pictures are.
+      file: "simulations-select-evaluators",
+      path: "/simulations",
+      action: async (page) => {
+        const { uuid } = await call<{ uuid: string }>("/simulations", {
+          name: `${d.simulation.name} (new)`,
+        });
+        await page.goto(ws(`/simulations/${uuid}?tab=config`));
+        const target = page.getByRole("button", { name: "Add evaluators" }).first();
+        await target.waitFor();
+        await target.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const pink = "#ec4899";
+          const box = document.createElement("div");
+          Object.assign(box.style, {
+            position: "fixed",
+            left: `${r.left - 6}px`,
+            top: `${r.top - 6}px`,
+            width: `${r.width + 12}px`,
+            height: `${r.height + 12}px`,
+            border: `3px solid ${pink}`,
+            borderRadius: "10px",
+            zIndex: "2147483647",
+            pointerEvents: "none",
+          });
+          const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          arrow.setAttribute("width", "90");
+          arrow.setAttribute("height", "24");
+          arrow.innerHTML = `<line x1="2" y1="12" x2="76" y2="12" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="88,12 72,3 72,21" fill="${pink}"/>`;
+          Object.assign(arrow.style, {
+            position: "fixed",
+            left: `${r.left - 112}px`,
+            top: `${r.top + r.height / 2 - 12}px`,
+            zIndex: "2147483647",
+            pointerEvents: "none",
+          });
+          document.body.append(box, arrow);
+        });
+      },
+      waitFor: button("Add evaluators"),
+      clip: { x: 285, y: 355, width: 1130, height: 310 },
     },
 
     // stt and tts

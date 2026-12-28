@@ -58,7 +58,7 @@ test("docs screenshots", async ({ page, browser, request, baseURL }) => {
       await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
       // Show the app's public addresses in place of this machine's.
       await p.evaluate(swapLocalAddresses, [new URL(baseURL!).origin, apiOrigin, CANONICAL_HOST]);
-      await p.screenshot({ path: path.join(OUT, `${shot.file}.png`), animations: "disabled" });
+      await p.screenshot({ path: path.join(OUT, `${shot.file}.png`), animations: "disabled", clip: shot.clip });
     } catch (err) {
       failed.push(`${shot.file}: ${String(err).split("\n")[0]}`);
       await p.screenshot({ path: test.info().outputPath(`${shot.file}.png`) }).catch(() => {});
