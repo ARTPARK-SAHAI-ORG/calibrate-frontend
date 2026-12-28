@@ -1,0 +1,83 @@
+name: Docs
+
+# The Docs job decides whether this pull request needs a docs change. The docs
+# live in ARTPARK-SAHAI-ORG/calibrate, and so does the check. When docs are
+# needed, the description links the docs pull request with one line:
+#   Docs: https://github.com/ARTPARK-SAHAI-ORG/calibrate/pull/<number>
+# The docs-not-needed label, which only maintainers can add, passes both jobs.
+#
+# "edited" runs the checks again after the description changes, "labeled" and
+# "unlabeled" after the labels do.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  docs:
+    name: Docs
+    uses: ARTPARK-SAHAI-ORG/calibrate/.github/workflows/docs-check-shared.yml@main
+    secrets: inherit
+
+  labels:
+    name: Docs labels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      # Public repo, so the default token can read it.
+      - uses: actions/checkout@v4
+        with:
+          repository: ARTPARK-SAHAI-ORG/calibrate
+          ref: main
+          path: docs
+
+      - name: Check the docs still name buttons and headings the app has
+        env:
+          # Read through the environment, never pasted into the script: the
+          # description is written by whoever opened the pull request.
+          BODY: ${{ github.event.pull_request.body }}
+          NOT_NEEDED: ${{ contains(github.event.pull_request.labels.*.name, 'docs-not-needed') }}
+        run: |
+          if [ "$NOT_NEEDED" = true ]; then
+            echo "This pull request has the docs-not-needed label."
+            exit 0
+          fi
+          root=$PWD
+          cd docs
+          pages=$(find docs/app docs/getting-started docs/quickstart docs/core-concepts docs/reference -name '*.mdx')
+          # The docs already name a few things the app does not have (GitHub's
+          # own buttons, for one). Running it on the base branch too means only
+          # words this pull request took away can fail it.
+          # The script exits 1 both when a word is missing and when it could not
+          # run. A missing word is printed to stdout, a failure to stderr, so
+          # anything on stderr fails the job instead of passing it quietly.
+          python3 scripts/check_ui_labels.py --frontend "$root/base" $pages > "$root/before.txt" 2> "$root/errors.txt" || true
+          python3 scripts/check_ui_labels.py --frontend "$root/head" $pages > "$root/after.txt" 2>> "$root/errors.txt" || true
+          cd "$root"
+          if [ -s errors.txt ]; then
+            cat errors.txt
+            echo "::error::The docs check could not run."
+            exit 1
+          fi
+          new=$(comm -13 <(sort before.txt) <(sort after.txt))
+          if [ -z "$new" ]; then
+            echo "Every button and heading the docs name is still in the app."
+            exit 0
+          fi
+          echo "This pull request removes or renames words the docs still use:"
+          echo "$new"
+          echo ""
+          if grep -qE '^[[:space:]]*Docs:[[:space:]]*https://github\.com/ARTPARK-SAHAI-ORG/calibrate/pull/[0-9]+[[:space:]]*$' <<< "${BODY//$'\r'/}"; then
+            echo "The description links the docs pull request, so this passes."
+            exit 0
+          fi
+          echo "::error::The docs still name words this pull request removes or renames."
+          echo "Change the docs pages listed above in a pull request to ARTPARK-SAHAI-ORG/calibrate,"
+          echo "then add this line to the description:"
+          echo "  Docs: https://github.com/ARTPARK-SAHAI-ORG/calibrate/pull/<number>"
+          exit 1
