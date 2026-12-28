@@ -1,5 +1,7 @@
 ## December 2026
 
+- A recording can now be added to a dataset or used in an evaluation only if it was uploaded to the same workspace ([#359](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/359))
+- A single upload can now add a text-to-speech item to a dataset using only its text ([#358](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/358))
 - The chat link settings on an agent and in the workspace are now both called Agent chats ([#1021](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1021))
 - The agent Settings tab now groups Agent speaks first and Max assistant turns under a Simulations heading ([#1019](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1019))
 - The workspace settings page is now called Your workspace, its last tab is called Settings instead of General, and each tab has its own address that old links still forward to ([#1010](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1010))
