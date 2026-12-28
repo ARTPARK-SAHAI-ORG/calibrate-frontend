@@ -1,0 +1,47 @@
+name: Docs merge
+
+# When a pull request with a Docs: line is merged into main, merge the docs
+# pull request it links, so the docs change goes out with the app change. The
+# merge itself is done by a workflow in the docs repo, ARTPARK-SAHAI-ORG/calibrate.
+#
+# pull_request_target, not pull_request, for the same reason as changelog.yml:
+# a merged pull request from a fork would otherwise run with no secrets. Neither
+# job checks out or runs the pull request's code, which is what keeps that safe.
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+jobs:
+  find:
+    name: Find the docs pull request
+    # closed also fires on a pull request closed without merging. The
+    # repository check keeps forks of this repo from merging our docs.
+    if: github.event.pull_request.merged && github.repository == 'ARTPARK-SAHAI-ORG/calibrate-frontend'
+    runs-on: ubuntu-latest
+    outputs:
+      docs_pr: ${{ steps.read.outputs.docs_pr }}
+    steps:
+      - id: read
+        name: Read the Docs line in the description
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          pr=$(sed -nE 's#^[[:space:]]*Docs:[[:space:]]*https://github\.com/ARTPARK-SAHAI-ORG/calibrate/pull/([0-9]+)[[:space:]]*$#\1#p' <<< "${BODY//$'\r'/}" | head -n 1)
+          if [ -z "$pr" ]; then
+            echo "The description links no docs pull request, so there is nothing to merge."
+          else
+            echo "The description links docs pull request #$pr."
+          fi
+          echo "docs_pr=$pr" >> "$GITHUB_OUTPUT"
+
+  merge:
+    name: Merge the docs pull request
+    needs: find
+    if: needs.find.outputs.docs_pr != ''
+    uses: ARTPARK-SAHAI-ORG/calibrate/.github/workflows/docs-merge-shared.yml@main
+    with:
+      docs_pr: ${{ fromJSON(needs.find.outputs.docs_pr) }}
+      code_pr_url: ${{ github.event.pull_request.html_url }}
+    secrets:
+      DOCS_MERGE_TOKEN: ${{ secrets.DOCS_SYNC_REPO_TOKEN }}
