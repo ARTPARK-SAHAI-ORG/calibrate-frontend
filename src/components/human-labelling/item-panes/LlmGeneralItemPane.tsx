@@ -2,8 +2,10 @@ import {
   ToolCallCard,
   normalizeToolCall,
 } from "@/components/test-results/shared";
-import { ReadByEvaluator, VersionRows } from "@/components/VersionTags";
+import { MessageContent } from "@/components/MessageFile";
+import { VersionRows } from "@/components/VersionTags";
 import {
+  hasTextOrFile,
   readTextField,
   versionTags,
   type TextField,
@@ -40,13 +42,12 @@ function TextBox({
             <p className="mt-1 text-sm text-foreground">{field.label}</p>
           )}
         </div>
-        {!!field?.content && (
-          <div>
-            {hasVersions && markEvaluatorText && <ReadByEvaluator />}
-            <p className="text-sm whitespace-pre-wrap break-words">
-              {field.content}
-            </p>
-          </div>
+        {hasTextOrFile(field) && (
+          <MessageContent
+            file={field.file}
+            text={field.content}
+            readByEvaluator={hasVersions && markEvaluatorText}
+          />
         )}
         {!hasVersions && extra}
       </div>
@@ -66,7 +67,7 @@ function TextBox({
  * Renders a general (non-conversational) "llm-general" evaluation item.
  *
  * The agent's calls are in `actual_tool_calls`, or in `tool_calls` when there is no reply.
- * `input` and `output` are a string or `{ content, label?, versions? }`.
+ * `input` and `output` are a string or `{ content, label?, versions?, file? }`.
  * The calls are drawn the same way the run results screen draws them, and a
  * raw JSON dump is shown only when there is no input, output or call.
  */
@@ -79,8 +80,8 @@ export function LlmGeneralItemPane({
 }) {
   const inputField = readTextField(payload.input);
   const outputField = readTextField(payload.output);
-  const input = inputField?.content ?? "";
-  const output = outputField?.content ?? "";
+  const input = hasTextOrFile(inputField);
+  const output = hasTextOrFile(outputField);
   const toolCalls = agentToolCalls(payload);
   const tags = versionTags([inputField, outputField]);
 

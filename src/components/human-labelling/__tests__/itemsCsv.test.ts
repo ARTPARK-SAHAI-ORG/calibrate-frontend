@@ -127,6 +127,33 @@ describe("buildItemsCsv for each task type", () => {
     }
   });
 
+  it("names the file of a message instead of leaving it blank", () => {
+    const file = { type: "audio", path: "p/1.mp3" };
+    const item = {
+      uuid: "i",
+      payload: { name: "A", input: "Hi", output: { content: "", file } },
+    };
+    const { rows } = buildItemsCsv([item], null, "llm-general");
+    expect(rows[0]).toEqual(
+      expect.objectContaining({ input: "Hi", output: "[voice note]" }),
+    );
+  });
+
+  it.each([
+    ["llm", "chat_history"],
+    ["conversation", "transcript"],
+  ])("keeps a %s message's file without its short-lived address", (type, key) => {
+    const file = { type: "image", path: "p/1.jpg", url: "https://signed" };
+    const item = {
+      uuid: "i",
+      payload: { name: "A", [key]: [{ role: "user", content: "", file }] },
+    };
+    const { rows } = buildItemsCsv([item], null, type);
+    expect(rows[0].conversation_history).toBe(
+      '[{"role":"user","content":"","file":{"type":"image","path":"p/1.jpg"}}]',
+    );
+  });
+
   it("leaves a missing value blank rather than writing undefined", () => {
     const { rows } = buildItemsCsv(
       [{ uuid: "i", payload: null }],

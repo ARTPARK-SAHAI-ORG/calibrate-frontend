@@ -447,6 +447,8 @@ export function ItemDetailDialog({
             : {
                 value: effectiveValue,
                 reasoning: effectiveReasoning ?? null,
+                // A reason with no score is why the evaluator could not run.
+                ...(effectiveValue === null ? { skipped: true } : {}),
               },
         status: effectiveValue !== null ? "completed" : "pending",
         created_at: "",
@@ -751,7 +753,6 @@ export function ItemDetailDialog({
           ) : (
             <ItemDetailPane
               itemDetailsInOwnColumn
-              markEvaluatorText={adapted.runs.some((r) => r.value !== null)}
               item={item}
               taskType={task.type}
               evaluators={adapted.evaluators}

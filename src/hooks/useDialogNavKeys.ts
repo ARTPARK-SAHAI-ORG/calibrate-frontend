@@ -5,8 +5,8 @@ import { useEffect } from "react";
 /**
  * Escape-to-close plus arrow-key previous/next for a full-screen detail
  * dialog (the trace dialog, the labelling item dialog). Skips the arrow keys
- * while focus is in a text field, so typing a hyphen or arrow-navigating text
- * doesn't also step the dialog.
+ * while focus is in a text field or a video, so arrow-navigating text or
+ * seeking in the video doesn't also step the dialog.
  *
  * `onClose` is optional: leave it out for a dialog that holds unsaved work or
  * opens windows of its own, where Escape closing the whole thing would throw
@@ -44,6 +44,7 @@ export function useDialogNavKeys({
           tag === "INPUT" ||
           tag === "TEXTAREA" ||
           tag === "SELECT" ||
+          tag === "VIDEO" ||
           target.isContentEditable
         ) {
           return;

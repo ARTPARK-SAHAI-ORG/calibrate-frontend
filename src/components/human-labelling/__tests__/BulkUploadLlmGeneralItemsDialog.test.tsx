@@ -68,7 +68,47 @@ describe("BulkUploadLlmGeneralItemsDialog", () => {
       (r: { name: string }) => r.name === "Save plan",
     );
     expect(toolCallRow.variableValue).toBe("");
-    expect(capturedProps.contentColumns).toHaveLength(4);
+    expect(capturedProps.contentColumns).toHaveLength(6);
+  });
+
+  it("adds optional input_file and output_file columns that name a file", () => {
+    render(
+      <BulkUploadLlmGeneralItemsDialog
+        isOpen
+        accessToken="tok"
+        taskUuid="task-1"
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    for (const key of ["input", "output"]) {
+      const col = capturedProps.contentColumns.find(
+        (c: { payloadKey: string }) => c.payloadKey === `${key}_file`,
+      );
+      expect(col).toMatchObject({ optional: true, fileFor: key });
+      expect(col.parse("rash.jpg")).toEqual({ value: "rash.jpg" });
+      expect(col.renderPreview("rash.jpg")).toBeNull();
+      expect(col.guidelineDescription).toContain("You add the files in the next step");
+    }
+  });
+
+  it("previews the text of an input that also has a file", () => {
+    render(
+      <BulkUploadLlmGeneralItemsDialog
+        isOpen
+        accessToken="tok"
+        taskUuid="task-1"
+        onClose={jest.fn()}
+        onSuccess={jest.fn()}
+      />
+    );
+    const input = capturedProps.contentColumns.find(
+      (c: { payloadKey: string }) => c.payloadKey === "input",
+    );
+    const { container } = render(
+      input.renderPreview({ content: "Look", file: "rash.jpg" }),
+    );
+    expect(container.textContent).toBe("Look");
   });
 
   it("defaults linkedEvaluators to an empty array when omitted", () => {

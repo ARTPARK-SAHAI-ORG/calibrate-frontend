@@ -18,6 +18,7 @@ import {
   buildItemAnnotationsPayload,
   buildItemsCsv,
   bulkUploadAnnotatedRowBgClass,
+  ChatHistoryPreview,
   csvCellFromPayload,
   csvEscape,
   duplicateEvaluatorNames,
@@ -28,10 +29,7 @@ import {
   findHeaderKey,
   parseAnnotationCell,
   parseApiError,
-  roleLabel,
-  rolePillClass,
   sampleEvaluatorValue,
-  turnContentString,
   UnknownItemNamesWarning,
   unknownItemNames,
   UnusedColumnsNote,
@@ -40,6 +38,14 @@ import {
   useAnnotators,
   useTaskItems,
 } from "./bulk-upload-shared";
+import {
+  BulkItemFilesSection,
+  ItemFileLines,
+  MESSAGE_FILE_GUIDELINE,
+  namedFiles,
+  useBulkItemFiles,
+  withUploadedFiles,
+} from "./BulkItemFiles";
 
 const TRANSCRIPT_HEADERS = [
   "transcript",
@@ -149,33 +155,6 @@ type BulkUploadConversationItemsDialogProps = {
   onSuccess: (count: number, withAnnotations: boolean) => void;
 };
 
-function TranscriptPreview({ turns }: { turns: TurnObject[] }) {
-  return (
-    <div className="max-h-24 overflow-y-auto pr-1 space-y-2">
-      {turns.map((t, i) => {
-        const role = typeof t.role === "string" ? t.role : "?";
-        const content = turnContentString(t);
-        return (
-          <div key={i} className="space-y-1 leading-snug">
-            <span
-              className={`inline-flex items-center text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded ${rolePillClass(role)}`}
-            >
-              {roleLabel(role)}
-            </span>
-            <div className="text-foreground break-words whitespace-pre-wrap">
-              {content || (
-                <span className="text-muted-foreground italic">
-                  (no content)
-                </span>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function BulkUploadConversationItemsDialog({
   isOpen,
   accessToken,
@@ -226,6 +205,12 @@ export function BulkUploadConversationItemsDialog({
       )
     : [];
 
+  const files = useBulkItemFiles(
+    namedFiles(parsedItems.map((p) => p.transcript)),
+    taskUuid,
+    accessToken,
+  );
+
   const annotationEvaluatorsMeta: EvaluatorMeta[] = linkedEvaluators.map(
     (e) => ({
       uuid: e.uuid,
@@ -258,6 +243,7 @@ export function BulkUploadConversationItemsDialog({
     setUploadError(null);
     setUploadAnnotations(false);
     setSelectedAnnotatorId(null);
+    files.clear();
   };
 
   useEffect(() => {
@@ -452,6 +438,13 @@ export function BulkUploadConversationItemsDialog({
     setIsUploading(true);
     setUploadError(null);
     try {
+      let uploaded;
+      try {
+        uploaded = await files.uploadAll();
+      } catch (err) {
+        setUploadError((err as Error).message);
+        return;
+      }
       const itemsBody = parsedItems.map((p) => {
         const annotationsObj = uploadAnnotations
           ? buildItemAnnotationsPayload(p.annotations)
@@ -460,7 +453,9 @@ export function BulkUploadConversationItemsDialog({
           payload: {
             name: p.name,
             ...(p.description ? { description: p.description } : {}),
-            ...(p.transcript ? { transcript: p.transcript } : {}),
+            ...(p.transcript
+              ? { transcript: withUploadedFiles(p.transcript, uploaded) }
+              : {}),
           },
           ...(annotationsObj ? { annotations: annotationsObj } : {}),
         };
@@ -492,7 +487,7 @@ export function BulkUploadConversationItemsDialog({
       {
         name: "transcript",
         description:
-          'A JSON array of chat messages representing the full conversation. Each message is an object with a "role" and "content" field.\n\nrole: either "user" or "assistant"\ncontent: the message said by that role\ncreated_at: (optional) ISO-8601 timestamp for when this turn happened',
+          `A JSON array of chat messages representing the full conversation. Each message is an object with a "role" and "content" field.\n\nrole: either "user" or "assistant"\ncontent: the message said by that role\ncreated_at: (optional) ISO-8601 timestamp for when this turn happened\n${MESSAGE_FILE_GUIDELINE}`,
         example: `[
   {"role": "assistant", "content": "Hi, how can I help?", "created_at": "2026-05-18T09:14:02Z"},
   {"role": "user", "content": "I lost my card"}
@@ -606,7 +601,7 @@ export function BulkUploadConversationItemsDialog({
                 />
               )}
               <div className="min-w-0">
-                <TranscriptPreview turns={p.transcript ?? []} />
+                <ChatHistoryPreview turns={p.transcript ?? []} />
               </div>
               <div className="text-right tabular-nums text-muted-foreground">
                 {p.transcript?.length ?? 0}
@@ -634,6 +629,10 @@ export function BulkUploadConversationItemsDialog({
                   </div>
                 );
               })}
+              <ItemFileLines
+                names={namedFiles([p.transcript])}
+                added={files.added}
+              />
             </div>
           ))}
           {parsedItems.length > 50 && (
@@ -688,6 +687,7 @@ export function BulkUploadConversationItemsDialog({
 
   const uploadBlocked =
     unknownNames.length > 0 ||
+    files.missing.length > 0 ||
     // Until the check comes back there is no way to know whether every row
     // names an item the task has, and uploading a row it does not would
     // create an empty item.
@@ -758,6 +758,8 @@ export function BulkUploadConversationItemsDialog({
       onClose={onClose}
       topContent={annotationOptIn}
       uploadBlocked={uploadBlocked}
+      afterCsv={<BulkItemFilesSection files={files} />}
+      uploadingLabel={files.uploadingLabel}
       hideUploadSection={
         uploadAnnotations &&
         (!selectedAnnotatorId ||

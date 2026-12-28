@@ -78,9 +78,7 @@ jest.mock("../EvaluatorRunDetailView", () => {
         <span data-testid="pane-runs-count">
           {Array.isArray(props.runs) ? props.runs.length : 0}
         </span>
-        <span data-testid="pane-marks-text">
-          {String(props.markEvaluatorText)}
-        </span>
+        <span data-testid="pane-runs">{JSON.stringify(props.runs)}</span>
         <span data-testid="pane-annotator-filter-active">
           {String(props.annotatorFilterActive)}
         </span>
@@ -302,36 +300,6 @@ describe("ItemDetailDialog", () => {
     expect(screen.getByText("My Item")).toBeInTheDocument();
   });
 
-  it.each([
-    [true, "true"],
-    [null, "false"],
-  ])(
-    "marks the text the evaluator read when its score is %s: %s",
-    async (score, marked) => {
-      const summary = baseSummary();
-      apiClientMock.mockResolvedValue({
-        ...summary,
-        rows: summary.rows.map((r) => ({
-          ...r,
-          evaluator_value: score,
-          evaluator_reasoning: null,
-        })),
-      });
-      render(
-        <ItemDetailDialog
-          isOpen
-          onClose={jest.fn()}
-          task={task}
-          item={item}
-          accessToken="tok"
-        />,
-      );
-      expect(await screen.findByTestId("pane-marks-text")).toHaveTextContent(
-        marked,
-      );
-    },
-  );
-
   it("passes the task's optional evaluator flag through to the pane", async () => {
     apiClientMock.mockResolvedValue(baseSummary());
     render(
@@ -494,6 +462,33 @@ describe("ItemDetailDialog", () => {
     await waitFor(() =>
       expect(screen.getByText("No labels yet")).toBeInTheDocument(),
     );
+  });
+
+  it("passes on why the evaluator could not run when it gave a reason and no score", async () => {
+    const summary = baseSummary();
+    Object.assign(summary.rows[0], {
+      evaluator_value: null,
+      evaluator_value_name: null,
+      evaluator_reasoning: "It has one or more images",
+    });
+    apiClientMock.mockResolvedValue(summary);
+    render(
+      <ItemDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        task={task}
+        item={item}
+        accessToken="tok"
+      />,
+    );
+    const runs = JSON.parse(
+      (await screen.findByTestId("pane-runs")).textContent!,
+    );
+    expect(runs[0].value).toEqual({
+      value: null,
+      reasoning: "It has one or more images",
+      skipped: true,
+    });
   });
 
   it("keeps a spinner in the header while the next item loads", async () => {

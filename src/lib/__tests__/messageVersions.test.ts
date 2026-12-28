@@ -1,5 +1,8 @@
 import {
   changeVersion,
+  exportTextOf,
+  hasTextOrFile,
+  payloadHasVoiceNote,
   readTextField,
   readTurnExtras,
   textOf,
@@ -142,5 +145,57 @@ describe("changeVersion", () => {
     expect(changeVersion(turn, "Tamil", "X")).toBe(turn);
     const plain = {};
     expect(changeVersion(plain, "Tamil", "X")).toBe(plain);
+  });
+});
+
+describe("a file on a message", () => {
+  const file = { type: "image", path: "p/1.png", url: "https://x/1" };
+
+  it("is read and written back beside the text", () => {
+    expect(readTurnExtras({ file: { ...file, size: 3 } })).toEqual({ file });
+    expect(readTurnExtras({ file: { type: "audio", path: "p" } })).toEqual({
+      file: { type: "audio", path: "p" },
+    });
+    expect(readTextField({ file })).toEqual({ content: "", file });
+    expect(writeTextField("", readTurnExtras({ file }))).toEqual({
+      content: "",
+      file,
+    });
+  });
+
+  it.each([
+    "x",
+    null,
+    { type: "pdf", path: "p" },
+    { type: "toString", path: "p" },
+    { type: 1, path: "p" },
+    { type: "image" },
+    { type: "image", path: "" },
+  ])("ignores something that is not a file: %j", (bad) => {
+    expect(readTurnExtras({ file: bad })).toEqual({});
+  });
+
+  it("counts as something to show with no text", () => {
+    expect(hasTextOrFile(readTextField({ file }))).toBe(true);
+    expect(hasTextOrFile(readTextField("hi"))).toBe(true);
+    expect(hasTextOrFile(readTextField(""))).toBe(false);
+    expect(hasTextOrFile(null)).toBe(false);
+  });
+
+  it("is named in an export", () => {
+    expect(exportTextOf({ file })).toBe("[image]");
+    expect(exportTextOf({ content: "hello", file: { type: "audio", path: "p" } })).toBe(
+      "[voice note] hello",
+    );
+    expect(exportTextOf("hi")).toBe("hi");
+    expect(exportTextOf(undefined)).toBe("");
+  });
+
+  it("finds a voice note anywhere in an item", () => {
+    const audio = { content: "", file: { type: "audio", path: "p" } };
+    expect(payloadHasVoiceNote({ chat_history: [audio] })).toBe(true);
+    expect(payloadHasVoiceNote({ output: audio })).toBe(true);
+    expect(payloadHasVoiceNote({ output: { content: "", file } })).toBe(false);
+    expect(payloadHasVoiceNote(null)).toBe(false);
   });
 });

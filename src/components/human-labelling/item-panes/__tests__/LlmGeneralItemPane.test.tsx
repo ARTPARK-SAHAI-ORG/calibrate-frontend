@@ -228,3 +228,14 @@ describe("LlmGeneralItemPane version tags", () => {
     expect(screen.getByText("Expected answer")).toBeInTheDocument();
   });
 });
+
+it("shows an input and an output that are only a file", () => {
+  const file = { type: "image", path: "p", url: "https://x/1" };
+  render(
+    <LlmGeneralItemPane
+      payload={{ input: { content: "", file }, output: { content: "", file } }}
+    />,
+  );
+  expect(screen.getAllByAltText("Image sent in the chat")).toHaveLength(2);
+  expect(screen.queryByText("—")).not.toBeInTheDocument();
+});

@@ -859,7 +859,7 @@ export function ChatHistoryPreview({ turns }: { turns: TurnObject[] }) {
             <div className="text-foreground break-words whitespace-pre-wrap">
               {content || (
                 <span className="text-muted-foreground italic">
-                  (no content)
+                  {typeof t.file === "string" ? t.file : "(no content)"}
                 </span>
               )}
             </div>
@@ -1274,6 +1274,10 @@ type BulkUploadDialogShellProps = {
   // focused on a top-level prerequisite — e.g. picking an annotator —
   // before exposing the rest of the flow.
   hideUploadSection?: boolean;
+  // Shown under the CSV box once the CSV is read, such as the files it names.
+  afterCsv?: React.ReactNode;
+  // The Upload button's words while uploading, when "Uploading" says too little.
+  uploadingLabel?: string;
 };
 
 export function BulkUploadDialogShell({
@@ -1298,6 +1302,8 @@ export function BulkUploadDialogShell({
   topContent,
   uploadBlocked,
   hideUploadSection,
+  afterCsv,
+  uploadingLabel = "Uploading",
 }: BulkUploadDialogShellProps) {
   useHideFloatingButton(isOpen);
 
@@ -1423,6 +1429,7 @@ export function BulkUploadDialogShell({
               {parseError && (
                 <p className="text-xs text-red-500 mt-3">{parseError}</p>
               )}
+              {itemCount > 0 && afterCsv}
             </div>
           )}
 
@@ -1455,7 +1462,7 @@ export function BulkUploadDialogShell({
               className="h-10 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isUploading
-                ? "Uploading"
+                ? uploadingLabel
                 : itemCount > 1
                   ? `Upload ${itemCount} items`
                   : "Upload item"}

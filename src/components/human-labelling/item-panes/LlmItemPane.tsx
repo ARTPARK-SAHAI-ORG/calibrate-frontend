@@ -2,7 +2,7 @@ import {
   TestDetailView,
   type TestCaseHistory,
 } from "@/components/test-results/shared";
-import { readTextField } from "@/lib/messageVersions";
+import { hasTextOrFile, readTextField } from "@/lib/messageVersions";
 import { normaliseHistoryItem } from "./shared";
 
 export function LlmItemPane({
@@ -24,7 +24,7 @@ export function LlmItemPane({
   }
 
   const agentResponse = readTextField(payload.agent_response);
-  if (agentResponse && agentResponse.content.length > 0) {
+  if (hasTextOrFile(agentResponse)) {
     history.push({ role: "assistant", ...agentResponse });
   }
 

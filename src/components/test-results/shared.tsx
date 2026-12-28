@@ -25,8 +25,9 @@ import {
   toRatingScale,
 } from "@/lib/binaryLabels";
 import { copyToClipboard } from "@/lib/clipboard";
-import { readTurnExtras, versionTags } from "@/lib/messageVersions";
-import { ReadByEvaluator, VersionRows } from "@/components/VersionTags";
+import { readTurnExtras, versionTags, type TurnFile } from "@/lib/messageVersions";
+import { MessageContent } from "@/components/MessageFile";
+import { VersionRows } from "@/components/VersionTags";
 
 // Re-export icons for backwards compatibility
 export { CheckIcon, XIcon, SpinnerIcon, ToolIcon, CloseIcon, DocumentIcon };
@@ -72,6 +73,8 @@ export type TestCaseHistory = {
   label?: string;
   /** Other forms of the same text, keyed by the name shown above each. */
   versions?: Record<string, string>;
+  /** The image, video or voice note sent with this turn. */
+  file?: TurnFile;
 };
 
 export type TestCaseEvaluation = {
@@ -885,12 +888,15 @@ function TurnBubble({
   isEvalTarget: boolean;
   markEvaluatorText: boolean;
 }) {
+  const { file, versions } = readTurnExtras(message);
   const text = (
-    <p className="text-sm text-foreground whitespace-pre-wrap">
-      {message.content}
-    </p>
+    <MessageContent
+      file={file}
+      text={message.content}
+      readByEvaluator={!!versions && markEvaluatorText}
+    />
   );
-  if (!readTurnExtras(message).versions) {
+  if (!versions) {
     return <div className={`${TURN_BUBBLE_CLASS} ${background}`}>{text}</div>;
   }
   return (
@@ -907,11 +913,10 @@ function TurnBubble({
             className="absolute -left-[19px] -top-[25px] bottom-0 w-0.5 bg-blue-500"
           />
         )}
-        {markEvaluatorText && <ReadByEvaluator />}
         {text}
       </div>
       <VersionRows
-        versions={message.versions}
+        versions={versions}
         tags={tags}
         className={TURN_BUBBLE_PADDING}
       />

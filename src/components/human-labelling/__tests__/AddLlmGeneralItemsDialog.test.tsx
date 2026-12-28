@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, setupUser, waitFor, within } from "@/test-utils";
+import { act, fireEvent, render, screen, setupUser, waitFor, within } from "@/test-utils";
 import {
   AddLlmGeneralItemsDialog,
   LlmGeneralEvaluatorDef,
@@ -2377,5 +2377,284 @@ describe("AddLlmGeneralItemsDialog headings and versions", () => {
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+  });
+});
+
+describe("AddLlmGeneralItemsDialog items with a file", () => {
+  const file = { type: "image" as const, path: "p/1.png", url: "https://x/1" };
+  const row = {
+    uuid: "i1",
+    name: "Item one",
+    input: "",
+    output: "",
+    inputExtras: { file },
+    outputExtras: { file: { ...file, type: "video" as const } },
+  };
+
+  it("shows each file and saves it back with no text", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({ mode: "edit", initialRows: [row], onSubmit });
+    expect(screen.getByAltText("Image sent in the chat")).toBeInTheDocument();
+    expect(screen.getByLabelText("Video sent in the chat")).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText("Add a caption (optional)")).toHaveLength(2);
+    expect(screen.getByTestId("output-text-box")).toHaveClass("h-1/2");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.inputExtras).toEqual(row.inputExtras);
+    expect(saved.outputExtras).toEqual(row.outputExtras);
+  });
+
+  it("keeps the output's file when its text is removed", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          ...row,
+          output: "A caption",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+      onSubmit,
+    });
+    await user.click(screen.getByRole("button", { name: "Remove text reply" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.output).toBe("");
+    expect(saved.outputExtras).toEqual(row.outputExtras);
+  });
+
+  it("still needs a text beside versions", () => {
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        { ...row, inputExtras: { file, versions: { Hindi: "x" } } },
+      ],
+    });
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled();
+  });
+});
+
+describe("AddLlmGeneralItemsDialog adding a file", () => {
+  const stored = {
+    type: "image" as const,
+    path: "tasks/t1/rash.jpg",
+    url: "blob:rash",
+  };
+  const pick = (index: number, file: File) =>
+    fireEvent.change(screen.getAllByTestId("attach-file-input")[index], {
+      target: { files: [file] },
+    });
+  const rash = () => new File(["x"], "rash.jpg", { type: "image/jpeg" });
+  const fillForm = async (user: ReturnType<typeof setupUser>) => {
+    await user.type(screen.getByPlaceholderText("Your item name"), "Item");
+    await user.type(
+      screen.getByPlaceholderText("The prompt or input given to the LLM"),
+      "Hi",
+    );
+    await user.type(
+      screen.getByPlaceholderText("The output the LLM produced"),
+      "Hello",
+    );
+  };
+
+  it("opens again with no error and no upload left from the last item", async () => {
+    let finish: (f: typeof stored) => void = () => {};
+    const uploadFile = jest.fn(
+      () => new Promise<typeof stored>((r) => (finish = r)),
+    );
+    const props = { onClose: jest.fn(), onSubmit: jest.fn(), uploadFile };
+    const { rerender } = render(
+      <AddLlmGeneralItemsDialog isOpen {...props} />,
+    );
+    pick(0, new File(["x"], "notes.txt"));
+    expect(screen.getByText(/^notes\.txt cannot be added/)).toBeInTheDocument();
+    pick(1, rash());
+    expect(await screen.findByText("Uploading rash.jpg")).toBeInTheDocument();
+    rerender(<AddLlmGeneralItemsDialog isOpen={false} {...props} />);
+    rerender(<AddLlmGeneralItemsDialog isOpen {...props} />);
+    expect(screen.queryByText(/cannot be added/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Uploading rash.jpg")).not.toBeInTheDocument();
+    await act(async () => finish(stored));
+    expect(screen.queryByAltText("Image sent in the chat")).not.toBeInTheDocument();
+  });
+
+  it("offers no way to add a file without an upload", () => {
+    renderDialog();
+    expect(
+      screen.queryByRole("button", { name: "Add a file" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uploads the input's file, holds the save until done, and saves it", async () => {
+    const user = setupUser();
+    let finish: (f: typeof stored) => void = () => {};
+    const uploadFile = jest.fn(
+      () => new Promise<typeof stored>((r) => (finish = r)),
+    );
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({ uploadFile, onSubmit });
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      2,
+    );
+    await fillForm(user);
+    const save = screen.getByRole("button", { name: "Add item" });
+    expect(save).toBeEnabled();
+
+    const file = rash();
+    pick(0, file);
+    expect(await screen.findByText("Uploading rash.jpg")).toBeInTheDocument();
+    expect(uploadFile).toHaveBeenCalledWith(file);
+    expect(save).toBeDisabled();
+
+    finish(stored);
+    expect(
+      await screen.findByAltText("Image sent in the chat"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Uploading rash.jpg")).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+    // The input side now has its file, so only the output offers one.
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      1,
+    );
+
+    await user.click(save);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.inputExtras).toEqual({ file: stored });
+    expect(saved.outputExtras).toEqual({});
+  });
+
+  it("saves a file added to the output of an item being edited", async () => {
+    const user = setupUser();
+    const uploadFile = jest.fn().mockResolvedValue(stored);
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      uploadFile,
+      onSubmit,
+      initialRows: [{ uuid: "i1", name: "Item", input: "Hi", output: "Hello" }],
+    });
+    pick(1, rash());
+    expect(
+      await screen.findByAltText("Image sent in the chat"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.outputExtras).toEqual({ file: stored });
+    expect(saved.inputExtras).toEqual({});
+  });
+
+  it("refuses a file of the wrong kind or too large without uploading it", () => {
+    const uploadFile = jest.fn();
+    renderDialog({ uploadFile });
+    pick(0, new File(["x"], "notes.txt", { type: "text/plain" }));
+    expect(
+      screen.getByText(
+        "notes.txt cannot be added. Choose an image, a video or a voice note.",
+      ),
+    ).toBeInTheDocument();
+    const big = rash();
+    Object.defineProperty(big, "size", { value: 26 * 1024 * 1024 });
+    pick(1, big);
+    expect(
+      screen.getByText("rash.jpg is larger than 25 MB. Choose a smaller file."),
+    ).toBeInTheDocument();
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it("says when the upload fails", async () => {
+    renderDialog({ uploadFile: jest.fn().mockRejectedValue(new Error("x")) });
+    pick(0, rash());
+    expect(
+      await screen.findByText("rash.jpg could not be uploaded. Try again."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByAltText("Image sent in the chat"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      2,
+    );
+  });
+
+  it("removes a file with its X, which counts as a change", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    const { onClose } = renderDialog({
+      mode: "edit",
+      uploadFile: jest.fn(),
+      onSubmit,
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item",
+          input: "Hi",
+          output: "Hello",
+          inputExtras: { file: stored },
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove image" }));
+    expect(
+      screen.queryByAltText("Image sent in the chat"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      2,
+    );
+    // Taking the file off is a change, so closing asks first.
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+  });
+
+  it("saves an item whose file was removed without the file", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      uploadFile: jest.fn(),
+      onSubmit,
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item",
+          input: "Hi",
+          output: "Hello",
+          outputExtras: { file: stored },
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove image" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.outputExtras.file).toBeUndefined();
+  });
+
+  it("offers no file on an output that is only a tool call", () => {
+    renderDialog({
+      mode: "edit",
+      uploadFile: jest.fn(),
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    expect(
+      screen.queryByPlaceholderText("The output the LLM produced"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      1,
+    );
   });
 });

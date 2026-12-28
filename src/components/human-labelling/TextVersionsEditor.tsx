@@ -367,6 +367,7 @@ export function TextVersionsEditor({
     onChange({
       ...(to ? { label: to } : {}),
       ...(extras.versions ? { versions: extras.versions } : {}),
+      ...(extras.file ? { file: extras.file } : {}),
     });
   };
 
