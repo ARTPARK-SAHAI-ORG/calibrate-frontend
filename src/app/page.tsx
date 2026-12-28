@@ -976,8 +976,9 @@ export default function HomePage() {
               </span>
             </p>
             <h1 className="mb-4 text-4xl font-medium tracking-[-0.02em] text-gray-900 leading-[1.1] md:mb-7 md:text-6xl">
-              Operationalise AI evals within {"non\u2011profits"}
-              <br />
+              {/* The break is for laptops; a phone wraps the line itself. */}
+              Operationalise AI evals <br className="hidden md:inline" />
+              in {"non\u2011profits"}
             </h1>
 
             <p className="mx-auto max-w-2xl text-base text-gray-500 md:text-xl">
