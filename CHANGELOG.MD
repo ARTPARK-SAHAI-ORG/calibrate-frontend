@@ -1,5 +1,6 @@
 ## December 2026
 
+- The landing page headline now reads "Operationalise AI evals within non-profits" ([#1001](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1001))
 - A workspace can now add its logo and colour to its labelling jobs and write the welcome window labellers see, and each labelling task can change that welcome window for its own jobs ([#1002](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1002))
 - Images, videos and voice notes now show inside the messages of labelling items, and you can add them to items by hand or in a bulk upload ([#989](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/989))
 - A labelling job's progress now agrees with its status, so a completed job no longer shows 0 items finished ([#349](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/349))
