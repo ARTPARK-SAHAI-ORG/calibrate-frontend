@@ -112,6 +112,16 @@ describe("AgentConnectionTabContent", () => {
     };
   });
 
+  it("says the model name is sent only when models are compared", () => {
+    renderComponent();
+    expect(
+      screen.getByText(
+        /When you compare models, Calibrate sends a model name with each request/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/with every request/)).not.toBeInTheDocument();
+  });
+
   it("renders the unverified state with the verify button disabled for an empty URL", () => {
     renderComponent();
     expect(screen.getByText("Not verified")).toBeInTheDocument();
