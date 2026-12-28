@@ -23,20 +23,21 @@ import { WelcomeSettingsFields } from "./WelcomeSettingsFields";
 /** A task's own welcome window. Null means "the same as the workspace". */
 export type TaskWelcomeValues = ReturnType<typeof welcomeToSave>;
 
-export const SKIP_DEFAULTS_QUESTION_KEY =
-  "calibrate:skip-welcome-defaults-question";
+/** Where "Do not ask again for this task" is kept in the browser, per task. */
+export const skipQuestionKey = (taskUuid: string) =>
+  `calibrate:skip-welcome-defaults-question:${taskUuid}`;
 
-function skipsQuestion(): boolean {
+function skipsQuestion(taskUuid: string): boolean {
   try {
-    return localStorage.getItem(SKIP_DEFAULTS_QUESTION_KEY) === "1";
+    return localStorage.getItem(skipQuestionKey(taskUuid)) === "1";
   } catch {
     return false;
   }
 }
 
-function rememberSkip(): void {
+function rememberSkip(taskUuid: string): void {
   try {
-    localStorage.setItem(SKIP_DEFAULTS_QUESTION_KEY, "1");
+    localStorage.setItem(skipQuestionKey(taskUuid), "1");
   } catch {
     // Storage turned off: the question is asked again next time.
   }
@@ -102,7 +103,7 @@ export function useTaskWelcomeSettings({
       setDraft(null);
       toast.success("Task settings saved");
       const differs = Object.values(values).some((v) => v !== null);
-      if (differs && workspace && !skipsQuestion()) {
+      if (differs && workspace && !skipsQuestion(task!.uuid)) {
         setDontAsk(false);
         setAsking(form);
       }
@@ -115,7 +116,7 @@ export function useTaskWelcomeSettings({
 
   const close = () => {
     if (updating) return;
-    if (dontAsk) rememberSkip();
+    if (dontAsk && task) rememberSkip(task.uuid);
     setAsking(null);
   };
 
@@ -133,7 +134,7 @@ export function useTaskWelcomeSettings({
       });
       await putSettings(FOLLOW_WORKSPACE);
       await onSaved();
-      if (dontAsk) rememberSkip();
+      if (dontAsk && task) rememberSkip(task.uuid);
       setAsking(null);
       toast.success("Settings updated");
     } catch (err) {
@@ -189,7 +190,7 @@ export function useTaskWelcomeSettings({
           <div
             role="dialog"
             aria-labelledby="welcome-defaults-title"
-            className="bg-background rounded-xl w-full max-w-md p-5 md:p-6 shadow-2xl"
+            className="bg-background rounded-xl w-full max-w-lg p-5 md:p-6 shadow-2xl"
           >
             <h2
               id="welcome-defaults-title"
@@ -207,7 +208,7 @@ export function useTaskWelcomeSettings({
                   checked={dontAsk}
                   onChange={(e) => setDontAsk(e.target.checked)}
                 />
-                Do not ask again
+                Do not ask again for this task
               </label>
               <div className="flex items-center gap-2 md:gap-3">
                 <button

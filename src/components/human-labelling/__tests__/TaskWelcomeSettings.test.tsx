@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import type { Organization } from "@/lib/orgs";
 import {
-  SKIP_DEFAULTS_QUESTION_KEY,
+  skipQuestionKey,
   useTaskWelcomeSettings,
   type TaskWelcomeValues,
 } from "../TaskWelcomeSettings";
@@ -170,7 +170,7 @@ it("asks about the workspace when the task differs, and Only this task leaves it
   await user.click(screen.getByRole("button", { name: "Only this task" }));
   expect(screen.queryByRole("dialog", QUESTION)).not.toBeInTheDocument();
   expect(updateOrganization).not.toHaveBeenCalled();
-  expect(localStorage.getItem(SKIP_DEFAULTS_QUESTION_KEY)).toBeNull();
+  expect(localStorage.getItem(skipQuestionKey("task-1"))).toBeNull();
 });
 
 it("closes on Escape", async () => {
@@ -227,12 +227,12 @@ it("keeps the window open when Update fails", async () => {
   expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
 });
 
-it("remembers Do not ask again and stops asking", async () => {
+it("remembers Do not ask again for this task and stops asking on it", async () => {
   const { user } = await saveNewHeading();
   await screen.findByRole("dialog", QUESTION);
-  await user.click(screen.getByLabelText("Do not ask again"));
+  await user.click(screen.getByLabelText("Do not ask again for this task"));
   await user.click(screen.getByRole("button", { name: "Only this task" }));
-  expect(localStorage.getItem(SKIP_DEFAULTS_QUESTION_KEY)).toBe("1");
+  expect(localStorage.getItem(skipQuestionKey("task-1"))).toBe("1");
 
   await user.type(heading(), " again");
   await user.click(saveButton());
@@ -249,8 +249,14 @@ it("still asks when the browser refuses to store the choice", async () => {
   });
   const { user } = await saveNewHeading();
   await screen.findByRole("dialog", QUESTION);
-  await user.click(screen.getByLabelText("Do not ask again"));
+  await user.click(screen.getByLabelText("Do not ask again for this task"));
   await user.click(screen.getByRole("button", { name: "Only this task" }));
   expect(screen.queryByRole("dialog", QUESTION)).not.toBeInTheDocument();
   jest.restoreAllMocks();
+});
+
+it("still asks on a task that has not been told to stop asking", async () => {
+  localStorage.setItem(skipQuestionKey("task-2"), "1");
+  await saveNewHeading();
+  expect(await screen.findByRole("dialog", QUESTION)).toBeInTheDocument();
 });
