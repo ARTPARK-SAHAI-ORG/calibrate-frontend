@@ -1,5 +1,6 @@
 ## December 2026
 
+- The agent Settings tab now groups Agent speaks first and Max assistant turns under a Simulations heading ([#1019](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1019))
 - The workspace settings page is now called Your workspace, its last tab is called Settings instead of General, and each tab has its own address that old links still forward to ([#1010](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1010))
 - Recordings added to speech-to-text datasets and audio in text-to-speech labelling items can now be up to 10 minutes long and 25 MB, up from 60 seconds and 5 MB ([#1012](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1012))
 - The message shown when saved provider keys cannot be read now points to Your workspace → Bring your own keys (BYOK), the name the workspace page uses ([#357](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/357))
