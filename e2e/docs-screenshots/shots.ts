@@ -445,6 +445,12 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: `/simulations/${s.simulationId}/runs/${s.voiceRunId}`,
       waitFor: text(d.personas[0].name),
     },
+    {
+      file: "simulations-voice-latency",
+      path: `/simulations/${s.simulationId}/runs/${s.voiceRunId}`,
+      action: click("Latency"),
+      waitFor: text("stt/ttft"),
+    },
 
     // stt
     {
