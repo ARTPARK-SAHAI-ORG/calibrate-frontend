@@ -159,6 +159,11 @@ describe("SettingsTabContent", () => {
       />,
     );
     expect(screen.getByText("Max assistant turns")).toBeInTheDocument();
+    const simulations = screen.getByRole("heading", { name: "Simulations" });
+    const section = simulations.parentElement!;
+    expect(section).toHaveTextContent("Agent speaks first");
+    expect(section).toHaveTextContent("Max assistant turns");
+    expect(section).not.toHaveTextContent("Enable continuous monitoring");
   });
 
   function renderScoring(overrides: Partial<TraceScoringControls> = {}) {
