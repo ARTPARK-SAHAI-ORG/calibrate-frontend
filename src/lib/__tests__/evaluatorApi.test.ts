@@ -9,6 +9,7 @@ import {
   fetchAgentEvaluators,
   addEvaluatorsToAgent,
   detachEvaluatorFromAgent,
+  saveEvaluatorTraceVariables,
   deleteEvaluator,
   deleteEvaluatorVersion,
   supportsEvaluatorVariables,
@@ -361,6 +362,53 @@ describe("fetch helpers", () => {
     );
   });
 
+  it("saveEvaluatorTraceVariables PUTs the whole map", async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(mockResponse());
+
+    await saveEvaluatorTraceVariables(
+      "agent-1",
+      "ev-3",
+      { ai_reply: "output.response" },
+      "token",
+    );
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      "http://test-backend/agents/agent-1/evaluators/ev-3/trace-variables",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          trace_variables: { ai_reply: "output.response" },
+        }),
+      }),
+    );
+  });
+
+  it("saveEvaluatorTraceVariables signs out on 401 without throwing", async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      mockResponse({ ok: false, status: 401 }),
+    );
+
+    await expect(
+      saveEvaluatorTraceVariables("agent-1", "ev-3", {}, "token"),
+    ).resolves.toBeUndefined();
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("saveEvaluatorTraceVariables throws the backend's detail", async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(
+      mockResponse({
+        ok: false,
+        status: 422,
+        headers: { "content-type": "application/json" },
+        jsonBody: { detail: "Unknown trace value" },
+      }),
+    );
+
+    await expect(
+      saveEvaluatorTraceVariables("agent-1", "ev-3", {}, "token"),
+    ).rejects.toThrow("Unknown trace value");
+  });
+
   it("deleteEvaluator DELETEs the evaluator record", async () => {
     (global.fetch as jest.Mock).mockResolvedValue(mockResponse());
 
@@ -389,9 +437,10 @@ describe("fetch helpers", () => {
 });
 
 describe("supportsEvaluatorVariables", () => {
-  it("allows variables on both LLM-judged types and no others", () => {
+  it("allows variables on the LLM-judged types and the tool call judge, and no others", () => {
     expect(supportsEvaluatorVariables("llm")).toBe(true);
     expect(supportsEvaluatorVariables("llm-general")).toBe(true);
+    expect(supportsEvaluatorVariables("tool-call")).toBe(true);
     expect(supportsEvaluatorVariables("stt")).toBe(false);
     expect(supportsEvaluatorVariables("tts")).toBe(false);
     expect(supportsEvaluatorVariables("conversation")).toBe(false);

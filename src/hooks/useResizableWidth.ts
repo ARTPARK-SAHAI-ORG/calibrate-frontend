@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { useMouseDrag } from "./useMouseDrag";
 
 /**
  * A pixel width the user can drag a handle to resize, clamped to
@@ -9,50 +10,51 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * for a panel that sits to the RIGHT of its handle, anchored to the far
  * edge (dragging right makes it narrower). Not persisted — resets to
  * `initial` on remount.
+ *
+ * `keepNeighbourAtLeast` stops the drag before the column on the other side
+ * of the handle gets narrower than that many pixels. That column is measured
+ * when the drag starts, so this works whatever the window's width.
  */
 export function useResizableWidth(
   initial: number,
   min: number,
   max: number,
   direction: "grow-right" | "grow-left" = "grow-right",
+  keepNeighbourAtLeast?: number,
 ) {
   const [width, setWidth] = useState(initial);
-  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
-  const listeners = useRef<{
-    move: (e: MouseEvent) => void;
-    up: () => void;
-  } | null>(null);
-
-  const stopDrag = useCallback(() => {
-    if (!listeners.current) return;
-    document.removeEventListener("mousemove", listeners.current.move);
-    document.removeEventListener("mouseup", listeners.current.up);
-    listeners.current = null;
-    drag.current = null;
-  }, []);
+  const beginDrag = useMouseDrag();
 
   const startDrag = useCallback(
     (e: React.MouseEvent) => {
-      e.preventDefault();
-      drag.current = { startX: e.clientX, startWidth: width };
-      const move = (ev: MouseEvent) => {
-        if (!drag.current) return;
-        const delta = ev.clientX - drag.current.startX;
+      const startX = e.clientX;
+      const handle = e.currentTarget as HTMLElement | null;
+      const [panel, neighbour] =
+        direction === "grow-right"
+          ? [handle?.previousElementSibling, handle?.nextElementSibling]
+          : [handle?.nextElementSibling, handle?.previousElementSibling];
+      const guarded = keepNeighbourAtLeast !== undefined && neighbour;
+      // The page may already show this column narrower than `width`, when
+      // the neighbour's own minimum leaves it less room. Start from what is
+      // on screen, so the first part of a drag is never spent catching up.
+      const base =
+        guarded && panel
+          ? Math.min(width, panel.getBoundingClientRect().width)
+          : width;
+      const room = guarded
+        ? neighbour.getBoundingClientRect().width - keepNeighbourAtLeast
+        : Infinity;
+      // A neighbour already below its minimum stops this column growing,
+      // but never pushes it narrower than it is.
+      const upper = Math.min(max, base + Math.max(0, room));
+      beginDrag(e, (ev) => {
+        const delta = ev.clientX - startX;
         const signed = direction === "grow-right" ? delta : -delta;
-        setWidth(
-          Math.min(max, Math.max(min, drag.current.startWidth + signed)),
-        );
-      };
-      const up = () => stopDrag();
-      listeners.current = { move, up };
-      document.addEventListener("mousemove", move);
-      document.addEventListener("mouseup", up);
+        setWidth(Math.min(upper, Math.max(min, base + signed)));
+      });
     },
-    [width, direction, min, max, stopDrag],
+    [width, direction, min, max, keepNeighbourAtLeast, beginDrag],
   );
-
-  // Drop the listeners if the component unmounts mid-drag.
-  useEffect(() => stopDrag, [stopDrag]);
 
   return { width, startDrag };
 }

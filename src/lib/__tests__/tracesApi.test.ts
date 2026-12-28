@@ -6,19 +6,24 @@ import {
   fetchTraceLabels,
   fetchTraceScores,
   fetchTraceScoringEligibility,
+  scoreTrace,
+  previewTraceVariables,
   setAgentTraceScoring,
   configWithTraceScoring,
   fetchTraceUsage,
+  fetchHasTrace,
   convertTracesToTests,
   selectAllBody,
+  traceFilterKey,
+  NO_TRACE_FACETS,
   convertTracesErrorMessage,
+  convertMissingValues,
+  fetchTraceVariableValues,
   validateApiKeyForAgent,
   traceInputTurns,
   traceScoreParams,
-  traceLabellingMetadata,
   MAX_TRACES_PAGE_SIZE,
   type TraceScoreAverage,
-  type TraceDetail,
 } from "../tracesApi";
 import { apiGet, apiPost, apiPut } from "../api";
 
@@ -58,10 +63,54 @@ describe("the conversation filter on the traces list", () => {
     expect(query(1).has("conversation_id")).toBe(false);
     expect(
       selectAllBody({ agentId: "agent-1", conversationId: "conv-1" }),
-    ).toEqual({ select_all: true, agent_id: "agent-1", conversation_id: "conv-1" });
+    ).toEqual({
+      select_all: true,
+      agent_id: "agent-1",
+      conversation_id: "conv-1",
+    });
     expect(selectAllBody({ agentId: "agent-1" })).not.toHaveProperty(
       "conversation_id",
     );
+  });
+});
+
+describe("the source and feedback filters", () => {
+  const facets = { source: "chat", feedback: "wrong" } as const;
+
+  it("reach the list, the conversations list and a select-all body", async () => {
+    mockApiGet.mockResolvedValue({ items: [], total: 0, limit: 10, offset: 0 });
+
+    await fetchTraces("tok", { limit: 10, offset: 0, agentId: "a", ...facets });
+    await fetchTraceConversations("tok", {
+      limit: 10,
+      offset: 0,
+      agentId: "a",
+      ...facets,
+    });
+
+    for (const [url] of mockApiGet.mock.calls) {
+      const query = new URLSearchParams(url.split("?")[1]);
+      expect(query.get("source")).toBe("chat");
+      expect(query.get("feedback")).toBe("wrong");
+    }
+    expect(selectAllBody({ agentId: "a", ...facets })).toEqual({
+      select_all: true,
+      agent_id: "a",
+      source: "chat",
+      feedback: "wrong",
+    });
+  });
+
+  it("are left off when set to every trace", () => {
+    expect(
+      selectAllBody({ agentId: "a", source: "all", feedback: "all" }),
+    ).toEqual({ select_all: true, agent_id: "a" });
+  });
+
+  it("change the filter key", () => {
+    const plain = traceFilterKey({ agentId: "a" });
+    expect(traceFilterKey({ agentId: "a", source: "chat" })).not.toBe(plain);
+    expect(traceFilterKey({ agentId: "a", feedback: "wrong" })).not.toBe(plain);
   });
 });
 
@@ -69,7 +118,9 @@ describe("fetchTraceConversationIds", () => {
   it("asks for the agent's conversation IDs", async () => {
     mockApiGet.mockResolvedValueOnce({ conversation_ids: ["conv a/1"] });
     mockApiGet.mockResolvedValueOnce({});
-    expect(await fetchTraceConversationIds("tok", "agent 1")).toEqual(["conv a/1"]);
+    expect(await fetchTraceConversationIds("tok", "agent 1")).toEqual([
+      "conv a/1",
+    ]);
     expect(mockApiGet).toHaveBeenCalledWith(
       "/traces/conversation-ids?agent_id=agent%201",
       "tok",
@@ -114,7 +165,9 @@ describe("fetchTraceConversations", () => {
       outputType: "all",
     });
 
-    const query = new URLSearchParams(mockApiGet.mock.calls[0][0].split("?")[1]);
+    const query = new URLSearchParams(
+      mockApiGet.mock.calls[0][0].split("?")[1],
+    );
     expect(query.has("q")).toBe(false);
     expect(query.has("output_type")).toBe(false);
     expect(query.has("labels")).toBe(false);
@@ -122,6 +175,22 @@ describe("fetchTraceConversations", () => {
 });
 
 describe("fetchTraces", () => {
+  it("stops at the given time when there is one", async () => {
+    mockApiGet.mockResolvedValue({ items: [], total: 0, limit: 1, offset: 0 });
+
+    await fetchTraces("tok", {
+      limit: 1,
+      offset: 0,
+      agentId: "ag-1",
+      createdBefore: "2026-11-04T10:00:00.000Z",
+    });
+
+    const query = new URLSearchParams(
+      mockApiGet.mock.calls[0][0].split("?")[1],
+    );
+    expect(query.get("created_before")).toBe("2026-11-04T10:00:00.000Z");
+  });
+
   it("sends limit, offset and the agent, and no search term when none is given", async () => {
     mockApiGet.mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
 
@@ -284,6 +353,23 @@ describe("fetchTraceScoringEligibility", () => {
   });
 });
 
+describe("previewTraceVariables", () => {
+  it("posts the trace and the choices to the agent's preview route", async () => {
+    const answer = { values: [] };
+    (apiPost as jest.Mock).mockResolvedValueOnce(answer);
+
+    await expect(
+      previewTraceVariables("tok", "ag 1", "t1", { a: "input" }),
+    ).resolves.toBe(answer);
+
+    expect(apiPost).toHaveBeenCalledWith(
+      "/agents/ag%201/trace-variables/preview",
+      "tok",
+      { trace_id: "t1", trace_variables: { a: "input" } },
+    );
+  });
+});
+
 describe("configWithTraceScoring", () => {
   it("keeps everything already stored, inside and outside the traces block", () => {
     expect(
@@ -340,6 +426,43 @@ describe("fetchTraceUsage", () => {
       max_scored_traces: 100,
     });
     expect(mockApiGet).toHaveBeenCalledWith("/traces/usage", "tok");
+  });
+});
+
+describe("fetchHasTrace", () => {
+  it("asks for one trace with any feedback, and says whether there is one", async () => {
+    mockApiGet.mockResolvedValue({ items: [], total: 3, limit: 1, offset: 0 });
+
+    await expect(
+      fetchHasTrace("tok", "ag-1", { feedback: "any" }),
+    ).resolves.toBe(true);
+    const query = new URLSearchParams(
+      mockApiGet.mock.calls[0][0].split("?")[1],
+    );
+    expect(query.get("agent_id")).toBe("ag-1");
+    expect(query.get("feedback")).toBe("any");
+    expect(query.get("limit")).toBe("1");
+  });
+
+  it("asks for one trace that only called a tool", async () => {
+    mockApiGet.mockResolvedValue({ items: [], total: 2, limit: 1, offset: 0 });
+
+    await expect(
+      fetchHasTrace("tok", "ag-1", { outputType: "tool_call" }),
+    ).resolves.toBe(true);
+    const query = new URLSearchParams(
+      mockApiGet.mock.calls[0][0].split("?")[1],
+    );
+    expect(query.get("output_type")).toBe("tool_call");
+    expect(query.get("feedback")).toBeNull();
+  });
+
+  it("says no when none of the agent's traces matches", async () => {
+    mockApiGet.mockResolvedValue({ items: [], total: 0, limit: 1, offset: 0 });
+
+    await expect(
+      fetchHasTrace("tok", "ag-1", { feedback: "any" }),
+    ).resolves.toBe(false);
   });
 });
 
@@ -431,6 +554,55 @@ describe("convertTracesToTests", () => {
       },
     );
     expect(result).toEqual({ created: 2, test_uuids: ["t1", "t2"] });
+  });
+
+  it("asks to skip traces missing a value only when told to", async () => {
+    mockApiPost.mockResolvedValue({ created: 1, test_uuids: ["t1"] });
+
+    await convertTracesToTests("tok", {
+      traceIds: ["a"],
+      type: "response",
+      evaluatorUuids: ["ev1"],
+      skipMissingValues: true,
+    });
+    await convertTracesToTests("tok", {
+      traceIds: ["a"],
+      type: "response",
+      evaluatorUuids: ["ev1"],
+      skipMissingValues: false,
+    });
+
+    expect(mockApiPost.mock.calls[0][2]).toEqual({
+      trace_ids: ["a"],
+      type: "response",
+      evaluators: ["ev1"],
+      skip_missing_values: true,
+    });
+    expect(mockApiPost.mock.calls[1][2]).not.toHaveProperty(
+      "skip_missing_values",
+    );
+  });
+
+  it("sends the test's name when one is given", async () => {
+    mockApiPost.mockResolvedValue({ created: 1, test_uuids: ["t1"] });
+
+    await convertTracesToTests("tok", {
+      traceIds: ["a"],
+      type: "response",
+      evaluatorUuids: ["ev1"],
+      name: "Skipped rotavirus",
+    });
+
+    expect(mockApiPost).toHaveBeenCalledWith(
+      "/traces/convert-to-tests",
+      "tok",
+      {
+        trace_ids: ["a"],
+        type: "response",
+        evaluators: ["ev1"],
+        name: "Skipped rotavirus",
+      },
+    );
   });
 
   it("shapes a general conversion the same way, with its own type", async () => {
@@ -552,6 +724,23 @@ describe("selectAllBody", () => {
     });
   });
 
+  it("carries the time the reader chose, and leaves it out when there is none", () => {
+    expect(
+      selectAllBody({
+        agentId: "ag-1",
+        createdBefore: "2026-11-04T10:00:00.000Z",
+      }),
+    ).toEqual({
+      select_all: true,
+      agent_id: "ag-1",
+      created_before: "2026-11-04T10:00:00.000Z",
+    });
+    expect(selectAllBody({ agentId: "ag-1", createdBefore: null })).toEqual({
+      select_all: true,
+      agent_id: "ag-1",
+    });
+  });
+
   it("carries the picked labels, and leaves them out when none are picked", () => {
     expect(selectAllBody({ agentId: "ag-1", labels: ["production"] })).toEqual({
       select_all: true,
@@ -625,9 +814,57 @@ describe("convertTracesToTests for every trace the list matches", () => {
   });
 });
 
+describe("fetchTraceVariableValues", () => {
+  it("asks for each trace's values for each evaluator and returns the items", async () => {
+    const items = [
+      {
+        trace_id: "t1",
+        evaluator_id: "ev1",
+        values: [{ variable: "note", source: "feedback.comment", value: null }],
+      },
+    ];
+    mockApiPost.mockResolvedValue({ items });
+
+    await expect(
+      fetchTraceVariableValues("tok", "agent 1", ["t1"], ["ev1"]),
+    ).resolves.toEqual(items);
+    expect(mockApiPost).toHaveBeenCalledWith(
+      "/agents/agent%201/trace-variables/values",
+      "tok",
+      { trace_ids: ["t1"], evaluator_ids: ["ev1"] },
+    );
+  });
+});
+
+const failure = (detail: unknown) =>
+  new Error(`Request failed: 400 - ${JSON.stringify({ detail })}`);
+
+describe("convertMissingValues", () => {
+  const missing = [
+    {
+      trace_id: "t1",
+      evaluator_id: "ev1",
+      evaluator_name: "Tone",
+      variable: "note",
+      source: "feedback.comment",
+    },
+  ];
+
+  it("reads the values a conversion was refused for", () => {
+    const error = failure({ error: "2 traces are missing values.", missing });
+    expect(convertMissingValues(error)).toEqual(missing);
+    // The window writes its own line for this, rather than the backend's.
+    expect(convertTracesErrorMessage(error)).toBeNull();
+  });
+
+  it("gives nothing back for any other failure", () => {
+    expect(convertMissingValues(new Error("network"))).toBeNull();
+    expect(convertMissingValues(failure("plain text"))).toBeNull();
+    expect(convertMissingValues(failure({ error: "x" }))).toBeNull();
+  });
+});
+
 describe("convertTracesErrorMessage", () => {
-  const failure = (detail: unknown) =>
-    new Error(`Request failed: 400 - ${JSON.stringify({ detail })}`);
 
   it("reads the messages naming the evaluators that cannot be used", () => {
     expect(
@@ -878,52 +1115,63 @@ describe("fetchTraces sorted by an evaluator", () => {
   });
 });
 
-describe("traceLabellingMetadata", () => {
-  const trace = (over: Partial<TraceDetail> = {}): TraceDetail => ({
-    uuid: "t-1",
-    agent_id: "a-1",
-    message_id: null,
-    conversation_id: null,
-    input: "hi",
-    output: { response: "hello" },
-    metadata: null,
-    labels: null,
-    created_at: "",
-    updated_at: "",
-    ...over,
+describe("traceFilterKey", () => {
+  const key = traceFilterKey;
+  const agentId = "ag-1";
+
+  it("is the same for filters left at their defaults and filters left out", () => {
+    expect(key({ agentId, q: "", ...NO_TRACE_FACETS })).toBe(key({ agentId }));
   });
 
-  it("is empty for a trace with nothing to carry", () => {
-    expect(traceLabellingMetadata(trace())).toEqual([]);
+  it("ignores the order of the score conditions", () => {
+    expect(key({ agentId, scores: { "ev-1": "failed", "ev-2": "<=2" } })).toBe(
+      key({ agentId, scores: { "ev-2": "<=2", "ev-1": "failed" } }),
+    );
   });
 
-  it("puts the trace's own entries first, then its ids and labels", () => {
-    expect(
-      traceLabellingMetadata(
-        trace({
-          metadata: [{ key: "locale", value: "hi-IN" }],
-          conversation_id: "conv-1",
-          message_id: "msg-1",
-          labels: ["prod", "hindi"],
-        }),
-      ),
-    ).toEqual([
-      { key: "locale", value: "hi-IN" },
-      { key: "conversation_id", value: "conv-1" },
-      { key: "message_id", value: "msg-1" },
-      { key: "labels", value: "prod, hindi" },
-    ]);
+  it("ignores spaces around the search and a new array of the same labels", () => {
+    expect(key({ agentId, q: "  refund " })).toBe(
+      key({ agentId, q: "refund" }),
+    );
+    expect(key({ agentId, q: "   " })).toBe(key({ agentId }));
+    expect(key({ agentId, labels: ["vip"] })).toBe(
+      key({ agentId, labels: ["vip"] }),
+    );
   });
 
-  it("drops the ids and labels when the trace's own entries fill the item", () => {
-    const full = Array.from({ length: 100 }, (_, i) => ({
-      key: `k${i}`,
-      value: "v",
-    }));
-    expect(
-      traceLabellingMetadata(
-        trace({ metadata: full, conversation_id: "c", labels: ["x"] }),
-      ),
-    ).toEqual(full);
+  it("tells apart a label holding a separator from two labels", () => {
+    for (const separator of ["\u0000", "\n", ",", '","']) {
+      expect(key({ agentId, labels: [`a${separator}b`] })).not.toBe(
+        key({ agentId, labels: ["a", "b"] }),
+      );
+    }
+  });
+
+  it.each([
+    ["agent", { agentId: "ag-2" }],
+    ["search", { agentId, q: "refund" }],
+    ["output kind", { agentId, outputType: "response" as const }],
+    ["labels", { agentId, labels: ["vip"] }],
+    ["scores", { agentId, scores: { "ev-1": "failed" } }],
+    ["conversation", { agentId, conversationId: "conv-1" }],
+  ])("changes with the %s", (_name, filters) => {
+    expect(key(filters)).not.toBe(key({ agentId }));
+  });
+
+  it("leaves out the moment the reader chose select all", () => {
+    const chosen = { agentId, createdBefore: "2026-11-04T10:00:00.000Z" };
+    expect(key(chosen)).toBe(key({ agentId }));
+    expect(key(chosen)).not.toContain("2026");
+  });
+});
+
+describe("scoreTrace", () => {
+  it("posts to the trace's score route and returns the new run", async () => {
+    mockApiPost.mockResolvedValue({ run_uuid: "run-1", status: "pending" });
+    await expect(scoreTrace("tok", "a/b")).resolves.toEqual({
+      run_uuid: "run-1",
+      status: "pending",
+    });
+    expect(mockApiPost).toHaveBeenCalledWith("/traces/a%2Fb/score", "tok", {});
   });
 });

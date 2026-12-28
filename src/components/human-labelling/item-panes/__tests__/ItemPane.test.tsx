@@ -2,13 +2,14 @@ import React from "react";
 import { render, screen } from "@/test-utils";
 import { ItemPane } from "../../AnnotationJobView";
 
-const item = (payload: Record<string, unknown>) => ({
+const item = (payload: Record<string, unknown>, is_tool_call = false) => ({
   id: 1,
   uuid: "i1",
   task_id: "task-1",
   payload,
   created_at: "2024-01-01",
   deleted_at: null,
+  is_tool_call,
 });
 
 describe("ItemPane picks the pane by task type first", () => {
@@ -33,7 +34,7 @@ describe("ItemPane picks the pane by task type first", () => {
     );
     expect(screen.getByText("Input")).toBeInTheDocument();
     expect(screen.getByText("Book me a slot in Bengaluru")).toBeInTheDocument();
-    expect(screen.getByText("book_appointment")).toBeInTheDocument();
+    expect(screen.getAllByText("book_appointment")[0]).toBeInTheDocument();
   });
 
   it("draws a next-reply tool-call item as a conversation", () => {
@@ -45,12 +46,28 @@ describe("ItemPane picks the pane by task type first", () => {
           actual_tool_calls: [
             { tool: "book_appointment", arguments: { city: "Bengaluru" } },
           ],
-        })}
+        }, true)}
         taskType="llm"
       />,
     );
     expect(screen.getByText("Book me a slot")).toBeInTheDocument();
     expect(screen.getByText("book_appointment")).toBeInTheDocument();
     expect(screen.queryByText("Input")).not.toBeInTheDocument();
+  });
+
+  it("draws an item without the tool-call flag as a next reply", () => {
+    render(
+      <ItemPane
+        item={item({
+          chat_history: [{ role: "user", content: "Hi" }],
+          agent_response: "",
+          expected_tool_calls: [{ tool: "book_train", arguments: {} }],
+          actual_tool_calls: [],
+        })}
+        taskType="llm"
+      />,
+    );
+    expect(screen.getByText("Hi")).toBeInTheDocument();
+    expect(screen.queryByText("Expected answer")).not.toBeInTheDocument();
   });
 });

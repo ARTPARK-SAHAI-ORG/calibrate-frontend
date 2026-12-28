@@ -2,9 +2,15 @@
 
 import { useState } from "react";
 import type { AnalyticsWorkspaceRow } from "@/lib/analyticsApi";
+import { Tooltip } from "@/components/Tooltip";
+import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { CARD_GROUPS, formatCost, formatCount, formatWhen } from "./format";
 
-type Key = keyof AnalyticsWorkspaceRow;
+type Key = Exclude<keyof AnalyticsWorkspaceRow, "owner">;
+
+function ownerName(owner: NonNullable<AnalyticsWorkspaceRow["owner"]>): string {
+  return `${owner.first_name} ${owner.last_name}`.trim();
+}
 
 // The same counts, labels and order as the cards above the table.
 const COLUMNS: { key: Key; label: string }[] = [
@@ -14,12 +20,13 @@ const COLUMNS: { key: Key; label: string }[] = [
   // each workspace row carries too.
   ...(CARD_GROUPS.slice(1).flatMap((group) => group.cards) as { key: Key; label: string }[]),
   { key: "last_active_at", label: "Last active" },
+  { key: "created_at", label: "Created" },
 ];
 
 function cell(row: AnalyticsWorkspaceRow, key: Key): string {
   if (key === "name") return row.name;
   if (key === "cost") return formatCost(row.cost);
-  if (key === "last_active_at") return formatWhen(row.last_active_at);
+  if (key === "last_active_at" || key === "created_at") return formatWhen(row[key] ?? null);
   return formatCount(Number(row[key] ?? 0));
 }
 
@@ -28,9 +35,10 @@ export function sortWorkspaces(
   key: Key,
   desc: boolean,
 ): AnalyticsWorkspaceRow[] {
+  const blank = key === "last_active_at" || key === "created_at" ? "" : 0;
   const sorted = [...rows].sort((a, b) => {
-    const x = a[key] ?? (key === "last_active_at" ? "" : 0);
-    const y = b[key] ?? (key === "last_active_at" ? "" : 0);
+    const x = a[key] ?? blank;
+    const y = b[key] ?? blank;
     if (typeof x === "string" && typeof y === "string") return x.localeCompare(y);
     return Number(x) - Number(y);
   });
@@ -91,7 +99,29 @@ export function WorkspacesTable({ rows }: { rows: AnalyticsWorkspaceRow[] }) {
                             : "whitespace-nowrap"
                         }`}
                       >
-                        {cell(row, col.key)}
+                        {i === 0 && row.owner ? (
+                          <Tooltip
+                            keepOpenOnClick
+                            content={
+                              <>
+                                {ownerName(row.owner) && (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span>{ownerName(row.owner)}</span>
+                                    <CopyLinkButton value={ownerName(row.owner)} label="Copy name" />
+                                  </div>
+                                )}
+                                <div className="mt-1 flex items-center justify-between gap-2">
+                                  <span>{row.owner.email}</span>
+                                  <CopyLinkButton value={row.owner.email} label="Copy email" />
+                                </div>
+                              </>
+                            }
+                          >
+                            {row.name}
+                          </Tooltip>
+                        ) : (
+                          cell(row, col.key)
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -103,7 +133,12 @@ export function WorkspacesTable({ rows }: { rows: AnalyticsWorkspaceRow[] }) {
           <div className="md:hidden space-y-3">
             {sorted.map((row) => (
               <div key={row.org_uuid} className="border rounded-xl p-4 bg-muted/10">
-                <p className="text-[14px] font-medium mb-2">{row.name}</p>
+                <p className={`text-[14px] font-medium ${row.owner ? "" : "mb-2"}`}>{row.name}</p>
+                {row.owner && (
+                  <p className="text-[12px] text-muted-foreground mb-2">
+                    {[ownerName(row.owner), row.owner.email].filter(Boolean).join(" · ")}
+                  </p>
+                )}
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
                   {COLUMNS.slice(1).map((col) => (
                     <div key={col.key}>

@@ -121,7 +121,8 @@ test.describe("Evaluators page (authenticated, real backend)", () => {
     // detail page's header delete button (confirmDelete), which navigates
     // back to the list. The heading renders the evaluator's name once the
     // fetch resolves.
-    await card.click();
+    // A corner, since the card's pills take clicks of their own.
+    await card.click({ position: { x: 4, y: 4 } });
     await expect(page).toHaveURL(workspacePath(/\/evaluators\/[0-9a-f-]+/), {
       timeout: 20000,
     });
@@ -153,7 +154,8 @@ test.describe("Evaluators page (authenticated, real backend)", () => {
     const card = await createEvaluator(page, name);
 
     // Open the detail / versioning page and confirm it loaded.
-    await card.click();
+    // A corner, since the card's pills take clicks of their own.
+    await card.click({ position: { x: 4, y: 4 } });
     await expect(page).toHaveURL(workspacePath(/\/evaluators\/[0-9a-f-]+/), {
       timeout: 20000,
     });
@@ -166,12 +168,11 @@ test.describe("Evaluators page (authenticated, real backend)", () => {
       timeout: 20000,
     });
 
-    // Open the "New version" form. The header opener now reads "Edit"; the
-    // dialog it opens still has the "New version" heading.
+    // Open the "Edit evaluator" form.
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     const dialog = page.locator(".fixed.inset-0.z-50");
     await expect(
-      dialog.getByRole("heading", { name: "New version", exact: true }),
+      dialog.getByRole("heading", { name: "Edit evaluator", exact: true }),
     ).toBeVisible();
 
     // openNewVersionDialog synchronously seeds the judge prompt, model and
@@ -195,7 +196,7 @@ test.describe("Evaluators page (authenticated, real backend)", () => {
 
     // Dialog closes and v2 joins the version list on the left.
     await expect(
-      dialog.getByRole("heading", { name: "New version", exact: true }),
+      dialog.getByRole("heading", { name: "Edit evaluator", exact: true }),
     ).toHaveCount(0, { timeout: 20000 });
     const v2 = page.getByRole("button", { name: /^v2/ });
     await expect(v2).toBeVisible({ timeout: 20000 });

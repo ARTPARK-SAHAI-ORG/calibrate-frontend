@@ -1,15 +1,36 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { missingEvaluatorMessage } from "./itemConversation";
+import { ErrorNote } from "@/components/ui";
+import React, { useEffect, useState } from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
+import { ClippedText } from "@/components/ui/ClippedText";
+import { DuplicateIconButton } from "@/components/ui/DuplicateIconButton";
+import {
+  CheckCircleIcon,
+  GearIcon,
+  InfoIcon,
+  UserIcon,
+} from "@/components/icons";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { apiClient } from "@/lib/api";
+import { evaluatorFitsItem } from "@/lib/labellingItem";
 import {
   createAnnotator,
   renameAnnotator,
   type NewAnnotator,
 } from "@/lib/annotatorApi";
+import type { LabellingDefaults, ReasoningMode } from "@/lib/orgs";
 import { AddAnnotatorDialog } from "./AddAnnotatorDialog";
+import {
+  COMMENTS_SETTING,
+  REASONING_SETTING,
+  ReasoningSelect,
+  SCORES_SETTING,
+  YesNo,
+  useLabellingDefaults,
+} from "./labellingSettings";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type Annotator = {
   uuid: string;
@@ -21,6 +42,7 @@ type TaskEvaluator = {
   name: string;
   description?: string | null;
   evaluator_type?: string | null;
+  output_type?: string | null;
 };
 
 /** Returns a new Set with `id` toggled in or out. */
@@ -46,75 +68,71 @@ function parseApiError(err: unknown, fallback: string): string {
   return err.message || fallback;
 }
 
-export type ReasoningMode = "optional" | "required" | "hidden";
-
 export type LabellingJobSettings = {
   comments_enabled: boolean;
-  reasoning_mode: ReasoningMode;
+  show_rating_scores: boolean;
+  /** One entry per label shown in the job, by evaluator id. */
+  evaluator_reasoning_modes: Record<string, ReasoningMode>;
 };
 
-/**
- * One choice out of a short list, laid out like the checkbox rows above it.
- * The fieldset names the group for screen readers and disables every option
- * in it at once.
- */
-function SettingChoice<T extends string>({
+/** min-h-8 matches the Add annotator button beside the Annotators heading, so
+ * the three headings line up. */
+function ColumnHeading({
+  icon: Icon,
+  tone,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  tone: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <h3 className="flex items-center gap-2 min-h-8 text-base font-semibold text-foreground">
+      <span
+        className={`w-7 h-7 flex items-center justify-center rounded-md ${tone}`}
+      >
+        <Icon className="w-4 h-4" />
+      </span>
+      {children}
+    </h3>
+  );
+}
+
+/** One setting of the job. The fieldset names it for screen readers and
+ * disables every option in it at once. */
+function SettingChoice({
   label,
   help,
-  name,
-  value,
-  options,
   disabled,
-  onChange,
+  children,
 }: {
   label: string;
   help: string;
-  name: string;
-  value: T;
-  options: { value: T; label: string }[];
   disabled: boolean;
-  onChange: (value: T) => void;
+  children: React.ReactNode;
 }) {
   return (
     <fieldset className="space-y-1" disabled={disabled}>
       <legend className="text-sm font-medium">{label}</legend>
-      <p className="text-xs text-muted-foreground">{help}</p>
-      <div className="pt-1">
-        {options.map((option) => (
-          <label
-            key={option.value}
-            className="flex items-center gap-3 py-1 cursor-pointer select-none"
-          >
-            <input
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={value === option.value}
-              onChange={() => onChange(option.value)}
-              className="w-4 h-4 cursor-pointer accent-foreground disabled:cursor-not-allowed disabled:opacity-50"
-            />
-            <span className="text-sm">{option.label}</span>
-          </label>
-        ))}
-      </div>
+      <p className="text-xs text-foreground/80">{help}</p>
+      <div className="pt-1">{children}</div>
     </fieldset>
   );
 }
 
 type AssignAnnotatorsDialogProps = {
+  /** The task's type, which names its items in messages. */
+  taskType?: string;
   isOpen: boolean;
   accessToken: string;
-  /** Evaluators linked to the task — the pool the job can show in labelling. */
+  /** Evaluators linked to the task, the pool the job can show in labelling. */
   evaluators: TaskEvaluator[];
-  /** True when at least one of the chosen items is answered by a tool call.
-   * Tool call correctness is then shown ticked and cannot be unticked, since
-   * such an item is always answered by it. With no such item it is not shown
-   * at all. */
+  /** True when at least one of the chosen items is a tool call, so tool call
+   * labels are offered. */
   hasToolCallItems: boolean;
-  /** True when at least one of the chosen items is answered by written text
-   * rather than a tool call. The AI-judge labels only apply to such an item,
-   * so with none chosen they are left out entirely — there is nothing for
-   * them to judge. */
+  /** True when at least one of the chosen items is answered in writing rather
+   * than by a tool call. Labels that are not tool-call labels are offered only
+   * then. */
   hasNonToolCallItems: boolean;
   onClose: () => void;
   /** The evaluators to show in the created labelling jobs. */
@@ -130,6 +148,7 @@ export function AssignAnnotatorsDialog({
   accessToken,
   evaluators,
   hasToolCallItems,
+  taskType,
   hasNonToolCallItems,
   onClose,
   onConfirm,
@@ -153,14 +172,26 @@ export function AssignAnnotatorsDialog({
   );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [commentsEnabled, setCommentsEnabled] = useState(true);
-  const [reasoningMode, setReasoningMode] = useState<ReasoningMode>("optional");
+  // Only what was picked for this job is held. Anything else reads from the
+  // workspace's defaults, so defaults that arrive late still show and never
+  // move a choice already made.
+  const { org, defaults, saving, save } = useLabellingDefaults(accessToken);
+  const [pickedComments, setPickedComments] = useState<boolean | null>(null);
+  const [pickedScores, setPickedScores] = useState<boolean | null>(null);
+  const commentsEnabled = pickedComments ?? defaults.comments_enabled;
+  const showRatingScores = pickedScores ?? defaults.show_rating_scores;
+  // Unticking a label leaves its entry here, so ticking it again brings the
+  // choice back.
+  const [reasoningModes, setReasoningModes] = useState<
+    Record<string, ReasoningMode>
+  >({});
 
   useEffect(() => {
     if (!isOpen) return;
     setPicked(new Set());
-    setCommentsEnabled(true);
-    setReasoningMode("optional");
+    setPickedComments(null);
+    setPickedScores(null);
+    setReasoningModes({});
     setSubmitError(null);
     let cancelled = false;
     const run = async () => {
@@ -182,24 +213,15 @@ export function AssignAnnotatorsDialog({
     };
   }, [isOpen, accessToken]);
 
+  // A label is offered only when an item it fits is chosen.
+  const choosableEvaluators = evaluators.filter((ev) =>
+    evaluatorFitsItem(ev.evaluator_type, true)
+      ? hasToolCallItems
+      : hasNonToolCallItems,
+  );
+
   // Start with every label picked, and re-seed if the task's labels arrive
   // (or change) while the dialog is open.
-  // Tool call correctness is never a choice. It comes with a tool-call item
-  // and is added by the backend whether or not it is ticked here, so it is
-  // shown as already on when such an item is in the selection, and left out
-  // entirely when none is.
-  const toolCallEvaluators = evaluators.filter(
-    (ev) => ev.evaluator_type === "tool-call",
-  );
-  // The AI-judge labels only apply to an item answered in writing. With no
-  // such item in the selection none of them belong in the picker at all —
-  // this is what was missing before: the full task list showed here no
-  // matter which items were actually chosen.
-  const choosableEvaluators = hasNonToolCallItems
-    ? evaluators.filter((ev) => ev.evaluator_type !== "tool-call")
-    : [];
-  const shownToolCallEvaluators = hasToolCallItems ? toolCallEvaluators : [];
-
   const evaluatorIdsKey = choosableEvaluators.map((ev) => ev.uuid).join(",");
   useEffect(() => {
     if (!isOpen) return;
@@ -288,35 +310,73 @@ export function AssignAnnotatorsDialog({
   const toggleEvaluator = (id: string) =>
     setPickedEvaluators((prev) => toggleInSet(prev, id));
 
-  // A task with no labels at all can still be assigned; one with labels needs
-  // at least one picked.
-  const evaluatorSelectionValid =
-    choosableEvaluators.length === 0 || pickedEvaluators.size > 0;
+  // What gets a reasoning choice is what the job will show, in the order the
+  // labels sit on screen. This does not depend on showEvaluatorChoice: a job
+  // with one label has no Labels column, and that label is still in here.
+  const shownLabels = choosableEvaluators.filter((ev) =>
+    pickedEvaluators.has(ev.uuid),
+  );
+
+  // Each kind of chosen item needs at least one label that fits it, when the
+  // task has one to offer.
+  const kindsMissingLabel = [
+    { isToolCall: true, chosen: hasToolCallItems },
+    { isToolCall: false, chosen: hasNonToolCallItems },
+  ].filter(
+    ({ isToolCall, chosen }) =>
+      chosen &&
+      choosableEvaluators.some((ev) =>
+        evaluatorFitsItem(ev.evaluator_type, isToolCall),
+      ) &&
+      !shownLabels.some((ev) =>
+        evaluatorFitsItem(ev.evaluator_type, isToolCall),
+      ),
+  );
+  const evaluatorSelectionValid = kindsMissingLabel.length === 0;
+  const missingLabelMessage =
+    kindsMissingLabel.length === 1 && hasToolCallItems && hasNonToolCallItems
+      ? missingEvaluatorMessage(kindsMissingLabel[0].isToolCall, taskType)
+      : "Select at least one evaluator";
   const allEvaluatorsPicked =
     choosableEvaluators.length > 0 &&
     pickedEvaluators.size === choosableEvaluators.length;
 
   // Only worth showing the column when there is more than one label on
-  // screen in total (choosable ones plus the locked tool-call one). With
-  // just one — a single choosable label, or only the tool-call label because
-  // every chosen item is a tool call — there is nothing to weigh, so the
-  // column is left out, same as the original one-label rule.
-  const totalShownLabels =
-    choosableEvaluators.length + shownToolCallEvaluators.length;
-  const showEvaluatorChoice = totalShownLabels > 1;
+  // screen in total. With just one there is nothing to weigh.
+  const showEvaluatorChoice = choosableEvaluators.length > 1;
+
+  const reasoningModeOf = (id: string) =>
+    reasoningModes[id] ?? defaults.reasoning_mode;
+
+  // Which defaults this job's settings differ from. The defaults hold one
+  // reasoning choice for every label, so labels that do not share one have
+  // nothing to save there.
+  const hasRatingLabel = shownLabels.some((ev) => ev.output_type === "rating");
+  const modes = new Set(shownLabels.map((ev) => reasoningModeOf(ev.uuid)));
+  const [onlyMode] = modes;
+  const newDefaults: Partial<LabellingDefaults> = {};
+  if (commentsEnabled !== defaults.comments_enabled)
+    newDefaults.comments_enabled = commentsEnabled;
+  if (hasRatingLabel && showRatingScores !== defaults.show_rating_scores)
+    newDefaults.show_rating_scores = showRatingScores;
+  if (modes.size === 1 && onlyMode !== defaults.reasoning_mode)
+    newDefaults.reasoning_mode = onlyMode;
+  const differsFromDefaults =
+    org !== undefined && Object.keys(newDefaults).length > 0;
+  const settingsLocked = submitting || saving !== null;
 
   const handleConfirm = async () => {
     if (picked.size === 0 || !evaluatorSelectionValid || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const evaluatorIds = [
-        ...pickedEvaluators,
-        ...shownToolCallEvaluators.map((ev) => ev.uuid),
-      ];
+      const evaluatorIds = [...pickedEvaluators];
       await onConfirm(Array.from(picked), evaluatorIds, {
         comments_enabled: commentsEnabled,
-        reasoning_mode: reasoningMode,
+        show_rating_scores: showRatingScores,
+        evaluator_reasoning_modes: Object.fromEntries(
+          evaluatorIds.map((id) => [id, reasoningModeOf(id)]),
+        ),
       });
     } catch (err) {
       setSubmitError(parseApiError(err, "Failed to create jobs"));
@@ -333,8 +393,8 @@ export function AssignAnnotatorsDialog({
       }}
     >
       <div
-        className={`bg-background border border-border rounded-xl shadow-2xl w-full flex flex-col max-h-[90vh] ${
-          showEvaluatorChoice ? "max-w-6xl" : "max-w-4xl"
+        className={`bg-background border border-border rounded-xl shadow-2xl w-full flex flex-col max-h-[92vh] ${noAnnotators ? "" : "md:h-[92vh]"} ${
+          showEvaluatorChoice ? "max-w-[92rem]" : "max-w-6xl"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -365,9 +425,9 @@ export function AssignAnnotatorsDialog({
             </svg>
           </button>
         </div>
-        <div className="p-4 md:p-6 overflow-y-auto">
+        <div className="p-4 md:p-6 overflow-y-auto flex-1 min-h-0">
           <div
-            className={`grid grid-cols-1 gap-x-10 gap-y-4 ${
+            className={`grid grid-cols-1 md:h-full md:grid-rows-[minmax(0,1fr)] gap-x-10 gap-y-4 ${
               showEvaluatorChoice ? "md:grid-cols-3" : "md:grid-cols-2"
             }`}
           >
@@ -377,9 +437,12 @@ export function AssignAnnotatorsDialog({
               }`}
             >
               <div className="flex items-center justify-between gap-3">
-                <p className="text-xs font-medium text-muted-foreground">
+                <ColumnHeading
+                  icon={UserIcon}
+                  tone="bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                >
                   Annotators
-                </p>
+                </ColumnHeading>
                 {/* With none yet the button sits in the placeholder below. */}
                 {!noAnnotators && (
                   <button
@@ -402,7 +465,7 @@ export function AssignAnnotatorsDialog({
                   placeholder="Search annotators"
                 />
               )}
-              <div className="space-y-2 overflow-y-auto pr-1 max-h-[55vh]">
+              <div className="space-y-2 overflow-y-auto pr-1 max-h-[60vh] md:max-h-none md:flex-1 min-h-0">
                 {loading ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <svg
@@ -432,19 +495,15 @@ export function AssignAnnotatorsDialog({
                   <>
                     {visible.length > 1 && (
                       <label className="flex items-center gap-3 px-3 py-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
+                        <CheckboxInput
                           checked={allPicked}
-                          ref={(el) => {
-                            if (el) el.indeterminate = somePicked;
-                          }}
+                          partial={somePicked}
                           onChange={toggleSelectAll}
                           aria-label={
                             picked.size > 0
                               ? "Unselect all annotators"
                               : "Select all annotators"
                           }
-                          className="w-4 h-4 cursor-pointer accent-foreground"
                         />
                         <span className="text-xs font-medium text-muted-foreground">
                           {picked.size > 0 ? "Unselect all" : "Select all"}
@@ -527,14 +586,16 @@ export function AssignAnnotatorsDialog({
                       ) : (
                         <div
                           key={a.uuid}
-                          className="flex items-center gap-3 px-3 py-2 rounded-md border border-border hover:bg-muted/30 transition-colors"
+                          className={`flex items-center gap-3 px-3 py-2 rounded-md border transition-colors ${
+                            picked.has(a.uuid)
+                              ? "border-blue-500/40 bg-blue-500/5"
+                              : "border-border hover:bg-muted/30"
+                          }`}
                         >
                           <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
-                            <input
-                              type="checkbox"
+                            <CheckboxInput
                               checked={picked.has(a.uuid)}
                               onChange={() => toggle(a.uuid)}
-                              className="w-4 h-4 cursor-pointer accent-foreground"
                             />
                             <span className="text-sm font-medium truncate">
                               {a.name}
@@ -591,22 +652,25 @@ export function AssignAnnotatorsDialog({
 
             {showEvaluatorChoice && (
               <div className="space-y-2 flex flex-col min-h-0">
-                <p className="text-xs font-medium text-muted-foreground">
+                <ColumnHeading
+                  icon={CheckCircleIcon}
+                  tone="bg-violet-500/10 text-violet-600 dark:text-violet-400"
+                >
                   Labels
-                </p>
-                <p className="text-xs text-muted-foreground">
+                </ColumnHeading>
+                <p className="text-xs text-foreground/80">
                   Pick one or more labels to show in the labelling jobs created
                 </p>
+                {!evaluatorSelectionValid && (
+                  <ErrorNote>{missingLabelMessage}</ErrorNote>
+                )}
                 {choosableEvaluators.length > 1 && (
                   <label className="flex items-center gap-3 px-3 py-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={allEvaluatorsPicked}
-                      ref={(el) => {
-                        if (el)
-                          el.indeterminate =
-                            pickedEvaluators.size > 0 && !allEvaluatorsPicked;
-                      }}
+                      partial={
+                        pickedEvaluators.size > 0 && !allEvaluatorsPicked
+                      }
                       onChange={() =>
                         setPickedEvaluators(
                           pickedEvaluators.size > 0
@@ -619,7 +683,6 @@ export function AssignAnnotatorsDialog({
                           ? "Unselect all labels"
                           : "Select all labels"
                       }
-                      className="w-4 h-4 cursor-pointer accent-foreground"
                     />
                     <span className="text-xs font-medium text-muted-foreground">
                       {pickedEvaluators.size > 0
@@ -628,22 +691,22 @@ export function AssignAnnotatorsDialog({
                     </span>
                   </label>
                 )}
-                <div className="grid grid-cols-1 gap-2 overflow-y-auto pr-1 max-h-[50vh]">
+                <div className="grid grid-cols-1 content-start gap-2 overflow-y-auto pr-1 max-h-[50vh] md:max-h-none md:flex-1 min-h-0">
                   {choosableEvaluators.map((ev) => {
                     const checked = pickedEvaluators.has(ev.uuid);
                     return (
                       <label
                         key={ev.uuid}
-                        className="flex items-start gap-3 px-3 py-2 rounded-md border border-border hover:bg-muted/30 transition-colors cursor-pointer"
+                        className={`flex items-start gap-3 px-3 py-2 rounded-md border transition-colors cursor-pointer ${
+                          checked
+                            ? "border-violet-500/40 bg-violet-500/5"
+                            : "border-border hover:bg-muted/30"
+                        }`}
                       >
-                        <span className="flex h-5 items-center flex-shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleEvaluator(ev.uuid)}
-                            className="w-4 h-4 accent-foreground cursor-pointer"
-                          />
-                        </span>
+                        <CheckboxInput
+                          checked={checked}
+                          onChange={() => toggleEvaluator(ev.uuid)}
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-medium truncate">
                             {ev.name}
@@ -657,71 +720,95 @@ export function AssignAnnotatorsDialog({
                       </label>
                     );
                   })}
-                  {/* Always on, never a choice: a tool-call item is answered
-                      by this one and the backend adds it either way. */}
-                  {shownToolCallEvaluators.map((ev) => (
-                    <div
-                      key={ev.uuid}
-                      className="flex items-start gap-3 px-3 py-2 rounded-md border border-border bg-muted/30"
-                    >
-                      <span className="flex h-5 items-center flex-shrink-0">
-                        <input
-                          type="checkbox"
-                          checked
-                          disabled
-                          readOnly
-                          aria-label={`${ev.name} is always included`}
-                          className="w-4 h-4 accent-foreground cursor-not-allowed"
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium truncate">
-                          {ev.name}
-                        </div>
-                        {ev.description && (
-                          <div className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
-                            {ev.description}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
                 </div>
               </div>
             )}
 
             {/* Always its own column, beside annotators (and labels, when
                 the task has more than one label to pick between). */}
-            <div className="space-y-4 flex flex-col min-h-0">
-              <p className="text-xs font-medium text-muted-foreground">
+            <div className="space-y-4 flex flex-col min-h-0 md:overflow-y-auto pr-1">
+              <ColumnHeading
+                icon={GearIcon}
+                tone="bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              >
                 Settings
-              </p>
+              </ColumnHeading>
               <div className="space-y-5">
-                <SettingChoice
-                  label="Comments on each item"
-                  help="The box where annotators write notes about an item."
-                  name="comments-on-each-item"
-                  value={commentsEnabled ? "show" : "hide"}
-                  options={[
-                    { value: "show", label: "Show" },
-                    { value: "hide", label: "Do not show" },
-                  ]}
-                  disabled={submitting}
-                  onChange={(v) => setCommentsEnabled(v === "show")}
-                />
-                <SettingChoice<ReasoningMode>
-                  label="Reasoning on each label"
-                  help="The box where annotators explain the score they gave."
-                  name="reasoning-on-each-label"
-                  value={reasoningMode}
-                  options={[
-                    { value: "optional", label: "Optional" },
-                    { value: "required", label: "Required" },
-                    { value: "hidden", label: "Do not show" },
-                  ]}
-                  disabled={submitting}
-                  onChange={setReasoningMode}
-                />
+                <SettingChoice {...COMMENTS_SETTING} disabled={settingsLocked}>
+                  <YesNo
+                    name="comments-on-each-item"
+                    value={commentsEnabled}
+                    onChange={setPickedComments}
+                  />
+                </SettingChoice>
+                {hasRatingLabel && (
+                  <SettingChoice {...SCORES_SETTING} disabled={settingsLocked}>
+                    <YesNo
+                      name="rating-scores"
+                      value={showRatingScores}
+                      onChange={setPickedScores}
+                    />
+                  </SettingChoice>
+                )}
+                {shownLabels.length > 0 && (
+                  // min-w-0: a fieldset refuses to shrink below its content
+                  // by default, and a long name would never get cut off.
+                  <fieldset
+                    className="space-y-1 min-w-0"
+                    disabled={settingsLocked}
+                  >
+                    <legend className="text-sm font-medium">
+                      {REASONING_SETTING.label}
+                    </legend>
+                    <p className="text-xs text-foreground/80">
+                      {REASONING_SETTING.help}. Set this separately for each
+                      label.
+                    </p>
+                    {/* The small padding keeps each dropdown's focus ring from
+                        being cut off by the scrolling. */}
+                    <div className="space-y-2 overflow-y-auto pt-1 pb-0.5 pl-0.5 pr-1 max-h-[50vh] md:max-h-none md:overflow-visible">
+                      {shownLabels.map((ev) => (
+                        <div key={ev.uuid} className="flex items-center gap-3">
+                          <div className="flex-1 min-w-0">
+                            <ClippedText
+                              text={ev.name}
+                              className="block text-sm truncate"
+                            />
+                          </div>
+                          <ReasoningSelect
+                            aria-label={`Reasoning on ${ev.name}`}
+                            value={reasoningModeOf(ev.uuid)}
+                            onChange={(mode) =>
+                              setReasoningModes((prev) => ({
+                                ...prev,
+                                [ev.uuid]: mode,
+                              }))
+                            }
+                          />
+                          {shownLabels.length > 1 && (
+                            <DuplicateIconButton
+                              tooltip="Copy to all labels"
+                              ariaLabel={`Copy the ${ev.name} choice to all labels`}
+                              tooltipPassThrough
+                              disabled={settingsLocked}
+                              className="shrink-0"
+                              onClick={() =>
+                                setReasoningModes(
+                                  Object.fromEntries(
+                                    choosableEvaluators.map((other) => [
+                                      other.uuid,
+                                      reasoningModeOf(ev.uuid),
+                                    ]),
+                                  ),
+                                )
+                              }
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
               </div>
             </div>
           </div>
@@ -730,6 +817,23 @@ export function AssignAnnotatorsDialog({
             <p className="text-sm text-red-500 mt-3">{submitError}</p>
           )}
         </div>
+        {differsFromDefaults && (
+          <div className="mx-4 md:mx-6 mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-blue-300 dark:border-blue-500/40 bg-blue-100 dark:bg-blue-500/15 text-blue-900 dark:text-blue-200 py-3 pl-4 pr-3">
+            <InfoIcon className="w-5 h-5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <p className="flex-1 min-w-48 text-[15px] font-semibold">
+              Do you want to update the default settings for all labelling jobs
+              to match these settings?
+            </p>
+            <button
+              type="button"
+              onClick={() => save(newDefaults)}
+              disabled={settingsLocked}
+              className="h-10 px-4 rounded-md text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? "Updating..." : "Update"}
+            </button>
+          </div>
+        )}
         <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-3">
           <button
             onClick={onClose}

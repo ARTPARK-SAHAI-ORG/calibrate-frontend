@@ -13,7 +13,6 @@ jest.mock("../../../hooks", () => ({
       },
     ],
   }),
-  findModelInProviders: () => ({ id: "gpt-4", name: "GPT-4" }),
 }));
 
 jest.mock("../../../lib/reportError", () => ({
@@ -34,6 +33,7 @@ jest.mock("../CreateEvaluatorSidebar", () => ({
     systemPrompt,
     createNameError,
     nameInputRef,
+    judgeModel,
   }: {
     isOpen: boolean;
     onCreate: () => void;
@@ -43,10 +43,12 @@ jest.mock("../CreateEvaluatorSidebar", () => ({
     systemPrompt: string;
     createNameError: string | null;
     nameInputRef?: React.RefObject<HTMLInputElement | null>;
+    judgeModel: { id: string; name: string } | null;
   }) =>
     isOpen ? (
       <div data-testid="create-sidebar">
         <span data-testid="prompt-field">{systemPrompt}</span>
+        <span data-testid="judge-model">{judgeModel?.name}</span>
         <input
           aria-label="Name"
           ref={nameInputRef}
@@ -125,7 +127,7 @@ describe("CreateEvaluatorFlow", () => {
         onClose={jest.fn()}
         existingEvaluators={[]}
         onCreated={jest.fn()}
-        useCaseGroups={["conversation"]}
+        useCaseTypes={["llm", "conversation"]}
       />,
     );
 
@@ -147,7 +149,7 @@ describe("CreateEvaluatorFlow", () => {
         onClose={onClose}
         existingEvaluators={[]}
         onCreated={jest.fn()}
-        useCaseGroups={["conversation"]}
+        useCaseTypes={["llm", "conversation"]}
       />,
     );
 
@@ -166,7 +168,6 @@ describe("CreateEvaluatorFlow", () => {
         onClose={onClose}
         existingEvaluators={[]}
         onCreated={onCreated}
-        useCaseGroups={["conversation"]}
         useCaseTypes={["llm"]}
       />,
     );
@@ -177,11 +178,6 @@ describe("CreateEvaluatorFlow", () => {
     ).not.toBeInTheDocument();
     expect(await screen.findByTestId("create-sidebar")).toBeInTheDocument();
 
-    // Nothing is created until the reader names it.
-    await user.click(screen.getByText("Submit create"));
-    expect(onCreated).not.toHaveBeenCalled();
-
-    await user.type(screen.getByLabelText("Name"), "Refund policy");
     await user.click(screen.getByText("Submit create"));
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
@@ -193,26 +189,197 @@ describe("CreateEvaluatorFlow", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("leaves the name empty for the reader to fill in", async () => {
+  it("creates a tool call evaluator from the tool-call default prompt", async () => {
+    const user = setupUser();
+    const onCreated = jest.fn();
+
+    render(
+      <CreateEvaluatorFlow
+        open
+        onClose={jest.fn()}
+        existingEvaluators={[]}
+        onCreated={onCreated}
+        useCaseTypes={["tool-call"]}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-field")).toHaveTextContent(
+        "Judge the reply",
+      ),
+    );
+    const fetchMock = global.fetch as jest.Mock;
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes("/evaluators/default-prompt?purpose=tool-call"),
+      ),
+    ).toBe(true);
+
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Right tool");
+    await user.click(screen.getByText("Submit create"));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/evaluators") && init?.method === "POST",
+    );
+    const body = JSON.parse(post![1].body as string);
+    expect(body.evaluator_type).toBe("tool-call");
+    expect(body.data_type).toBe("text");
+  });
+
+  it.each([
+    ["a conversation agent", ["llm", "tool-call"]],
+    ["a basic agent", ["llm-general", "tool-call"]],
+  ] as const)(
+    "offers Tool call in the picker for %s",
+    async (_label, types) => {
+      const user = setupUser();
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={jest.fn()}
+          useCaseTypes={[...types]}
+        />,
+      );
+
+      expect(screen.getByText("What is this evaluator for?")).toBeInTheDocument();
+      await user.click(screen.getByText("The tool calls"));
+      await user.click(screen.getByRole("button", { name: "Continue" }));
+
+      expect(await screen.findByTestId("create-sidebar")).toBeInTheDocument();
+      const fetchMock = global.fetch as jest.Mock;
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(([url]) =>
+            String(url).includes("default-prompt?purpose=tool-call"),
+          ),
+        ).toBe(true),
+      );
+    },
+  );
+
+  it("offers Tool call when every use case is on offer", async () => {
+    const user = setupUser();
     render(
       <CreateEvaluatorFlow
         open
         onClose={jest.fn()}
         existingEvaluators={[]}
         onCreated={jest.fn()}
-        useCaseGroups={["conversation"]}
+      />,
+    );
+
+    await user.click(screen.getByText("Text"));
+    await user.click(screen.getByText("Conversation"));
+    await user.click(screen.getByText("The tool calls"));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByTestId("create-sidebar")).toBeInTheDocument();
+  });
+
+  it("opens with a name that says what the evaluator judges, numbered past names already taken", async () => {
+    render(
+      <CreateEvaluatorFlow
+        open
+        onClose={jest.fn()}
+        existingEvaluators={[{ name: "New conversation reply evaluator" }]}
+        onCreated={jest.fn()}
         useCaseTypes={["llm"]}
       />,
     );
 
-    // The judge prompt is still filled in from the default for this use case.
     await waitFor(() =>
       expect(screen.getByTestId("prompt-field")).toHaveTextContent(
         "Judge the reply",
       ),
     );
-    // The name the backend suggests is not put in the box.
-    expect(screen.getByLabelText("Name")).toHaveValue("");
+    // The name the backend suggests is not used.
+    expect(screen.getByLabelText("Name")).toHaveValue(
+      "New conversation reply evaluator 2",
+    );
+  });
+
+  it.each([
+    ["Conversation", "New conversation tool call evaluator"],
+    ["Basic", "New basic tool call evaluator"],
+  ])(
+    "names a tool call evaluator after the %s answer, and posts that name",
+    async (agentKind, expected) => {
+      const user = setupUser();
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={jest.fn()}
+        />,
+      );
+
+      await user.click(screen.getByText("Text"));
+      await user.click(screen.getByText(agentKind));
+      await user.click(screen.getByText("The tool calls"));
+      await user.click(screen.getByRole("button", { name: "Continue" }));
+      expect(await screen.findByLabelText("Name")).toHaveValue(expected);
+
+      await user.click(screen.getByText("Submit create"));
+      const fetchMock = global.fetch as jest.Mock;
+      await waitFor(() => {
+        const post = fetchMock.mock.calls.find(
+          ([url, init]) =>
+            String(url).endsWith("/evaluators") && init?.method === "POST",
+        );
+        expect(JSON.parse(post![1].body as string).name).toBe(expected);
+      });
+    },
+  );
+
+  it("names the evaluator after the answer picked, and posts that name", async () => {
+    const user = setupUser();
+    render(
+      <CreateEvaluatorFlow
+        open
+        onClose={jest.fn()}
+        existingEvaluators={[]}
+        onCreated={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByText("Voice"));
+    await user.click(screen.getByText("Speech to Text"));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue(
+      "New speech to text evaluator",
+    );
+
+    await user.click(screen.getByText("Submit create"));
+    const fetchMock = global.fetch as jest.Mock;
+    await waitFor(() => {
+      const post = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url).endsWith("/evaluators") && init?.method === "POST",
+      );
+      expect(JSON.parse(post![1].body as string).name).toBe(
+        "New speech to text evaluator",
+      );
+    });
+  });
+
+  it("keeps a tool call evaluator's name plain when the agent kind was never asked", async () => {
+    render(
+      <CreateEvaluatorFlow
+        open
+        onClose={jest.fn()}
+        existingEvaluators={[]}
+        onCreated={jest.fn()}
+        useCaseTypes={["tool-call"]}
+      />,
+    );
+    expect(await screen.findByLabelText("Name")).toHaveValue(
+      "New tool call evaluator",
+    );
   });
 
   it("says the name is needed and puts the cursor back on the box", async () => {
@@ -225,12 +392,12 @@ describe("CreateEvaluatorFlow", () => {
         onClose={jest.fn()}
         existingEvaluators={[]}
         onCreated={onCreated}
-        useCaseGroups={["conversation"]}
         useCaseTypes={["llm"]}
       />,
     );
 
     expect(await screen.findByTestId("create-sidebar")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Name"));
     await user.click(screen.getByText("Submit create"));
 
     expect(await screen.findByText("Name is required")).toBeInTheDocument();
@@ -309,6 +476,10 @@ describe("CreateEvaluatorFlow", () => {
         />,
       );
 
+      // The copy shows the model's name from the model list, and saves its id.
+      expect(await screen.findByTestId("judge-model")).toHaveTextContent(
+        "GPT-4",
+      );
       await user.click(await screen.findByText("Submit create"));
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
@@ -324,7 +495,7 @@ describe("CreateEvaluatorFlow", () => {
       });
     });
 
-    it("carries a binary source's labels and variable descriptions into the copy", async () => {
+    it("carries a binary source's labels, order, colours and variable descriptions into the copy", async () => {
       const user = setupUser();
       const onCreated = jest.fn();
       const binarySource: EvaluatorDetail = {
@@ -335,9 +506,9 @@ describe("CreateEvaluatorFlow", () => {
             system_prompt: "Was the reply polite to {{caller}}?",
             variables: [{ name: "caller", description: "Who called" }],
             output_config: {
-              // The false row first, to check the copy puts true first.
+              // The false row first, to check the copy keeps that order.
               scale: [
-                { value: false, name: "Rude" },
+                { value: false, name: "Rude", color: "purple" },
                 { value: true, name: "Polite", description: "Greets them" },
               ],
             },
@@ -362,11 +533,45 @@ describe("CreateEvaluatorFlow", () => {
         variables: [{ name: "caller", description: "Who called" }],
         output_config: {
           scale: [
+            { value: false, name: "Rude", color: "purple" },
             { value: true, name: "Polite", description: "Greets them" },
-            { value: false, name: "Rude" },
           ],
         },
       });
+    });
+
+    it("keeps a tool call evaluator's variables, so a trace can fill them", async () => {
+      const user = setupUser();
+      const onCreated = jest.fn();
+      const toolCallSource: EvaluatorDetail = {
+        ...source,
+        evaluator_type: "tool-call",
+        versions: [
+          {
+            ...source.versions![0],
+            system_prompt: "Is {{gt_diagnosis}} in the top 5?",
+            variables: [{ name: "gt_diagnosis", description: "The doctor's diagnosis" }],
+          },
+        ],
+      };
+
+      render(
+        <CreateEvaluatorFlow
+          open
+          onClose={jest.fn()}
+          existingEvaluators={[]}
+          onCreated={onCreated}
+          duplicateOf={toolCallSource}
+        />,
+      );
+
+      await user.click(await screen.findByText("Submit create"));
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+      expect(postBody().evaluator_type).toBe("tool-call");
+      expect(postBody().version.variables).toEqual([
+        { name: "gt_diagnosis", description: "The doctor's diagnosis" },
+      ]);
     });
 
     it("carries a rating source's scale rows into the copy", async () => {

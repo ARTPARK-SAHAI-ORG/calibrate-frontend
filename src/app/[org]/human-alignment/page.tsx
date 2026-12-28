@@ -1,47 +1,60 @@
 "use client";
 
 import {
+  Fragment,
   Suspense,
   useEffect,
   useState,
   useCallback,
-  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Link, replaceUrl, useRouter, useSearchParams } from "@/lib/nav";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { AppLayout } from "@/components/AppLayout";
-// The chart above already has a `Tooltip` of its own, so the app's hover text
-// comes in under a second name.
-import { Tooltip as HoverText } from "@/components/Tooltip";
+import { TabRow } from "@/components/ui/TabRow";
+import { Tooltip } from "@/components/Tooltip";
 import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog";
 import { EvaluatorTypePill } from "@/components/EvaluatorPills";
 import { EvaluatorPillList } from "@/components/EvaluatorPillList";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { AddAnnotatorDialog } from "@/components/human-labelling/AddAnnotatorDialog";
 import { CreateLabellingTaskDialog } from "@/components/human-labelling/CreateLabellingTaskDialog";
+import { LabellingDefaultsSection } from "@/components/human-labelling/LabellingDefaultsSection";
 import { EmptyState } from "@/components/ui/LoadingState";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
 import { useAccessToken } from "@/hooks";
-import { useIsNameClipped } from "@/hooks/useIsNameClipped";
+import { useBulkDeletion } from "@/hooks/useBulkDeletion";
+import { DeleteIconButton } from "@/components/ui";
+import { SelectCheckbox } from "@/components/ui/SelectCheckbox";
+import { toast } from "sonner";
+import { JobBulkDeleteBar } from "@/components/eval-jobs/JobDeleteControls";
 import { createAnnotator, renameAnnotator } from "@/lib/annotatorApi";
 import { apiClient, unwrapList } from "@/lib/api";
 import { useSidebarState } from "@/lib/sidebar";
 import { taskOptionsWithAgreement } from "./taskOptions";
-import { parseBackendTime } from "@/lib/relativeTime";
+import {
+  ANSWER_KINDS,
+  formatAgreement,
+  kappaForKind,
+  type AnswerKind,
+  type KappaByKindFields,
+} from "@/lib/agreementKappa";
+import {
+  KappaCell,
+  KappaInfoIcon,
+} from "@/components/human-labelling/KappaCell";
+import {
+  AgreementOverviewSection,
+  DASH,
+} from "@/components/human-labelling/AgreementOverviewTable";
+import {
+  hasAgreementData,
+  type TaskAgreementResponse,
+} from "@/lib/taskOverviewData";
 
-type Tab = "overview" | "tasks" | "annotators";
+type Tab = "overview" | "tasks" | "annotators" | "settings";
 
-type Annotator = {
+type Annotator = KappaByKindFields & {
   uuid: string;
   name: string;
   created_at?: string;
@@ -91,67 +104,36 @@ type LabellingTask = {
   evaluators?: LabellingTaskEvaluator[];
   /**
    * True when the task has at least one comparable pair (human-human or any
-   * human-evaluator). All-time / unfiltered — independent of `bucket`/`days`.
+   * human-evaluator). All-time and unfiltered.
    * Used to filter the Overview task-selector dropdown.
    */
   has_agreement?: boolean;
 };
 
-type SortDirection = "asc" | "desc";
-
-type AgreementSeriesPoint = {
-  bucket_start: string;
-  bucket_end: string;
-  agreement: number | null;
-  pair_count: number;
-};
-
-type AgreementBlock = {
-  current: number | null;
-  pair_count: number;
-  series: AgreementSeriesPoint[];
-};
-
-type EvaluatorAgreementBlock = AgreementBlock & {
-  evaluator_id: string;
-  name: string;
-};
-
-type AgreementResponse = {
-  bucket: string;
-  days: number;
-  task_id?: string;
-  human_human: AgreementBlock;
-  evaluators: EvaluatorAgreementBlock[];
-};
-
-type Bucket = "week" | "month" | "year";
-
 const ALL_TASKS = "all";
 
 const taskHref = (uuid: string) => `/human-alignment/tasks/${uuid}`;
-const DEFAULT_BUCKET: Bucket = "month";
-const DEFAULT_DAYS = 180;
 
-function agreementColor(fraction: number | null | undefined): string {
-  if (fraction == null) return "";
-  const pct = fraction * 100;
-  if (pct >= 75) return "text-green-600 dark:text-green-400";
-  if (pct <= 50) return "text-red-600 dark:text-red-400";
-  return "text-yellow-600 dark:text-yellow-400";
-}
+const TABS: Tab[] = ["overview", "tasks", "annotators", "settings"];
 
-function formatBucketLabel(iso: string, bucket: Bucket): string {
-  const d = parseBackendTime(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  if (bucket === "year") return d.getUTCFullYear().toString();
-  return d.toLocaleString("en-US", {
-    month: "short",
-    timeZone: "UTC",
-  });
-}
+const pluralCount = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
 
-const TABS: Tab[] = ["overview", "tasks", "annotators"];
+const TASK_GRID =
+  "grid grid-cols-[40px_minmax(0,1fr)_200px_100px_260px_40px] gap-4 [&>*:nth-child(4)]:pl-6 px-4";
+const ANNOTATOR_GRID =
+  "grid grid-cols-[40px_minmax(0,1fr)_80px_170px_minmax(0,1fr)_minmax(0,1fr)_88px] gap-4 px-4";
+const KIND_KAPPA_COLUMNS: Record<AnswerKind, { title: string; help: string }> =
+  {
+    binary: {
+      title: "Kappa (binary)",
+      help: "Agreement with the other annotators on binary labels, after removing what chance alone would produce. 1 is full agreement, 0 is no better than chance, below 0 is worse than chance",
+    },
+    rating: {
+      title: "Kappa (rating)",
+      help: "Agreement with the other annotators on rating-style labels, after removing what chance alone would produce. Close ratings get partial credit. 1 is full agreement, 0 is no better than chance, below 0 is worse than chance",
+    },
+  };
 
 function isTab(value: string | null): value is Tab {
   return !!value && (TABS as string[]).includes(value);
@@ -189,14 +171,6 @@ function HumanLabellingPageInner() {
     useState(false);
 
   const [addAnnotatorOpen, setAddAnnotatorOpen] = useState(false);
-  const [removeAnnotatorError, setRemoveAnnotatorError] = useState<
-    string | null
-  >(null);
-
-  const [annotatorToDelete, setAnnotatorToDelete] = useState<Annotator | null>(
-    null,
-  );
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const [editingAnnotatorUuid, setEditingAnnotatorUuid] = useState<
     string | null
@@ -207,10 +181,7 @@ function HumanLabellingPageInner() {
     null,
   );
 
-  const [taskToDelete, setTaskToDelete] = useState<LabellingTask | null>(null);
-  const [isDeletingTask, setIsDeletingTask] = useState(false);
-
-  const [agreement, setAgreement] = useState<AgreementResponse | null>(null);
+  const [agreement, setAgreement] = useState<TaskAgreementResponse | null>(null);
   const [agreementLoading, setAgreementLoading] = useState(false);
   const [agreementError, setAgreementError] = useState<string | null>(null);
   /** False until the first agreement request for the current overview session finishes (avoids empty placeholder flash). */
@@ -225,8 +196,6 @@ function HumanLabellingPageInner() {
   const sortedTasks = [...tasks].sort((a, b) => a.name.localeCompare(b.name));
 
   const [selectedTaskId, setSelectedTaskId] = useState<string>(ALL_TASKS);
-  const [bucket] = useState<Bucket>(DEFAULT_BUCKET);
-  const [days] = useState<number>(DEFAULT_DAYS);
 
   // The dropdown only lists tasks with at least one comparable pair. The task
   // list now carries an all-time `has_agreement` flag, so we filter in memory
@@ -284,12 +253,11 @@ function HumanLabellingPageInner() {
     setAgreementLoading(true);
     setAgreementError(null);
     try {
-      const query = `?bucket=${bucket}&days=${days}`;
       const endpoint =
         selectedTaskId === ALL_TASKS
-          ? `/annotation-agreement/trend${query}`
-          : `/annotation-tasks/${encodeURIComponent(selectedTaskId)}/agreement${query}`;
-      const data = await apiClient<AgreementResponse>(endpoint, accessToken);
+          ? "/annotation-agreement"
+          : `/annotation-tasks/${encodeURIComponent(selectedTaskId)}/agreement`;
+      const data = await apiClient<TaskAgreementResponse>(endpoint, accessToken);
       setAgreement(data);
     } catch (err) {
       setAgreementError(parseApiError(err, "Failed to load agreement"));
@@ -297,7 +265,7 @@ function HumanLabellingPageInner() {
       setAgreementLoading(false);
       setAgreementFetchCompleted(true);
     }
-  }, [accessToken, selectedTaskId, bucket, days]);
+  }, [accessToken, selectedTaskId]);
 
   useEffect(() => {
     if (activeTab === "overview") {
@@ -359,63 +327,56 @@ function HumanLabellingPageInner() {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!annotatorToDelete || !accessToken) return;
-    setIsDeleting(true);
-    try {
-      await apiClient<{ message: string }>(
-        `/annotators/${annotatorToDelete.uuid}`,
-        accessToken,
-        { method: "DELETE" },
-      );
-      setAnnotators((prev) =>
-        prev.filter((a) => a.uuid !== annotatorToDelete.uuid),
-      );
-      setAnnotatorToDelete(null);
-    } catch (err) {
-      setRemoveAnnotatorError(parseApiError(err, "Failed to remove annotator"));
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
-  const handleConfirmDeleteTask = async () => {
-    if (!taskToDelete || !accessToken) return;
-    setIsDeletingTask(true);
-    try {
-      await apiClient<{ message: string }>(
-        `/annotation-tasks/${taskToDelete.uuid}`,
-        accessToken,
-        { method: "DELETE" },
-      );
-      setTasks((prev) => prev.filter((t) => t.uuid !== taskToDelete.uuid));
-      setTaskToDelete(null);
-    } catch (err) {
-      setTasksError(parseApiError(err, "Failed to delete task"));
-    } finally {
-      setIsDeletingTask(false);
-    }
-  };
-
   const tasksCount = tasks.length;
   const annotatorsCount = annotators.length;
   const visibleAnnotators = annotators.filter((a) =>
     a.name.toLowerCase().includes(annotatorSearch.trim().toLowerCase()),
   );
 
-  /**
-   * Mirrors the `hasNoAgreementData` check inside <AgreementOverview/>: true
-   * when there are no human-human pairs and no evaluator pairs to show.
-   * Lifted here so we can auto-switch off the Overview tab when it would
-   * render an empty state.
-   */
-  const overviewIsEmpty =
-    !agreement ||
-    ((agreement.human_human?.current ?? null) == null &&
-      (agreement.human_human?.pair_count ?? 0) === 0 &&
-      (agreement.evaluators ?? []).every(
-        (e) => (e.current ?? null) == null && (e.pair_count ?? 0) === 0,
-      ));
+  const taskDeletion = useBulkDeletion<LabellingTask>({
+    items: sortedTasks,
+    onDeleted: (uuids) => {
+      setTasks((prev) => prev.filter((t) => !uuids.includes(t.uuid)));
+      toast.success(
+        `Deleted ${pluralCount(uuids.length, "labelling task", "labelling tasks")}`,
+      );
+    },
+    accessToken,
+    selectLabel: "Select task",
+    buildBulkRequest: (backendUrl, uuids) => ({
+      url: `${backendUrl}/annotation-tasks/bulk-delete`,
+      method: "POST",
+      body: JSON.stringify({ task_uuids: uuids }),
+    }),
+    buildSingleRequest: (backendUrl, uuid) => ({
+      url: `${backendUrl}/annotation-tasks/${uuid}`,
+      method: "DELETE",
+    }),
+  });
+  const annotatorDeletion = useBulkDeletion<Annotator>({
+    items: visibleAnnotators,
+    onDeleted: (uuids) => {
+      setAnnotators((prev) => prev.filter((a) => !uuids.includes(a.uuid)));
+      toast.success(
+        `Removed ${pluralCount(uuids.length, "annotator", "annotators")}`,
+      );
+    },
+    accessToken,
+    selectLabel: "Select annotator",
+    buildBulkRequest: (backendUrl, uuids) => ({
+      url: `${backendUrl}/annotators/bulk-delete`,
+      method: "POST",
+      body: JSON.stringify({ annotator_uuids: uuids }),
+    }),
+    buildSingleRequest: (backendUrl, uuid) => ({
+      url: `${backendUrl}/annotators/${uuid}`,
+      method: "DELETE",
+    }),
+  });
+
+  // Lets the page switch off the Overview tab when it would show only its
+  // empty state.
+  const overviewIsEmpty = !hasAgreementData(agreement);
 
   /**
    * On a fresh visit to `/human-alignment` (no explicit `?tab=...`), skip
@@ -470,42 +431,34 @@ function HumanLabellingPageInner() {
         </div>
 
         {/* Tabs */}
-        <div className="border-b border-border flex items-center gap-1">
-          {[
-            { id: "overview" as Tab, label: "Overview" },
+        <TabRow<Tab>
+          tabs={[
+            { id: "overview", label: "Overview" },
             {
-              id: "tasks" as Tab,
+              id: "tasks",
               label: tasksCount > 0 ? `Tasks (${tasksCount})` : "Tasks",
             },
             {
-              id: "annotators" as Tab,
+              id: "annotators",
               label:
                 annotatorsCount > 0
                   ? `Annotators (${annotatorsCount})`
                   : "Annotators",
             },
-          ].map((t) => (
-            <button
-              key={t.id}
-              onClick={() => handleTabChange(t.id)}
-              className={`px-3 py-2 text-sm font-medium -mb-px border-b-2 transition-colors cursor-pointer ${
-                activeTab === t.id
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+            { id: "settings", label: "Settings" },
+          ]}
+          active={activeTab}
+          onChange={handleTabChange}
+        />
 
         {/* Tab Content */}
+        {activeTab === "settings" && <LabellingDefaultsSection />}
+
         {activeTab === "overview" && (
           <AgreementOverview
             agreement={agreement}
             agreementLoading={agreementLoading || !agreementFetchCompleted}
             agreementError={agreementError}
-            bucket={bucket}
             selectedTaskId={selectedTaskId}
             onSelectTask={setSelectedTaskId}
             taskOptions={taskOptions}
@@ -566,10 +519,25 @@ function HumanLabellingPageInner() {
               }}
             />
           ) : (
-            <>
+            <div>
+              <JobBulkDeleteBar
+                count={tasksCount}
+                selectedCount={taskDeletion.selectedUuids.size}
+                onBulkDelete={taskDeletion.openBulkDeleteDialog}
+                noun={["task", "tasks"]}
+              />
+
               {/* Desktop table */}
               <div className="hidden md:block border border-border rounded-xl overflow-hidden">
-                <div className="grid grid-cols-[minmax(0,1fr)_200px_100px_260px_40px] gap-4 [&>*:nth-child(3)]:pl-6 px-4 py-2 border-b border-border bg-muted/30">
+                <div className={`${TASK_GRID} py-2 border-b border-border bg-muted/30 items-center`}>
+                  <div className="flex items-center">
+                    <SelectCheckbox
+                      checked={taskDeletion.allSelected}
+                      onToggle={taskDeletion.toggleSelectAll}
+                      disabled={!taskDeletion.hasSelectableItems}
+                      label="Select all labelling tasks"
+                    />
+                  </div>
                   <div className="text-sm font-medium text-muted-foreground">
                     Name
                   </div>
@@ -591,8 +559,11 @@ function HumanLabellingPageInner() {
                   return (
                     <div
                       key={task.uuid}
-                      className="grid grid-cols-[minmax(0,1fr)_200px_100px_260px_40px] gap-4 [&>*:nth-child(3)]:pl-6 px-4 border-b border-border last:border-b-0 hover:bg-muted/20 transition-colors items-stretch"
+                      className={`${TASK_GRID} border-b border-border last:border-b-0 hover:bg-muted/20 transition-colors items-stretch`}
                     >
+                      <div className="flex items-center">
+                        <SelectCheckbox {...taskDeletion.checkboxProps(task)} />
+                      </div>
                       <Link
                         href={taskHref(task.uuid)}
                         className="flex items-center py-3 min-w-0 cursor-pointer"
@@ -606,7 +577,10 @@ function HumanLabellingPageInner() {
                         className="flex items-center py-3 cursor-pointer"
                       >
                         {evaluatorType ? (
-                          <EvaluatorTypePill evaluatorType={evaluatorType} />
+                          <EvaluatorTypePill
+                            evaluatorType={evaluatorType}
+                            showName
+                          />
                         ) : (
                           <span className="text-sm text-muted-foreground">
                             —
@@ -626,30 +600,11 @@ function HumanLabellingPageInner() {
                         <EvaluatorPillList evaluators={evaluators} />
                       </Link>
                       <div className="flex items-center">
-                        <HoverText content="Delete task" position="top">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTaskToDelete(task);
-                            }}
-                            aria-label={`Delete ${task.name}`}
-                            className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                          >
-                            <svg
-                              className="w-4 h-4"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              strokeWidth={1.8}
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                              />
-                            </svg>
-                          </button>
-                        </HoverText>
+                        <DeleteIconButton
+                          onClick={() => taskDeletion.openDeleteDialog(task)}
+                          title="Delete task"
+                          ariaLabel={`Delete ${task.name}`}
+                        />
                       </div>
                     </div>
                   );
@@ -667,9 +622,12 @@ function HumanLabellingPageInner() {
                       key={task.uuid}
                       className="border border-border rounded-xl hover:bg-muted/20 transition-colors flex items-start"
                     >
+                      <div className="pl-4 pt-4">
+                        <SelectCheckbox {...taskDeletion.checkboxProps(task)} />
+                      </div>
                       <Link
                         href={taskHref(task.uuid)}
-                        className="flex-1 min-w-0 p-4 cursor-pointer"
+                        className="flex-1 min-w-0 p-4 pl-3 cursor-pointer"
                       >
                         <div className="flex items-center gap-2 flex-wrap mb-1">
                           <p className="text-sm font-medium text-foreground truncate">
@@ -689,41 +647,21 @@ function HumanLabellingPageInner() {
                           </div>
                         )}
                       </Link>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setTaskToDelete(task);
-                        }}
-                        aria-label={`Delete ${task.name}`}
-                        className="w-8 h-8 mt-3 mr-3 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={1.8}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                          />
-                        </svg>
-                      </button>
+                      <DeleteIconButton
+                        onClick={() => taskDeletion.openDeleteDialog(task)}
+                        title="Delete task"
+                        ariaLabel={`Delete ${task.name}`}
+                        className="mt-3 mr-3 flex-shrink-0"
+                      />
                     </div>
                   );
                 })}
               </div>
-            </>
+            </div>
           ))}
 
         {activeTab === "annotators" && (
           <div className="space-y-4">
-            {removeAnnotatorError && (
-              <p className="text-sm text-red-500">{removeAnnotatorError}</p>
-            )}
-
             {annotators.length > 0 && (
               <div className="flex flex-wrap items-center gap-3">
                 <SearchInput
@@ -732,12 +670,22 @@ function HumanLabellingPageInner() {
                   placeholder="Search annotators"
                   className="flex-1 min-w-0 max-w-md"
                 />
-                <button
-                  onClick={() => setAddAnnotatorOpen(true)}
-                  className="ml-auto h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer flex-shrink-0"
-                >
-                  Add annotator
-                </button>
+                <div className="ml-auto flex items-center gap-3">
+                  {annotatorDeletion.selectedUuids.size > 0 && (
+                    <button
+                      onClick={annotatorDeletion.openBulkDeleteDialog}
+                      className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-red-500 text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
+                    >
+                      Remove selected ({annotatorDeletion.selectedUuids.size})
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setAddAnnotatorOpen(true)}
+                    className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    Add annotator
+                  </button>
+                </div>
               </div>
             )}
 
@@ -801,6 +749,12 @@ function HumanLabellingPageInner() {
                   </p>
                 )}
 
+                {visibleAnnotators.length > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    {pluralCount(visibleAnnotators.length, "annotator", "annotators")}
+                  </p>
+                )}
+
                 {/* Desktop table */}
                 <div
                   className={`${
@@ -809,16 +763,36 @@ function HumanLabellingPageInner() {
                       : "hidden md:block"
                   } border border-border rounded-xl overflow-hidden`}
                 >
-                  <div className="grid grid-cols-[minmax(0,1fr)_120px_180px_88px] gap-4 px-4 py-2 border-b border-border bg-muted/30">
-                    <div className="text-sm font-medium text-muted-foreground">
-                      Name
+                  <div
+                    className={`${ANNOTATOR_GRID} py-2 border-b border-border bg-muted/30 items-center`}
+                  >
+                    <div className="flex items-center">
+                      <SelectCheckbox
+                        checked={annotatorDeletion.allSelected}
+                        onToggle={annotatorDeletion.toggleSelectAll}
+                        disabled={!annotatorDeletion.hasSelectableItems}
+                        label="Select all annotators"
+                      />
                     </div>
-                    <div className="text-sm font-medium text-muted-foreground">
-                      Jobs
-                    </div>
-                    <div className="text-sm font-medium text-muted-foreground">
-                      Current agreement
-                    </div>
+                    {["Name", "Jobs", "Agreement with others"].map(
+                      (heading) => (
+                        <div
+                          key={heading}
+                          className="text-sm font-medium text-muted-foreground"
+                        >
+                          {heading}
+                        </div>
+                      ),
+                    )}
+                    {ANSWER_KINDS.map((kind) => (
+                      <div
+                        key={kind}
+                        className="flex items-center gap-1 text-sm font-medium text-muted-foreground"
+                      >
+                        {KIND_KAPPA_COLUMNS[kind].title}
+                        <KappaInfoIcon content={KIND_KAPPA_COLUMNS[kind].help} />
+                      </div>
+                    ))}
                     <div />
                   </div>
                   {visibleAnnotators.map((annotator) => {
@@ -841,10 +815,15 @@ function HumanLabellingPageInner() {
                     return (
                       <div
                         key={annotator.uuid}
-                        className={`grid grid-cols-[minmax(0,1fr)_120px_180px_88px] gap-4 px-4 border-b border-border last:border-b-0 transition-colors items-stretch ${
+                        className={`${ANNOTATOR_GRID} min-h-12 border-b border-border last:border-b-0 transition-colors items-stretch ${
                           isEditing ? "bg-muted/20" : "hover:bg-muted/20"
                         }`}
                       >
+                        <div className="flex items-center">
+                          <SelectCheckbox
+                            {...annotatorDeletion.checkboxProps(annotator)}
+                          />
+                        </div>
                         {isEditing ? (
                           <div className="flex flex-col justify-center gap-1 py-3 min-w-0">
                             <input
@@ -885,15 +864,35 @@ function HumanLabellingPageInner() {
                           annotator.jobs_count ?? 0,
                         )}
                         {cell(
-                          `flex items-center py-3 text-sm font-semibold tabular-nums ${agreementColor(agreement)}`,
-                          agreement != null
-                            ? `${Math.round(agreement * 100)}%`
-                            : "—",
+                          "flex items-center py-3 text-sm font-semibold tabular-nums text-foreground",
+                          agreement != null ? (
+                            <span>{formatAgreement(agreement)}</span>
+                          ) : (
+                            DASH
+                          ),
                         )}
+                        {ANSWER_KINDS.map((kind) => {
+                          const entry = kappaForKind(
+                            annotator.kappa_by_kind,
+                            kind,
+                          );
+                          return (
+                            <Fragment key={kind}>
+                              {cell(
+                                "flex items-center py-3 text-sm font-semibold tabular-nums text-foreground whitespace-nowrap",
+                                entry ? (
+                                  <KappaCell fields={entry} />
+                                ) : (
+                                  DASH
+                                ),
+                              )}
+                            </Fragment>
+                          );
+                        })}
                         <div className="flex items-center justify-end gap-1">
                           {isEditing ? (
                             <>
-                              <HoverText content="Save" position="top">
+                              <Tooltip content="Save" position="top">
                                 <button
                                   onClick={saveEditAnnotator}
                                   disabled={
@@ -917,8 +916,8 @@ function HumanLabellingPageInner() {
                                     />
                                   </svg>
                                 </button>
-                              </HoverText>
-                              <HoverText content="Cancel" position="top">
+                              </Tooltip>
+                              <Tooltip content="Cancel" position="top">
                                 <button
                                   onClick={cancelEditAnnotator}
                                   disabled={savingAnnotatorEdit}
@@ -939,11 +938,11 @@ function HumanLabellingPageInner() {
                                     />
                                   </svg>
                                 </button>
-                              </HoverText>
+                              </Tooltip>
                             </>
                           ) : (
                             <>
-                              <HoverText
+                              <Tooltip
                                 content="Rename annotator"
                                 position="top"
                               >
@@ -966,33 +965,14 @@ function HumanLabellingPageInner() {
                                     />
                                   </svg>
                                 </button>
-                              </HoverText>
-                              <HoverText
-                                content="Remove annotator"
-                                position="top"
-                              >
-                                <button
-                                  onClick={() =>
-                                    setAnnotatorToDelete(annotator)
-                                  }
-                                  aria-label={`Remove ${annotator.name}`}
-                                  className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                                >
-                                  <svg
-                                    className="w-4 h-4"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    strokeWidth={1.8}
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                                    />
-                                  </svg>
-                                </button>
-                              </HoverText>
+                              </Tooltip>
+                              <DeleteIconButton
+                                onClick={() =>
+                                  annotatorDeletion.openDeleteDialog(annotator)
+                                }
+                                title="Remove annotator"
+                                ariaLabel={`Remove ${annotator.name}`}
+                              />
                             </>
                           )}
                         </div>
@@ -1040,18 +1020,34 @@ function HumanLabellingPageInner() {
                             {annotator.name}
                           </p>
                         )}
-                        <p className="text-xs text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           {annotator.jobs_count ?? 0} job
                           {(annotator.jobs_count ?? 0) === 1 ? "" : "s"}
                           {" · "}
-                          <span
-                            className={`font-semibold tabular-nums ${agreementColor(agreement)}`}
-                          >
-                            {agreement != null
-                              ? `${Math.round(agreement * 100)}% agreement`
-                              : "No agreement yet"}
-                          </span>
-                        </p>
+                          {agreement != null ? (
+                            <span className="font-semibold tabular-nums text-foreground">
+                              {formatAgreement(agreement)} agreement with
+                              others
+                            </span>
+                          ) : (
+                            "No agreement yet"
+                          )}
+                        </div>
+                        {ANSWER_KINDS.map((kind) => {
+                          const entry = kappaForKind(
+                            annotator.kappa_by_kind,
+                            kind,
+                          );
+                          return (
+                            <div
+                              key={kind}
+                              className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap"
+                            >
+                              {KIND_KAPPA_COLUMNS[kind].title}{" "}
+                              {entry ? <KappaCell fields={entry} /> : "—"}
+                            </div>
+                          );
+                        })}
                       </>
                     );
                     return (
@@ -1061,14 +1057,19 @@ function HumanLabellingPageInner() {
                           isEditing ? "bg-muted/20" : "hover:bg-muted/20"
                         }`}
                       >
+                        <div className="pl-4 pt-4">
+                          <SelectCheckbox
+                            {...annotatorDeletion.checkboxProps(annotator)}
+                          />
+                        </div>
                         {isEditing ? (
-                          <div className="flex-1 min-w-0 py-4 pl-4 pr-3">
+                          <div className="flex-1 min-w-0 py-4 pl-3 pr-3">
                             {details}
                           </div>
                         ) : (
                           <Link
                             href={`/human-alignment/annotators/${annotator.uuid}`}
-                            className="flex-1 min-w-0 py-4 pl-4 pr-3 cursor-pointer"
+                            className="flex-1 min-w-0 py-4 pl-3 pr-3 cursor-pointer"
                           >
                             {details}
                           </Link>
@@ -1140,25 +1141,14 @@ function HumanLabellingPageInner() {
                                 />
                               </svg>
                             </button>
-                            <button
-                              onClick={() => setAnnotatorToDelete(annotator)}
-                              aria-label={`Remove ${annotator.name}`}
-                              className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer flex-shrink-0"
-                            >
-                              <svg
-                                className="w-4 h-4"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={1.8}
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                                />
-                              </svg>
-                            </button>
+                            <DeleteIconButton
+                              onClick={() =>
+                                annotatorDeletion.openDeleteDialog(annotator)
+                              }
+                              title="Remove annotator"
+                              ariaLabel={`Remove ${annotator.name}`}
+                              className="flex-shrink-0"
+                            />
                           </div>
                         )}
                       </div>
@@ -1189,98 +1179,41 @@ function HumanLabellingPageInner() {
       />
 
       <DeleteConfirmationDialog
-        isOpen={!!taskToDelete}
-        onClose={() => {
-          if (!isDeletingTask) setTaskToDelete(null);
-        }}
-        onConfirm={handleConfirmDeleteTask}
-        title="Delete labelling task"
+        isOpen={taskDeletion.deleteDialogOpen}
+        onClose={taskDeletion.closeDeleteDialog}
+        onConfirm={taskDeletion.deleteItems}
+        title={
+          taskDeletion.itemToDelete
+            ? "Delete labelling task"
+            : "Delete labelling tasks"
+        }
         message={
-          taskToDelete
-            ? `Delete "${taskToDelete.name}"? All items, jobs, and annotations in this task will be lost. This cannot be undone.`
-            : ""
+          taskDeletion.itemToDelete
+            ? `Delete "${taskDeletion.itemToDelete.name}"? This cannot be undone.`
+            : `Delete ${pluralCount(taskDeletion.itemsToDeleteBulk.length, "labelling task", "labelling tasks")}? This cannot be undone.`
         }
         confirmText="Delete"
-        isDeleting={isDeletingTask}
+        isDeleting={taskDeletion.isDeleting}
+        error={taskDeletion.deleteError}
       />
 
       <DeleteConfirmationDialog
-        isOpen={!!annotatorToDelete}
-        onClose={() => {
-          if (!isDeleting) setAnnotatorToDelete(null);
-        }}
-        onConfirm={handleConfirmDelete}
-        title="Remove annotator"
+        isOpen={annotatorDeletion.deleteDialogOpen}
+        onClose={annotatorDeletion.closeDeleteDialog}
+        onConfirm={annotatorDeletion.deleteItems}
+        title={
+          annotatorDeletion.itemToDelete ? "Remove annotator" : "Remove annotators"
+        }
         message={
-          annotatorToDelete
-            ? `Are you sure you want to remove "${annotatorToDelete.name}"?`
-            : ""
+          annotatorDeletion.itemToDelete
+            ? `Are you sure you want to remove "${annotatorDeletion.itemToDelete.name}"?`
+            : `Are you sure you want to remove ${pluralCount(annotatorDeletion.itemsToDeleteBulk.length, "annotator", "annotators")}?`
         }
         confirmText="Remove"
-        isDeleting={isDeleting}
+        isDeleting={annotatorDeletion.isDeleting}
+        error={annotatorDeletion.deleteError}
       />
     </AppLayout>
-  );
-}
-
-type SeriesRow = {
-  key: string;
-  name: string;
-  color: string;
-  current: number | null;
-  pairCount: number;
-  series: AgreementSeriesPoint[];
-  evaluatorType?: "llm" | "llm-general" | "stt" | "tts" | "conversation";
-  emptyTitle: string;
-  emptyDescription: string;
-};
-
-const EVAL_COLORS = [
-  "#3b82f6",
-  "#a855f7",
-  "#06b6d4",
-  "#ec4899",
-  "#f59e0b",
-  "#14b8a6",
-  "#6366f1",
-];
-
-type SortKey = "name" | "current";
-
-/**
- * One evaluator's name, as a pill that opens how that evaluator judges. The
- * name is cut to fit the row, and the whole of it is on hover only when it is
- * actually cut off: a name already fully readable would just be covered by a
- * popup saying the same thing.
- */
-function EvaluatorNamePill({
-  name,
-  onOpen,
-  fitClassName,
-}: {
-  name: string;
-  onOpen: (e: MouseEvent) => void;
-  /** Sizing for the row this pill sits in, on whatever wraps the pill. */
-  fitClassName: string;
-}) {
-  const { ref, clipped } = useIsNameClipped(name);
-  const pill = (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border border-border bg-muted/40 text-foreground hover:bg-muted hover:border-foreground/30 transition-colors cursor-pointer truncate w-full"
-    >
-      <span ref={ref} className="truncate">
-        {name}
-      </span>
-    </button>
-  );
-  return clipped ? (
-    <HoverText content={name} className={fitClassName}>
-      {pill}
-    </HoverText>
-  ) : (
-    <div className={`relative ${fitClassName}`}>{pill}</div>
   );
 }
 
@@ -1288,16 +1221,14 @@ function AgreementOverview({
   agreement,
   agreementLoading,
   agreementError,
-  bucket,
   selectedTaskId,
   onSelectTask,
   taskOptions,
   tasks,
 }: {
-  agreement: AgreementResponse | null;
+  agreement: TaskAgreementResponse | null;
   agreementLoading: boolean;
   agreementError: string | null;
-  bucket: Bucket;
   selectedTaskId: string;
   onSelectTask: (id: string) => void;
   taskOptions: LabellingTaskSummary[];
@@ -1316,100 +1247,12 @@ function AgreementOverview({
     }
     return m;
   })();
-  const [sortKey, setSortKey] = useState<SortKey>("current");
-  const [sortDir, setSortDir] = useState<SortDirection>("desc");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [previewEvaluator, setPreviewEvaluator] = useState<{
     uuid: string;
     name: string;
   } | null>(null);
 
-  const rows: SeriesRow[] = (() => {
-    if (!agreement) return [];
-    const out: SeriesRow[] = [];
-    const hh = agreement.human_human;
-    out.push({
-      key: "human_human",
-      name: "Annotator agreement",
-      color: "#10b981",
-      current: hh?.current ?? null,
-      pairCount: hh?.pair_count ?? 0,
-      series: hh?.series ?? [],
-      emptyTitle: "Not enough annotations yet to compute agreement",
-      emptyDescription:
-        "Inter-rater agreement will appear here once two or more annotators have labelled at least one of the same items",
-    });
-    (agreement.evaluators ?? []).forEach((ev, i) => {
-      out.push({
-        key: ev.evaluator_id,
-        name: ev.name,
-        color: EVAL_COLORS[i % EVAL_COLORS.length],
-        current: ev.current ?? null,
-        pairCount: ev.pair_count ?? 0,
-        series: ev.series ?? [],
-        evaluatorType: evaluatorTypeMap.get(ev.evaluator_id),
-        emptyTitle: "Not enough overlap yet to compute alignment",
-        emptyDescription: `This evaluator's alignment with humans will appear here once it's been run on items that humans have also labelled`,
-      });
-    });
-    return out;
-  })();
-
-  const sorted = [...rows].sort((a, b) => {
-    // Pin the inter-rater (human ↔ human) row to the top regardless of
-    // sort — it's the baseline every evaluator row is compared against.
-    if (a.key === "human_human" && b.key !== "human_human") return -1;
-    if (b.key === "human_human" && a.key !== "human_human") return 1;
-
-    // Group evaluators by type so all of the same type sit together.
-    // Rows missing a type sort after typed groups; within a group the
-    // user's chosen sort applies.
-    const aType = a.evaluatorType ?? "";
-    const bType = b.evaluatorType ?? "";
-    if (aType !== bType) {
-      if (!aType) return 1;
-      if (!bType) return -1;
-      return aType.localeCompare(bType);
-    }
-
-    const dir = sortDir === "desc" ? -1 : 1;
-    const cmp = (x: number | null, y: number | null) => {
-      if (x == null && y == null) return 0;
-      if (x == null) return 1; // nulls last
-      if (y == null) return -1;
-      return x === y ? 0 : x < y ? -1 : 1;
-    };
-    if (sortKey === "name") return dir * a.name.localeCompare(b.name);
-    return dir * cmp(a.current, b.current);
-  });
-
-  const buildChartData = (series: AgreementSeriesPoint[]) =>
-    series.map((p) => ({
-      month: formatBucketLabel(p.bucket_end, bucket),
-      agreement: p.agreement == null ? null : Math.round(p.agreement * 100),
-    }));
-
-  const toggleRow = (key: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
-    } else {
-      setSortKey(key);
-      setSortDir(key === "name" ? "asc" : "desc");
-    }
-  };
-
-  const hasNoAgreementData =
-    rows.length === 0 ||
-    rows.every((r) => r.current == null && r.pairCount === 0);
+  const hasNoAgreementData = !hasAgreementData(agreement);
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -1424,8 +1267,8 @@ function AgreementOverview({
           <div>
             <h2 className="text-sm font-semibold">Agreement summary</h2>
             <p className="text-xs text-muted-foreground">
-              Agreement between annotators, and how closely each evaluator
-              aligns with the annotators
+              How often annotators agree with each other, and how often each
+              evaluator agrees with them
             </p>
           </div>
           <Select
@@ -1491,293 +1334,20 @@ function AgreementOverview({
           }
         />
       ) : (
-        <>
-          {/* Desktop table */}
-          <div className="hidden md:block border border-border rounded-xl overflow-hidden">
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px] gap-4 px-4 py-2 border-b border-border bg-muted/30 items-center">
-              <SortHeader
-                label="Name"
-                active={sortKey === "name"}
-                dir={sortDir}
-                onClick={() => handleSort("name")}
-              />
-              <SortHeader
-                label="Current agreement"
-                active={sortKey === "current"}
-                dir={sortDir}
-                onClick={() => handleSort("current")}
-              />
-              <div />
-            </div>
-            {sorted.map((row) => {
-              const isOpen = expanded.has(row.key);
-              const hasData =
-                row.series.length > 0 &&
-                row.pairCount > 0 &&
-                row.current != null;
-              return (
-                <div
-                  key={row.key}
-                  className="border-b border-border last:border-b-0"
-                >
-                  <div
-                    onClick={() => toggleRow(row.key)}
-                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px] gap-4 px-4 py-3 hover:bg-muted/20 transition-colors cursor-pointer items-center"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {row.key === "human_human" ? (
-                        <p className="text-sm font-medium text-foreground truncate">
-                          {row.name}
-                        </p>
-                      ) : (
-                        <>
-                          <EvaluatorNamePill
-                            name={row.name}
-                            fitClassName="max-w-full min-w-0"
-                            onOpen={(e) => {
-                              e.stopPropagation();
-                              setPreviewEvaluator({
-                                uuid: row.key,
-                                name: row.name,
-                              });
-                            }}
-                          />
-                          <span className="text-sm font-medium text-foreground shrink-0">
-                            alignment
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <div
-                      className={`text-sm font-semibold tabular-nums ${agreementColor(row.current)}`}
-                    >
-                      {row.current != null
-                        ? `${Math.round(row.current * 100)}%`
-                        : "—"}
-                    </div>
-                    <div className="flex justify-end">
-                      <svg
-                        className={`w-4 h-4 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M19.5 8.25l-7.5 7.5-7.5-7.5"
-                        />
-                      </svg>
-                    </div>
-                  </div>
-                  {isOpen && (
-                    <div className="border-t border-border bg-muted/10 p-4">
-                      <ExpandedChart
-                        hasData={hasData}
-                        data={buildChartData(row.series)}
-                        color={row.color}
-                        seriesName={row.name}
-                        emptyTitle={row.emptyTitle}
-                        emptyDescription={row.emptyDescription}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Mobile cards */}
-          <div className="md:hidden space-y-2">
-            {sorted.map((row) => {
-              const isOpen = expanded.has(row.key);
-              const hasData =
-                row.series.length > 0 &&
-                row.pairCount > 0 &&
-                row.current != null;
-              return (
-                <div
-                  key={row.key}
-                  className="border border-border rounded-xl overflow-hidden"
-                >
-                  <div
-                    onClick={() => toggleRow(row.key)}
-                    className="p-4 hover:bg-muted/20 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      {row.key === "human_human" ? (
-                        <p className="text-sm font-medium text-foreground truncate flex-1">
-                          {row.name}
-                        </p>
-                      ) : (
-                        <>
-                          <EvaluatorNamePill
-                            name={row.name}
-                            fitClassName="flex-1 min-w-0"
-                            onOpen={(e) => {
-                              e.stopPropagation();
-                              setPreviewEvaluator({
-                                uuid: row.key,
-                                name: row.name,
-                              });
-                            }}
-                          />
-                          <span className="text-sm font-medium text-foreground shrink-0">
-                            alignment
-                          </span>
-                        </>
-                      )}
-                      <svg
-                        className={`w-4 h-4 text-muted-foreground transition-transform flex-shrink-0 ${isOpen ? "rotate-180" : ""}`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M19.5 8.25l-7.5 7.5-7.5-7.5"
-                        />
-                      </svg>
-                    </div>
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <span
-                        className={`text-base font-semibold tabular-nums ${agreementColor(row.current)}`}
-                      >
-                        {row.current != null
-                          ? `${Math.round(row.current * 100)}%`
-                          : "—"}
-                      </span>
-                    </div>
-                  </div>
-                  {isOpen && (
-                    <div className="border-t border-border bg-muted/10 p-4">
-                      <ExpandedChart
-                        hasData={hasData}
-                        data={buildChartData(row.series)}
-                        color={row.color}
-                        seriesName={row.name}
-                        emptyTitle={row.emptyTitle}
-                        emptyDescription={row.emptyDescription}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </>
+        agreement && (
+          <AgreementOverviewSection
+            agreement={agreement}
+            onOpenEvaluator={setPreviewEvaluator}
+            allTasks={selectedTaskId === ALL_TASKS}
+            evaluatorTypeOf={(id) => evaluatorTypeMap.get(id)}
+          />
+        )
       )}
       <EvaluatorPreviewModal
         evaluatorUuid={previewEvaluator?.uuid ?? null}
         evaluatorName={previewEvaluator?.name}
         onClose={() => setPreviewEvaluator(null)}
       />
-    </div>
-  );
-}
-
-function SortHeader({
-  label,
-  active,
-  dir,
-  onClick,
-  align = "left",
-}: {
-  label: string;
-  active: boolean;
-  dir: SortDirection;
-  onClick: () => void;
-  align?: "left" | "right";
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex items-center gap-1 text-sm font-medium transition-colors cursor-pointer w-fit ${
-        active
-          ? "text-foreground"
-          : "text-muted-foreground hover:text-foreground"
-      } ${align === "right" ? "justify-self-end" : ""}`}
-    >
-      {label}
-      <svg
-        className={`w-3.5 h-3.5 ${active ? "opacity-100" : "opacity-40"}`}
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={2}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d={
-            dir === "desc"
-              ? "M19.5 8.25l-7.5 7.5-7.5-7.5"
-              : "M4.5 15.75l7.5-7.5 7.5 7.5"
-          }
-        />
-      </svg>
-    </button>
-  );
-}
-
-function ExpandedChart({
-  hasData,
-  data,
-  color,
-  seriesName,
-  emptyTitle,
-  emptyDescription,
-}: {
-  hasData: boolean;
-  data: Array<{ month: string; agreement: number | null }>;
-  color: string;
-  seriesName: string;
-  emptyTitle: string;
-  emptyDescription: string;
-}) {
-  if (!hasData) {
-    return (
-      <div className="flex flex-col items-center justify-center text-center h-48 px-6">
-        <p className="text-sm font-medium text-foreground">{emptyTitle}</p>
-        <p className="text-xs text-muted-foreground mt-1.5 max-w-md">
-          {emptyDescription}
-        </p>
-      </div>
-    );
-  }
-  return (
-    <div className="w-full h-56 md:h-64">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data}>
-          <CartesianGrid
-            strokeDasharray="3 3"
-            stroke="rgba(125,125,125,0.15)"
-          />
-          <XAxis dataKey="month" fontSize={11} />
-          <YAxis domain={[0, 100]} fontSize={11} unit="%" />
-          <Tooltip
-            contentStyle={{
-              background: "var(--background, #fff)",
-              border: "1px solid rgba(125,125,125,0.2)",
-              borderRadius: 8,
-              fontSize: 12,
-            }}
-          />
-          <Line
-            type="monotone"
-            dataKey="agreement"
-            name={seriesName}
-            stroke={color}
-            strokeWidth={2}
-            dot={{ r: 3 }}
-            connectNulls={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
   duplicateEvaluatorNames,
   evaluatorReasoningColumn,
   evaluatorValueColumn,
+  evaluatorValueHint,
   findHeaderKey,
   generateGuidelinesPdf,
   humaniseDetailObject,
@@ -35,6 +36,7 @@ import {
   roleLabel,
   rolePillClass,
   sampleEvaluatorValue,
+  toolCallColumns,
   turnContentString,
   useAnnotatedItemsCheck,
   useAnnotators,
@@ -408,6 +410,26 @@ describe("parseAnnotationCell", () => {
   it("errors when the rating value is outside the scale", () => {
     const result = parseAnnotationCell("10", ratingEval);
     expect("error" in result && result.error).toMatch(/outside the 1–5 range/);
+  });
+
+  it("refuses a rating score that is not one of the options", () => {
+    const gaps = { ...ratingEval, scale_values: [1, 3, 5] };
+    expect(parseAnnotationCell("2", gaps)).toEqual({
+      error: '2 is not an option for "Score". Use 1, 3 or 5',
+    });
+    expect(parseAnnotationCell("3", gaps)).toEqual({ value: 3 });
+    expect(evaluatorValueHint(gaps)).toBe("1, 3 or 5");
+  });
+
+  it("puts a real option in the sample file", () => {
+    // The midpoint of 1 and 6 is 4, which this rating does not offer.
+    expect(
+      sampleEvaluatorValue({
+        ...ratingEval,
+        scale_max: 6,
+        scale_values: [1, 2, 6],
+      }),
+    ).toBe("2");
   });
 
   it("accepts any finite number when no scale is configured", () => {
@@ -1678,5 +1700,29 @@ describe("BulkUploadDialogShell", () => {
     const file = new File(["a"], "a.csv", { type: "text/csv" });
     fireEvent.change(input, { target: { files: [file] } });
     expect(onFile).toHaveBeenCalledWith(file);
+  });
+});
+
+describe("toolCallColumns", () => {
+  const [actual, expected] = toolCallColumns("agent_response");
+  const parse = (column: typeof actual, call: object) =>
+    column.parse!(JSON.stringify([call]), 0);
+
+  it("allows output only on made calls and accept_any_arguments only on expected calls", () => {
+    expect(parse(actual, { tool: "t", output: 1 })).toHaveProperty("value");
+    expect(parse(expected, { tool: "t", accept_any_arguments: true })).toHaveProperty("value");
+    expect(parse(actual, { tool: "t", accept_any_arguments: true })).toHaveProperty("error");
+    expect(parse(expected, { tool: "t", output: 1 })).toHaveProperty("error");
+  });
+
+  it("shows an expected call that accepts any arguments as such", () => {
+    render(
+      <>
+        {expected.renderPreview!([
+          { tool: "save", arguments: {}, accept_any_arguments: true },
+        ])}
+      </>,
+    );
+    expect(screen.getByText("save(any arguments)")).toBeInTheDocument();
   });
 });

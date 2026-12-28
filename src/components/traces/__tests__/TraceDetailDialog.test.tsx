@@ -2,13 +2,16 @@ import React from "react";
 import { act, render, screen, setupUser, waitFor } from "@/test-utils";
 import {
   TraceDetailDialog,
+  feedbackByReply,
   humanTraceName,
   toTestCaseOutput,
   turnsToHistory,
 } from "../TraceDetailDialog";
 import {
   fetchTrace,
+  fetchTraces,
   fetchTraceScores,
+  scoreTrace,
   TraceConversation,
   TraceDetail,
 } from "@/lib/tracesApi";
@@ -19,6 +22,11 @@ jest.mock("../../../lib/tracesApi", () => ({
   ...jest.requireActual("../../../lib/tracesApi"),
   fetchTrace: jest.fn(),
   fetchTraceScores: jest.fn(),
+  fetchTraces: jest.fn(),
+  scoreTrace: jest.fn(),
+}));
+jest.mock("sonner", () => ({
+  toast: { error: jest.fn(), success: jest.fn() },
 }));
 jest.mock("../../../lib/reportError", () => ({
   __esModule: true,
@@ -27,6 +35,8 @@ jest.mock("../../../lib/reportError", () => ({
 
 const mockFetchTrace = fetchTrace as jest.Mock;
 const mockFetchTraceScores = fetchTraceScores as jest.Mock;
+const mockFetchTraces = fetchTraces as jest.Mock;
+const mockScoreTrace = scoreTrace as jest.Mock;
 
 const detail: TraceDetail = {
   uuid: "t1",
@@ -57,6 +67,38 @@ beforeEach(() => {
   mockFetchTrace.mockReset();
   mockFetchTraceScores.mockReset();
   mockFetchTraceScores.mockResolvedValue({ runs: [] });
+  mockFetchTraces.mockReset();
+  mockFetchTraces.mockResolvedValue({ items: [] });
+});
+
+describe("feedbackByReply", () => {
+  const up = { is_correct: true, comment: null, at: "x" };
+  const down = { is_correct: false, comment: "No", at: "y" };
+  it("puts each trace's feedback on the last agent reply after its user message", () => {
+    const { byIndex, last } = feedbackByReply(
+      [
+        { role: "user", content: "a" },
+        {
+          role: "assistant",
+          tool_calls: [{ id: "c", function: { name: "f", arguments: "{}" } }],
+        },
+        { role: "tool", tool_call_id: "c", content: "r" },
+        { role: "assistant", content: "reply a" },
+        { role: "user", content: "b" },
+        { role: "assistant", content: "reply b" },
+        { role: "user", content: "c" },
+      ],
+      [up, null, down],
+    );
+    expect([...byIndex.entries()]).toEqual([[3, up]]);
+    expect(last).toBe(down);
+  });
+  it("gives nothing when no feedback was left", () => {
+    expect(feedbackByReply([{ role: "user", content: "a" }], [])).toEqual({
+      byIndex: new Map(),
+      last: null,
+    });
+  });
 });
 
 describe("humanTraceName", () => {
@@ -581,6 +623,37 @@ it("navigates with arrow keys but leaves the disabled side alone", async () => {
   expect(onNext).toHaveBeenCalledTimes(1);
 });
 
+it("leaves Escape and the arrow keys alone while a window is open on top", async () => {
+  mockFetchTrace.mockResolvedValue(detail);
+  const onClose = jest.fn();
+  const onPrev = jest.fn();
+  const onNext = jest.fn();
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={onClose}
+      accessToken="tok"
+      traceUuid="t1"
+      onPrev={onPrev}
+      onNext={onNext}
+      hasPrev
+      hasNext
+      position={{ index: 1, total: 3 }}
+      keysPaused
+    />,
+  );
+  await waitFor(() => expect(screen.getByText("msg-1")).toBeInTheDocument());
+
+  act(() => {
+    for (const key of ["Escape", "ArrowLeft", "ArrowRight"]) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    }
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onPrev).not.toHaveBeenCalled();
+  expect(onNext).not.toHaveBeenCalled();
+});
+
 it("surfaces an error when the fetch fails", async () => {
   mockFetchTrace.mockRejectedValue(new Error("boom"));
   render(
@@ -670,7 +743,7 @@ it("fetches scores and draws only the latest run in the right column, meta on th
   expect(screen.queryByText("Completed")).not.toBeInTheDocument();
   expect(screen.queryByText(/aaaaaaaa/)).not.toBeInTheDocument();
   expect(
-    screen.queryByText("No evaluators could score this trace"),
+    screen.queryByText("No evaluator on this agent could score this trace"),
   ).not.toBeInTheDocument();
 });
 
@@ -725,6 +798,77 @@ it("says what each evaluator is for, from the words the agent page passes in", a
   );
   // An evaluator with no words has none put under its name.
   expect(screen.getAllByText("Helpfulness").length).toBeGreaterThan(0);
+});
+
+it("hands the evaluators not configured for traces to both score panels", async () => {
+  const user = setupUser();
+  const onConfigure = jest.fn();
+  mockFetchTrace.mockResolvedValue(detail);
+  mockFetchTraceScores.mockResolvedValue({
+    runs: [
+      {
+        run_uuid: "run-new",
+        status: "completed",
+        created_at: "2026-08-29T12:00:00Z",
+        error: null,
+        results: [],
+        unconfigured_evaluators: [{ evaluator_uuid: "ev-5", name: "Accuracy" }],
+      },
+    ],
+  });
+
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+      unconfiguredEvaluators={[{ evaluator_uuid: "ev-5", name: "Accuracy" }]}
+      onConfigureEvaluator={onConfigure}
+      configuringEvaluatorUuid={null}
+    />,
+  );
+
+  const buttons = await screen.findAllByRole("button", { name: "Configure for traces" });
+  expect(buttons).toHaveLength(2);
+  await user.click(buttons[1]);
+  expect(onConfigure).toHaveBeenCalledWith("ev-5");
+});
+
+it("keeps the scores column for a run skipped over a missing value", async () => {
+  mockFetchTrace.mockResolvedValue(detail);
+  mockFetchTraceScores.mockResolvedValue({
+    runs: [
+      {
+        run_uuid: "run-new",
+        status: "skipped",
+        created_at: "2026-08-29T12:00:00Z",
+        error: "missing_trace_values",
+        results: [],
+        missing_values: [
+          {
+            evaluator_uuid: "ev-1",
+            name: "Tone",
+            variable: "x",
+            source: "metadata.k",
+          },
+        ],
+      },
+    ],
+  });
+
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+
+  expect(
+    (await screen.findAllByText(/and this trace has no value for it/)).length,
+  ).toBeGreaterThan(0);
 });
 
 it("refetches scores while a run is still in progress", async () => {
@@ -1053,7 +1197,68 @@ describe("showing a whole conversation", () => {
     },
   };
 
-  it("draws the newest turn's trace under the conversation id, with no scores", async () => {
+  it("shows each reply's own feedback and comment", async () => {
+    mockFetchTrace.mockResolvedValue({
+      ...detail,
+      uuid: "t-last",
+      input: [
+        { role: "user", content: "Hi" },
+        { role: "assistant", content: "Hello there" },
+        { role: "user", content: "When is the next vaccination?" },
+      ],
+    });
+    // Newest first, the way the list answers.
+    mockFetchTraces.mockResolvedValue({
+      items: [
+        { feedback: { is_correct: false, comment: "Too slow", at: "b" } },
+        { feedback: { is_correct: true, comment: "Friendly", at: "a" } },
+      ],
+    });
+    render(
+      <TraceDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        accessToken="tok"
+        traceUuid="t1"
+        conversation={conversation}
+      />,
+    );
+
+    expect(await screen.findByText("Friendly")).toBeInTheDocument();
+    expect(screen.getByText("Too slow")).toBeInTheDocument();
+    // The first reply's comment sits under the first reply, before the second
+    // user message.
+    expect(
+      screen
+        .getByText("Friendly")
+        .compareDocumentPosition(
+          screen.getByText("When is the next vaccination?"),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(mockFetchTraces).toHaveBeenCalledWith(
+      "tok",
+      expect.objectContaining({ agentId: "ag-1", conversationId: "conv-1" }),
+    );
+  });
+
+  it("still shows the conversation when its feedback cannot be read", async () => {
+    mockFetchTrace.mockResolvedValue({ ...detail, uuid: "t-last" });
+    mockFetchTraces.mockRejectedValue(new Error("down"));
+    render(
+      <TraceDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        accessToken="tok"
+        traceUuid="t1"
+        conversation={conversation}
+      />,
+    );
+    expect(
+      await screen.findByText("At 14 weeks, for OPV and DPT."),
+    ).toBeInTheDocument();
+  });
+
+  it("draws the newest turn's trace under the conversation ID, with no scores", async () => {
     mockFetchTrace.mockResolvedValue({ ...detail, uuid: "t-last" });
 
     render(
@@ -1107,7 +1312,12 @@ describe("showing a whole conversation", () => {
   it("marks the final reply on a single trace but not in a whole conversation", async () => {
     mockFetchTrace.mockResolvedValue({ ...detail, uuid: "t-last" });
     const { unmount } = render(
-      <TraceDetailDialog isOpen onClose={jest.fn()} accessToken="tok" traceUuid="t-last" />,
+      <TraceDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        accessToken="tok"
+        traceUuid="t-last"
+      />,
     );
     await screen.findByText("At 14 weeks, for OPV and DPT.");
     expect(document.querySelector(".border-l-4")).not.toBeNull();
@@ -1129,7 +1339,12 @@ describe("showing a whole conversation", () => {
   it("has no conversation link on a single trace", async () => {
     mockFetchTrace.mockResolvedValue(detail);
     render(
-      <TraceDetailDialog isOpen onClose={jest.fn()} accessToken="tok" traceUuid="t1" />,
+      <TraceDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        accessToken="tok"
+        traceUuid="t1"
+      />,
     );
     await screen.findByText("At 14 weeks, for OPV and DPT.");
     expect(
@@ -1156,4 +1371,402 @@ describe("showing a whole conversation", () => {
       ),
     ).toBeInTheDocument();
   });
+});
+
+it("says where the trace came from, and puts the feedback under the reply it rates", async () => {
+  mockFetchTrace.mockResolvedValue({
+    ...detail,
+    source: "chat",
+    feedback: { is_correct: true, comment: "Clear answer", at: "2026-07-20" },
+  });
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+
+  expect(await screen.findByText("Source")).toBeInTheDocument();
+  expect(screen.getByText("Chat")).toBeInTheDocument();
+  expect(screen.queryByText("Feedback")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("img", { name: "Thumbs up, with a comment" }),
+  ).toBeInTheDocument();
+  const reply = screen.getByText("At 14 weeks, for OPV and DPT.");
+  const comment = screen.getByText("Clear answer");
+  expect(
+    reply.compareDocumentPosition(comment) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+it("shows an API trace with no feedback and no thumb", async () => {
+  mockFetchTrace.mockResolvedValue({
+    ...detail,
+    source: "api",
+    feedback: null,
+  });
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+
+  expect(await screen.findByText("API")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("img", { name: /^Thumbs/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("shows a thumb with no comment on its own", async () => {
+  mockFetchTrace.mockResolvedValue({
+    ...detail,
+    feedback: { is_correct: false, comment: null, at: "2026-07-20" },
+  });
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+
+  expect(
+    await screen.findByRole("img", { name: "Thumbs down" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Source")).not.toBeInTheDocument();
+});
+
+it("puts the feedback under the output of a basic agent's trace", async () => {
+  mockFetchTrace.mockResolvedValue({
+    ...detail,
+    input: "Book a slot for next week",
+    feedback: { is_correct: false, comment: "No slot given", at: "2026-07-20" },
+  });
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+
+  expect(await screen.findByText("No slot given")).toBeInTheDocument();
+  expect(
+    screen.getByRole("img", { name: "Thumbs down, with a comment" }),
+  ).toBeInTheDocument();
+});
+
+it("says when the agent was stopped after too many tool calls, and only then", async () => {
+  mockFetchTrace.mockResolvedValue({
+    ...detail,
+    source: "chat",
+    output: { ...detail.output, stopped_early: true },
+  });
+  const { unmount } = render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+  expect(
+    await screen.findByText(
+      /stopped after using tools too many times in a row/,
+    ),
+  ).toBeInTheDocument();
+  unmount();
+
+  mockFetchTrace.mockResolvedValue({ ...detail, source: "chat" });
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+    />,
+  );
+  expect(await screen.findByText("Source")).toBeInTheDocument();
+  expect(
+    screen.queryByText(/stopped after using tools/),
+  ).not.toBeInTheDocument();
+});
+
+describe("Score this trace", () => {
+  const skipped = {
+    run_uuid: "run-skipped",
+    status: "skipped",
+    created_at: "2026-08-29T12:00:00Z",
+    completed_at: "2026-08-29T12:00:00Z",
+    error: "no_usable_evaluators",
+    results: [],
+  };
+  const onScored = jest.fn();
+  const open = (canScore: boolean) =>
+    render(
+      <TraceDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        accessToken="tok"
+        traceUuid="t1"
+        scoringEvaluatorNames={canScore ? ["Helpfulness"] : []}
+        onScored={onScored}
+      />,
+    );
+
+  beforeEach(() => {
+    onScored.mockReset();
+    mockScoreTrace.mockReset();
+    mockFetchTrace.mockResolvedValue(detail);
+    mockFetchTraceScores.mockResolvedValue({ runs: [skipped] });
+  });
+
+  it("is not offered when the agent still has no evaluator that can score it", async () => {
+    open(false);
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/No evaluator on this agent could score this trace/)
+          .length,
+      ).toBeGreaterThan(0),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Score this trace" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("starts a run and shows it running, with the button off during the request", async () => {
+    let resolve!: (v: unknown) => void;
+    mockScoreTrace.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = setupUser();
+    open(true);
+    const [button] = await screen.findAllByRole("button", {
+      name: "Score this trace",
+    });
+    await user.click(button);
+    expect(mockScoreTrace).toHaveBeenCalledWith("tok", "t1");
+    for (const b of screen.getAllByRole("button", {
+      name: "Score this trace",
+    })) {
+      expect(b).toBeDisabled();
+    }
+    expect(onScored).not.toHaveBeenCalled();
+    await act(async () => resolve({ run_uuid: "run-new", status: "pending" }));
+    expect(onScored).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getAllByText("Running the evaluators on this trace").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("button", { name: "Score this trace" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not put the new run on a trace opened while the request was out", async () => {
+    let resolve!: (v: unknown) => void;
+    mockScoreTrace.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = setupUser();
+    const { rerender } = open(true);
+    const [button] = await screen.findAllByRole("button", {
+      name: "Score this trace",
+    });
+    await user.click(button);
+    mockFetchTrace.mockResolvedValue({ ...detail, uuid: "t2" });
+    rerender(
+      <TraceDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        accessToken="tok"
+        traceUuid="t2"
+        scoringEvaluatorNames={["Helpfulness"]}
+        onScored={onScored}
+      />,
+    );
+    await waitFor(() =>
+      expect(mockFetchTrace).toHaveBeenCalledWith("tok", "t2"),
+    );
+    // The other trace's own button is not held off by the first request.
+    const others = await screen.findAllByRole("button", {
+      name: "Score this trace",
+    });
+    for (const b of others) expect(b).not.toBeDisabled();
+    // Its own request stays marked as going when the first one returns.
+    mockScoreTrace.mockReturnValue(new Promise(() => {}));
+    await user.click(others[0]);
+    await act(async () => resolve({ run_uuid: "run-new", status: "pending" }));
+    expect(
+      screen.queryByText("Running the evaluators on this trace"),
+    ).not.toBeInTheDocument();
+    for (const b of screen.getAllByRole("button", {
+      name: "Score this trace",
+    })) {
+      expect(b).toBeDisabled();
+    }
+  });
+
+  it("tries a failed run again from the failure box", async () => {
+    mockFetchTraceScores.mockResolvedValue({
+      runs: [{ ...skipped, status: "failed", error: "Error code: 402" }],
+    });
+    mockScoreTrace.mockResolvedValue({
+      run_uuid: "run-new",
+      status: "pending",
+    });
+    const user = setupUser();
+    open(true);
+    const [button] = await screen.findAllByRole("button", {
+      name: "Try again",
+    });
+    await user.click(button);
+    expect(mockScoreTrace).toHaveBeenCalledWith("tok", "t1");
+    await waitFor(() =>
+      expect(
+        screen.getAllByText("Running the evaluators on this trace").length,
+      ).toBeGreaterThan(0),
+    );
+  });
+
+  it("shows the backend's reason when the request is refused", async () => {
+    const { toast } = jest.requireMock("sonner");
+    mockScoreTrace.mockRejectedValue(
+      new Error(
+        'Request failed: 409 - {"detail":"This trace is already being scored"}',
+      ),
+    );
+    const user = setupUser();
+    open(true);
+    const [button] = await screen.findAllByRole("button", {
+      name: "Score this trace",
+    });
+    await user.click(button);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This trace is already being scored",
+      ),
+    );
+    expect(button).not.toBeDisabled();
+  });
+
+  it("leaves Escape and the arrow keys alone while a window opened from it is on screen", async () => {
+    mockFetchTrace.mockResolvedValue(detail);
+    const onClose = jest.fn();
+    const onNext = jest.fn();
+    render(
+      <TraceDetailDialog
+        isOpen
+        onClose={onClose}
+        accessToken="tok"
+        traceUuid="t1"
+        onNext={onNext}
+        hasNext={true}
+        keysPaused
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("msg-1")).toBeInTheDocument());
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onNext).not.toHaveBeenCalled();
+  });
+});
+
+it("scores a completed trace again for evaluators set up since, keeping its scores", async () => {
+  const user = setupUser();
+  mockScoreTrace.mockReset();
+  mockScoreTrace.mockResolvedValue({ run_uuid: "run-again", status: "pending" });
+  mockFetchTrace.mockResolvedValue(detail);
+  mockFetchTraceScores.mockResolvedValue({
+    runs: [
+      {
+        run_uuid: "run-old",
+        status: "completed",
+        created_at: "2026-08-29T12:00:00Z",
+        error: null,
+        results: [
+          {
+            evaluator_uuid: "ev-1",
+            name: "Helpfulness",
+            output_type: "binary",
+            value: 1,
+            reasoning: "Fine.",
+            passed: true,
+          },
+        ],
+        unconfigured_evaluators: [
+          { evaluator_uuid: "ev-5", name: "Correctness" },
+          { evaluator_uuid: "ev-6", name: "Tone check" },
+        ],
+      },
+    ],
+  });
+
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+      unconfiguredEvaluators={[]}
+      scoringEvaluatorNames={["Correctness", "Tone check"]}
+      scoringEvaluatorUuids={["ev-5", "ev-6"]}
+    />,
+  );
+
+  const buttons = await screen.findAllByRole("button", {
+    name: "Score this trace again",
+  });
+  // One in the mobile panel, one in the desktop column.
+  expect(buttons).toHaveLength(2);
+  await user.click(buttons[1]);
+  expect(mockScoreTrace).toHaveBeenCalledWith("tok", "t1");
+  expect(
+    (await screen.findAllByText("Running the remaining evaluators on this trace"))
+      .length,
+  ).toBeGreaterThan(0);
+  expect(screen.getAllByText("Helpfulness").length).toBeGreaterThan(0);
+  expect(
+    screen.queryByRole("button", { name: "Score this trace again" }),
+  ).not.toBeInTheDocument();
+});
+
+it("offers no second scoring at the workspace scoring limit", async () => {
+  mockFetchTrace.mockResolvedValue(detail);
+  mockFetchTraceScores.mockResolvedValue({
+    runs: [
+      {
+        run_uuid: "run-old",
+        status: "completed",
+        created_at: "2026-08-29T12:00:00Z",
+        error: null,
+        results: [],
+        unconfigured_evaluators: [{ evaluator_uuid: "ev-5", name: "Correctness" }],
+      },
+    ],
+  });
+  render(
+    <TraceDetailDialog
+      isOpen
+      onClose={jest.fn()}
+      accessToken="tok"
+      traceUuid="t1"
+      unconfiguredEvaluators={[]}
+      scoringEvaluatorNames={[]}
+      scoringEvaluatorUuids={["ev-5"]}
+    />,
+  );
+  expect(
+    (await screen.findAllByText("This run produced no scores.")).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryByRole("button", { name: "Score this trace again" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/can score it now/)).not.toBeInTheDocument();
 });

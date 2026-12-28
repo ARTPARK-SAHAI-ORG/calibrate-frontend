@@ -13,7 +13,6 @@ import {
   usePageSize,
 } from "@/hooks";
 import { fetchAgentTestsPage, fetchAllAgentTests } from "@/lib/agentTestsApi";
-import { overEvalLimit } from "@/lib/evalLimit";
 import { ConfirmDialog, ServerPaginatedListBar } from "@/components/ui";
 import {
   SearchModeInput,
@@ -55,6 +54,7 @@ import {
   readNameConflictMessage,
 } from "@/lib/parseBackendError";
 import { type EvaluatorData, fetchAgentEvaluators } from "@/lib/evaluatorApi";
+import { CheckboxMark, SelectCheckbox } from "@/components/ui/SelectCheckbox";
 
 type TestData = {
   uuid: string;
@@ -79,48 +79,6 @@ type TestDetail = TestData & {
     variable_values?: Record<string, string> | null;
   }> | null;
 };
-
-/**
- * Square check indicator shared by every test checkbox — the attach-existing
- * dropdown (select-all + rows) and the agent tests table (select-all + desktop
- * and mobile rows). Renders only the box and checkmark; the caller owns the
- * click target. Pass `hoverBorder` for the table variant (border highlights on
- * hover) and `className` for layout tweaks like `mt-0.5`.
- */
-function TestCheckbox({
-  checked,
-  hoverBorder = false,
-  className = "",
-}: {
-  checked: boolean;
-  hoverBorder?: boolean;
-  className?: string;
-}) {
-  const stateClass = checked
-    ? "bg-foreground border-foreground"
-    : `border-border${hoverBorder ? " hover:border-muted-foreground" : ""}`;
-  return (
-    <span
-      className={`w-5 h-5 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${stateClass} ${className}`}
-    >
-      {checked && (
-        <svg
-          className="w-3 h-3 text-background"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={3}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M4.5 12.75l6 6 9-13.5"
-          />
-        </svg>
-      )}
-    </span>
-  );
-}
 
 type TestsTabContentProps = {
   agentUuid: string;
@@ -733,8 +691,10 @@ export function TestsTabContent({
   // at a time, so the whole linked list is fetched separately here — a test
   // linked but sitting on another page must still be left out.
   const agentTestUuids = new Set(linkedTestUuids);
+  // A reply test of the other kind of agent cannot be linked here.
+  const otherReplyType = agentNature === "general" ? "response" : "general";
   const availableTests = allTests.filter(
-    (test) => !agentTestUuids.has(test.uuid),
+    (test) => !agentTestUuids.has(test.uuid) && test.type !== otherReplyType,
   );
 
   // Filter available tests by type AND search query. Both apply together (AND),
@@ -1594,6 +1554,7 @@ export function TestsTabContent({
             <TestTypeFilter
               size="sm"
               className="mt-2"
+              agentNature={agentNature}
               value={dropdownTypeFilter}
               onChange={(value) => {
                 setDropdownTypeFilter(value);
@@ -1618,7 +1579,7 @@ export function TestsTabContent({
               onClick={toggleSelectAllAvailable}
               className="w-full flex items-center gap-2.5 px-4 py-2 border-b border-border hover:bg-muted/50 transition-colors cursor-pointer text-left"
             >
-              <TestCheckbox checked={allFilteredAvailableSelected} />
+              <CheckboxMark checked={allFilteredAvailableSelected} />
               <span className="text-sm font-medium text-foreground">
                 Select all
                 {searchQuery ? " matching" : ""}
@@ -1668,7 +1629,7 @@ export function TestsTabContent({
                     onClick={() => toggleAvailableTest(test.uuid)}
                     className="w-full flex items-start gap-2.5 px-4 py-3 text-left hover:bg-muted/50 transition-colors cursor-pointer border-b border-border last:border-b-0"
                   >
-                    <TestCheckbox checked={checked} className="mt-0.5" />
+                    <CheckboxMark checked={checked} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium text-foreground truncate">
                         {test.name}
@@ -1712,38 +1673,24 @@ export function TestsTabContent({
   // screen rather than a second pair in the selection strip.
   const hasSelection = selectedTestUuids.size > 0 || selectAllMatching;
   const runSelected = async () => {
-    // `selectedTestCount` is already known: check it before resolving the
-    // selection.
-    if (
-      await overEvalLimit(
-        backendAccessToken,
-        selectedTestCount,
-        "tests",
-        "test_run",
-      )
-    ) {
-      return;
-    }
     const { tests, allLinked } = await selectedTestsForAction();
     if (!allLinked && tests.length === 0) return;
     // Asks first, the same as Run all tests; the ticks clear in onRunCreated.
     await confirmTestRun(tests, allLinked, "bulk");
   };
   const compareSelected = async () => {
-    if (
-      await overEvalLimit(
-        backendAccessToken,
-        selectedTestCount,
-        "tests",
-        "model_comparison",
-      )
-    ) {
-      return;
-    }
     const { tests, allLinked } = await selectedTestsForAction();
     if (!allLinked && tests.length === 0) return;
     await openCompare(tests, allLinked);
   };
+
+  // Ticking every row on the page only covers this page, so offer the rest
+  // of the list when there is more of it.
+  const offerSelectAllMatching =
+    !selectAllMatching &&
+    agentTests.length > 0 &&
+    selectedTestUuids.size === agentTests.length &&
+    agentTestsTotal > agentTests.length;
 
   return (
     <div className="flex flex-col">
@@ -1754,8 +1701,16 @@ export function TestsTabContent({
           tests" actions (Add / Create / Bulk upload) on the right. */}
       {linkedTestsTotal > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 md:mb-6">
-          {/* Left group: act-on-the-tests buttons. */}
-          <div className="flex flex-wrap items-center gap-2 md:gap-3">
+          {/* Left group: act-on-the-tests buttons. Boxed while tests are
+              ticked, since these are the buttons that act on them. The
+              negative margin keeps the buttons in place when the box shows. */}
+          <div
+            className={`flex flex-wrap items-center gap-2 md:gap-3 -m-1.5 p-1.5 rounded-lg border transition-colors ${
+              hasSelection
+                ? "border-foreground/20 bg-muted/50"
+                : "border-transparent"
+            }`}
+          >
             {/* Run all tests — sky tint, "play" semantic. */}
             <div>
               <button
@@ -1957,13 +1912,18 @@ export function TestsTabContent({
               <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Type
               </span>
-              <TestTypeFilter value={typeFilter} onChange={setTypeFilter} />
+              <TestTypeFilter
+                value={typeFilter}
+                onChange={setTypeFilter}
+                agentNature={agentNature}
+              />
             </div>
 
-            {/* Selection strip above the table: the count, "select every
-                match", and Clear. The actions on the selection are the
-                header's Run / Compare / Delete selected. */}
-            {hasSelection && (
+            {/* Selection strip above the table, shown only when there is
+                more to pick than this page: the count, "select every match",
+                and Clear. The actions on the selection are the header's
+                Run / Compare / Delete selected. */}
+            {(offerSelectAllMatching || selectAllMatching) && (
               <div
                 className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 rounded-md border px-3 py-2 mb-3 md:mb-4 transition-colors ${
                   selectAllMatching
@@ -1988,12 +1948,7 @@ export function TestsTabContent({
                       </span>
                     ) : null}
                   </span>
-                  {/* Ticking every row on the page only covers this page, so
-                      offer the rest of the list when there is more of it. */}
-                  {!selectAllMatching &&
-                    agentTests.length > 0 &&
-                    selectedTestUuids.size === agentTests.length &&
-                    agentTestsTotal > agentTests.length && (
+                  {offerSelectAllMatching && (
                       <button
                         onClick={() => setSelectAllMatching(true)}
                         className="inline-flex items-center h-7 px-2.5 rounded-md text-xs font-medium border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 hover:border-amber-500/60 transition-colors cursor-pointer whitespace-nowrap"
@@ -2072,22 +2027,15 @@ export function TestsTabContent({
                       {/* Table Header */}
                       <div className="grid grid-cols-[40px_minmax(0,1fr)_160px_300px] gap-4 px-4 py-2 border-b border-border bg-background sticky top-0 z-10">
                         <div className="flex items-center">
-                          <Tooltip content="Select all">
-                            <button
-                              type="button"
-                              onClick={toggleSelectAll}
-                              aria-label="Select all"
-                              className="cursor-pointer"
-                            >
-                              <TestCheckbox
-                                checked={
-                                  selectedTestUuids.size ===
-                                    agentTests.length && agentTests.length > 0
-                                }
-                                hoverBorder
-                              />
-                            </button>
-                          </Tooltip>
+                          <SelectCheckbox
+                            checked={
+                              selectedTestUuids.size === agentTests.length &&
+                              agentTests.length > 0
+                            }
+                            onToggle={toggleSelectAll}
+                            label="Select all"
+                            tooltip="Select all"
+                          />
                         </div>
                         <div className="text-sm font-medium text-muted-foreground">
                           Name
@@ -2105,22 +2053,12 @@ export function TestsTabContent({
                         >
                           {/* Checkbox */}
                           <div className="flex items-center py-2">
-                            <Tooltip content="Select test">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleTestSelection(test.uuid);
-                                }}
-                                aria-label="Select test"
-                                className="cursor-pointer"
-                              >
-                                <TestCheckbox
-                                  checked={selectedTestUuids.has(test.uuid)}
-                                  hoverBorder
-                                />
-                              </button>
-                            </Tooltip>
+                            <SelectCheckbox
+                              checked={selectedTestUuids.has(test.uuid)}
+                              onToggle={() => toggleTestSelection(test.uuid)}
+                              label="Select test"
+                              tooltip="Select test"
+                            />
                           </div>
                           {/* Name Column */}
                           <Link
@@ -2203,22 +2141,13 @@ export function TestsTabContent({
                         />
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-start gap-2 flex-1 min-w-0">
-                            <Tooltip content="Select test">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleTestSelection(test.uuid);
-                                }}
-                                aria-label="Select test"
-                                className="mt-0.5 cursor-pointer"
-                              >
-                                <TestCheckbox
-                                  checked={selectedTestUuids.has(test.uuid)}
-                                  hoverBorder
-                                />
-                              </button>
-                            </Tooltip>
+                            <SelectCheckbox
+                              checked={selectedTestUuids.has(test.uuid)}
+                              onToggle={() => toggleTestSelection(test.uuid)}
+                              label="Select test"
+                              tooltip="Select test"
+                              className="mt-0.5"
+                            />
                             <div className="flex-1 min-w-0">
                               <h4 className="text-sm font-medium text-foreground truncate">
                                 {test.name}
@@ -2298,10 +2227,14 @@ export function TestsTabContent({
           // it covers this window, and an arrow key meant for it would step
           // the test underneath it.
           onPrev={
-            editingTestUuid && !agentDefaults.prompt ? testPager.prev : undefined
+            editingTestUuid && !agentDefaults.prompt
+              ? testPager.prev
+              : undefined
           }
           onNext={
-            editingTestUuid && !agentDefaults.prompt ? testPager.next : undefined
+            editingTestUuid && !agentDefaults.prompt
+              ? testPager.next
+              : undefined
           }
           hasPrev={testPager.hasPrev}
           hasNext={testPager.hasNext}

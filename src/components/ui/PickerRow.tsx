@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 type PickerRowProps = {
   /** What the checkbox's own aria-label announces, e.g. "Select Weather lookup". */
@@ -15,6 +16,9 @@ type PickerRowProps = {
   /** A small pill next to the name, e.g. the item's type. */
   badge?: React.ReactNode;
   description?: string;
+  /** Drawn at the right end of the row, such as a button to finish setting
+   *  the item up. */
+  action?: React.ReactNode;
 };
 
 /**
@@ -31,26 +35,24 @@ export function PickerRow({
   name,
   badge,
   description,
+  action,
 }: PickerRowProps) {
   return (
     <div
       className={`flex items-start gap-3 px-3 py-2.5 transition-colors ${
         isPreviewed
-          ? "bg-muted/60 border-l-2 border-foreground/40 pl-[calc(0.75rem-2px)]"
-          : "hover:bg-muted/30"
+          ? // The same grey the test list in a run window marks its open row with.
+            "bg-muted"
+          : "hover:bg-muted/50"
       }`}
     >
-      {/* The box is centred against the name's own line, so it sits the
-          same way whether or not a description follows underneath. */}
-      <span className="flex h-5 items-center flex-shrink-0">
-        <input
-          type="checkbox"
-          aria-label={ariaLabel}
-          checked={checked}
-          onChange={onToggle}
-          className="w-4 h-4 cursor-pointer accent-foreground"
-        />
-      </span>
+      {/* The box is as tall as the name's own line, so it sits the same way
+          whether or not a description follows underneath. */}
+      <CheckboxInput
+        aria-label={ariaLabel}
+        checked={checked}
+        onChange={onToggle}
+      />
       {/* The body opens the preview on the right rather than ticking the
           box, so an item can be read before it is added. */}
       <button
@@ -66,6 +68,7 @@ export function PickerRow({
           </div>
         )}
       </button>
+      {action && <span className="flex-shrink-0">{action}</span>}
     </div>
   );
 }

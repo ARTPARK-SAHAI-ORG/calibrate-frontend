@@ -6,8 +6,12 @@ import {
   ttsProviders,
   type LLMModel,
 } from "./constants/providers";
+import { Tooltip } from "@/components/Tooltip";
 import { LLMSelectorModal } from "./LLMSelectorModal";
 import { useEnabledProviders, isProviderEnabled } from "@/hooks";
+import { useModelAvailability } from "@/hooks/useModelAvailability";
+import { ModelProblemNote } from "@/components/ModelProblemNote";
+import { modelProblem, modelProblemBorder } from "@/lib/modelAvailability";
 
 export type { LLMModel };
 
@@ -34,6 +38,10 @@ export function AgentTabContent({
 }: AgentTabContentProps) {
   const [llmModalOpen, setLlmModalOpen] = useState(false);
   const enabledProviders = useEnabledProviders();
+  const llmProblem = modelProblem(
+    selectedLLM?.id ?? "",
+    useModelAvailability(),
+  );
 
   // Live agent picker: hide providers whose API keys aren't configured
   // (GET /providers) and benchmark-only providers, but always keep the
@@ -60,7 +68,10 @@ export function AgentTabContent({
             <label className="text-sm md:text-base font-medium text-foreground">
               System prompt
             </label>
-            <div className="relative group">
+            <Tooltip
+              content="The system prompt is used to determine the persona of the agent and the context of the conversation."
+              keepOpenOnClick
+            >
               <button className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
                 <svg
                   className="w-4 h-4"
@@ -76,11 +87,7 @@ export function AgentTabContent({
                   />
                 </svg>
               </button>
-              <div className="absolute left-0 top-full mt-2 w-72 p-3 bg-white text-gray-900 text-base leading-relaxed rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
-                The system prompt is used to determine the persona of the agent
-                and the context of the conversation.
-              </div>
-            </div>
+            </Tooltip>
           </div>
           <div className="bg-muted/30 rounded-xl overflow-hidden border border-border md:flex-1 h-[350px] md:h-auto">
             <textarea
@@ -197,7 +204,7 @@ export function AgentTabContent({
             <div className="mt-2 md:mt-3">
               <button
                 onClick={() => setLlmModalOpen(true)}
-                className="w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border border-border bg-background hover:bg-muted/50 flex items-center justify-between cursor-pointer transition-colors"
+                className={`w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border ${modelProblemBorder(llmProblem)} bg-background hover:bg-muted/50 flex items-center justify-between cursor-pointer transition-colors`}
               >
                 <span
                   className={
@@ -220,6 +227,11 @@ export function AgentTabContent({
                   />
                 </svg>
               </button>
+              <ModelProblemNote
+                problem={llmProblem}
+                nextStep="pick"
+                className="mt-2"
+              />
             </div>
           </div>
         </div>

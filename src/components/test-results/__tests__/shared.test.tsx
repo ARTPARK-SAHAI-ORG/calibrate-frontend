@@ -2,7 +2,6 @@ import React from "react";
 import { render, screen, setupUser, within, fireEvent } from "@/test-utils";
 import {
   StatusIcon,
-  LabellingRowCheckbox,
   SmallStatusBadge,
   normalizeToolCall,
   ToolCallCard,
@@ -43,23 +42,6 @@ describe("StatusIcon", () => {
   ] as const)("renders for status=%s", (status) => {
     const { container } = render(<StatusIcon status={status} />);
     expect(container.firstChild).toBeTruthy();
-  });
-});
-
-describe("LabellingRowCheckbox", () => {
-  it("renders unchecked by default", () => {
-    const { container } = render(<LabellingRowCheckbox checked={false} />);
-    expect(container.querySelector("svg")).not.toBeInTheDocument();
-  });
-
-  it("renders the checkmark when checked and enabled", () => {
-    const { container } = render(<LabellingRowCheckbox checked />);
-    expect(container.querySelector("svg")).toBeInTheDocument();
-  });
-
-  it("hides the checkmark when disabled even if checked", () => {
-    const { container } = render(<LabellingRowCheckbox checked disabled />);
-    expect(container.querySelector("svg")).not.toBeInTheDocument();
   });
 });
 
@@ -167,6 +149,15 @@ describe("normalizeToolCall", () => {
 });
 
 describe("ToolCallCard", () => {
+  it("lets a long tool name break after each underscore, keeping the name whole", () => {
+    const { container } = render(
+      <ToolCallCard toolName="record_differential_diagnosis" args={{}} />,
+    );
+    expect(screen.getByText(/record_differential_diagnosis/)).toBeInTheDocument();
+    // One break point per underscore, none inside the words.
+    expect(container.querySelectorAll("wbr")).toHaveLength(2);
+  });
+
   it("renders tool name, params, and a multi-line param as monospace", () => {
     render(
       <ToolCallCard
@@ -727,34 +718,6 @@ describe("TestDetailView", () => {
     expect(dashed).toHaveLength(3);
     dashed.forEach((el) => expect(el).toHaveClass("bg-muted/30", "rounded-xl"));
     expect(screen.getByText("Hello").closest(".border-dashed")).toBeTruthy();
-  });
-
-  it("hides version bubbles but keeps labels when showVersions is false", () => {
-    const { container } = render(
-      <TestDetailView
-        history={[
-          {
-            role: "user",
-            content: "Namaste",
-            label: "Patient",
-            versions: { English: "Hello" },
-          },
-          {
-            role: "assistant",
-            content: "Kaise ho",
-            label: "Nurse",
-            versions: { English: "How are you" },
-          },
-        ]}
-        passed={true}
-        showVersions={false}
-      />,
-    );
-    expect(screen.getByText("Patient")).toBeInTheDocument();
-    expect(screen.getByText("Nurse")).toBeInTheDocument();
-    expect(screen.queryByText("English")).not.toBeInTheDocument();
-    expect(screen.queryByText("Hello")).not.toBeInTheDocument();
-    expect(container.querySelectorAll(".border-dashed")).toHaveLength(0);
   });
 
   it("renders an assistant tool-call turn with its inline tool response", () => {
@@ -1331,27 +1294,4 @@ describe("TestDetailView with a malformed label or versions from the API", () =>
 });
 
 describe("TestDetailView JSON view with versions hidden", () => {
-  it("leaves versions out of the JSON when showVersions is false", async () => {
-    const user = setupUser();
-    const history = [
-      {
-        role: "user" as const,
-        content: "hi",
-        label: "Caller",
-        versions: { Hindi: "namaste" },
-      },
-    ];
-    const { unmount } = render(
-      <TestDetailView history={history} passed={true} showVersions={false} />,
-    );
-    await user.click(screen.getByRole("button", { name: "JSON" }));
-    const json = document.querySelector("pre")?.textContent ?? "";
-    expect(json).toContain('"label": "Caller"');
-    expect(json).not.toContain("namaste");
-    unmount();
-
-    render(<TestDetailView history={history} passed={true} />);
-    await user.click(screen.getByRole("button", { name: "JSON" }));
-    expect(document.querySelector("pre")?.textContent ?? "").toContain("namaste");
-  });
 });

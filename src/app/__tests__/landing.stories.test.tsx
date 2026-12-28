@@ -72,4 +72,22 @@ describe("Customer cards", () => {
       }),
     ).toBeNull();
   });
+
+  it("shows the Maisha Meds card with its logo", () => {
+    render(<HomePage />);
+
+    expect(
+      within(card("Maisha Meds")).getByRole("img", {
+        name: "Maisha Meds logo",
+      }),
+    ).toHaveAttribute("src", "/use-cases/maisha-meds.png");
+  });
+
+  it("names who said the Noora Health quote", () => {
+    render(<HomePage />);
+
+    expect(
+      within(card("Noora Health")).getByText("Zezhen Wu, The Agency Fund"),
+    ).toBeInTheDocument();
+  });
 });

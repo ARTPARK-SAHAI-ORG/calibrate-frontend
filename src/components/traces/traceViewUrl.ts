@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type {
-  TraceOutputFilter,
+  TraceFacets,
   TraceScoreFilters,
   TraceSortOrder,
 } from "@/lib/tracesApi";
+import { NO_TRACE_FACETS, traceScoreParams } from "@/lib/tracesApi";
 
 /**
  * Keeps the Monitoring tab's filters and its sort in the address bar, so
@@ -33,31 +34,31 @@ const DIRECTION_PARAM = "dir";
 const VIEW_PARAM = "view";
 /** The one conversation the traces list is narrowed to. */
 const CONVERSATION_PARAM = "conversation";
+/** "api" or "chat"; absent means both. */
+const SOURCE_PARAM = "source";
+/** "correct", "wrong" or "any"; absent means every trace. */
+const FEEDBACK_PARAM = "feedback";
+const FEEDBACK_VALUES = ["correct", "wrong", "any"] as const;
 
-export type TraceView = {
-  outputType: TraceOutputFilter;
-  labels: string[];
-  scores: TraceScoreFilters;
+export type TraceView = TraceFacets & {
   sortByEvaluator: string | null;
   sortOrder: TraceSortOrder;
   conversations: boolean;
-  conversationId: string | null;
 };
 
 export const EMPTY_TRACE_VIEW: TraceView = {
-  outputType: "all",
-  labels: [],
-  scores: {},
+  ...NO_TRACE_FACETS,
   sortByEvaluator: null,
   sortOrder: "asc",
   conversations: false,
-  conversationId: null,
 };
 
 export function readTraceView(): TraceView {
   if (typeof window === "undefined") return EMPTY_TRACE_VIEW;
   const params = new URLSearchParams(window.location.search);
   const output = params.get(OUTPUT_PARAM);
+  const source = params.get(SOURCE_PARAM);
+  const feedback = params.get(FEEDBACK_PARAM);
   const scores: TraceScoreFilters = {};
   for (const entry of params.getAll(SCORE_PARAM)) {
     const at = entry.indexOf(":");
@@ -74,6 +75,8 @@ export function readTraceView(): TraceView {
     sortOrder: params.get(DIRECTION_PARAM) === "desc" ? "desc" : "asc",
     conversations: params.get(VIEW_PARAM) === "conversations",
     conversationId: params.get(CONVERSATION_PARAM) || null,
+    source: source === "api" || source === "chat" ? source : "all",
+    feedback: FEEDBACK_VALUES.find((value) => value === feedback) ?? "all",
   };
 }
 
@@ -88,13 +91,15 @@ export function writeTraceView(view: TraceView): void {
     DIRECTION_PARAM,
     VIEW_PARAM,
     CONVERSATION_PARAM,
+    SOURCE_PARAM,
+    FEEDBACK_PARAM,
   ]) {
     params.delete(name);
   }
   if (view.outputType !== "all") params.set(OUTPUT_PARAM, view.outputType);
   for (const label of view.labels) params.append(LABEL_PARAM, label);
-  for (const [uuid, condition] of Object.entries(view.scores)) {
-    if (condition) params.append(SCORE_PARAM, `${uuid}:${condition}`);
+  for (const score of traceScoreParams(view.scores)) {
+    params.append(SCORE_PARAM, score);
   }
   if (view.sortByEvaluator) {
     params.set(SORT_PARAM, view.sortByEvaluator);
@@ -102,6 +107,8 @@ export function writeTraceView(view: TraceView): void {
   }
   if (view.conversations) params.set(VIEW_PARAM, "conversations");
   if (view.conversationId) params.set(CONVERSATION_PARAM, view.conversationId);
+  if (view.source !== "all") params.set(SOURCE_PARAM, view.source);
+  if (view.feedback !== "all") params.set(FEEDBACK_PARAM, view.feedback);
   const query = params.toString();
   const { pathname, hash } = window.location;
   window.history.replaceState(

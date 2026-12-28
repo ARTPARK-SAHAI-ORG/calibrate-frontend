@@ -6,6 +6,7 @@ import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog"
 import { NestedContainer } from "@/components/ui/NestedContainer";
 import { Tooltip } from "@/components/Tooltip";
 import { useHideFloatingButton } from "@/components/AppLayout";
+import { SelectCheckbox } from "@/components/ui/SelectCheckbox";
 
 // Type alias for backward compatibility
 type DataFieldProperty = Parameter;
@@ -729,38 +730,15 @@ export function DataExtractionTabContent({
               {/* Table Header */}
               <div className="grid grid-cols-[40px_80px_1fr_2fr_70px_auto] gap-4 px-4 py-2 border-b border-border bg-muted/30">
                 <div className="flex items-center">
-                  <Tooltip content="Select all" position="top">
-                    <button
-                      type="button"
-                      onClick={toggleSelectAll}
-                      className={`w-5 h-5 rounded border flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-                        selectedFieldUuids.size ===
-                          dataExtractionFields.length &&
-                        dataExtractionFields.length > 0
-                          ? "bg-foreground border-foreground"
-                          : "border-border hover:border-muted-foreground"
-                      }`}
-                      aria-label="Select all"
-                    >
-                      {selectedFieldUuids.size ===
-                        dataExtractionFields.length &&
-                        dataExtractionFields.length > 0 && (
-                          <svg
-                            className="w-3 h-3 text-background"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={3}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M4.5 12.75l6 6 9-13.5"
-                            />
-                          </svg>
-                        )}
-                    </button>
-                  </Tooltip>
+                  <SelectCheckbox
+                    checked={
+                      selectedFieldUuids.size === dataExtractionFields.length &&
+                      dataExtractionFields.length > 0
+                    }
+                    onToggle={toggleSelectAll}
+                    label="Select all"
+                    tooltip="Select all"
+                  />
                 </div>
                 <div className="text-sm font-medium text-muted-foreground">
                   Type
@@ -785,37 +763,12 @@ export function DataExtractionTabContent({
                 >
                   {/* Checkbox Column */}
                   <div className="flex items-center">
-                    <Tooltip content="Select field" position="top">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFieldSelection(field.uuid);
-                        }}
-                        className={`w-5 h-5 rounded border flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-                          selectedFieldUuids.has(field.uuid)
-                            ? "bg-foreground border-foreground"
-                            : "border-border hover:border-muted-foreground"
-                        }`}
-                        aria-label="Select field"
-                      >
-                        {selectedFieldUuids.has(field.uuid) && (
-                          <svg
-                            className="w-3 h-3 text-background"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={3}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M4.5 12.75l6 6 9-13.5"
-                            />
-                          </svg>
-                        )}
-                      </button>
-                    </Tooltip>
+                    <SelectCheckbox
+                      checked={selectedFieldUuids.has(field.uuid)}
+                      onToggle={() => toggleFieldSelection(field.uuid)}
+                      label="Select field"
+                      tooltip="Select field"
+                    />
                   </div>
                   {/* Type Column */}
                   <div className="flex items-center">
@@ -881,34 +834,12 @@ export function DataExtractionTabContent({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 flex-1 min-w-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleFieldSelection(field.uuid);
-                        }}
-                        className={`w-5 h-5 mt-0.5 rounded border flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-                          selectedFieldUuids.has(field.uuid)
-                            ? "bg-foreground border-foreground"
-                            : "border-border hover:border-muted-foreground"
-                        }`}
-                      >
-                        {selectedFieldUuids.has(field.uuid) && (
-                          <svg
-                            className="w-3 h-3 text-background"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth={3}
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M4.5 12.75l6 6 9-13.5"
-                            />
-                          </svg>
-                        )}
-                      </button>
+                      <SelectCheckbox
+                        checked={selectedFieldUuids.has(field.uuid)}
+                        onToggle={() => toggleFieldSelection(field.uuid)}
+                        label="Select field"
+                        className="mt-0.5"
+                      />
                       <div className="flex-1 min-w-0">
                         <h4 className="text-sm font-medium text-foreground truncate">
                           {field.name}
@@ -1107,31 +1038,11 @@ export function DataExtractionTabContent({
 
               {/* Required checkbox */}
               <div className="flex items-center gap-2 md:gap-3">
-                <button
-                  type="button"
-                  onClick={() => setDataFieldRequired(!dataFieldRequired)}
-                  className={`w-5 h-5 rounded border flex-shrink-0 flex items-center justify-center transition-colors cursor-pointer ${
-                    dataFieldRequired
-                      ? "bg-foreground border-foreground"
-                      : "border-border hover:border-muted-foreground"
-                  }`}
-                >
-                  {dataFieldRequired && (
-                    <svg
-                      className="w-3 h-3 text-background"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={3}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M4.5 12.75l6 6 9-13.5"
-                      />
-                    </svg>
-                  )}
-                </button>
+                <SelectCheckbox
+                  checked={dataFieldRequired}
+                  onToggle={() => setDataFieldRequired(!dataFieldRequired)}
+                  label="Required"
+                />
                 <span className="text-xs md:text-sm font-medium">Required</span>
               </div>
 

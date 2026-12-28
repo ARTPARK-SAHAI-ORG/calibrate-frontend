@@ -1,6 +1,10 @@
 "use client";
 
 import { InfoNote } from "@/components/ui";
+import { ModelProblemNote } from "@/components/ModelProblemNote";
+import { useModelAvailability } from "@/hooks/useModelAvailability";
+import { modelProblem, modelProblemBorder } from "@/lib/modelAvailability";
+import { VARIABLE_COLORS } from "@/lib/variableChip";
 import type { Dispatch, SetStateAction } from "react";
 import {
   EVALUATOR_TYPE_LABELS,
@@ -84,6 +88,10 @@ export function CreateEvaluatorSidebar({
   setVariableDescriptions,
   setCreateNameError,
 }: CreateEvaluatorSidebarProps) {
+  const judgeProblem = modelProblem(
+    judgeModel?.id ?? "",
+    useModelAvailability(),
+  );
   if (!isOpen) return null;
 
   return (
@@ -223,7 +231,7 @@ export function CreateEvaluatorSidebar({
               rows={evaluatorScale}
               onChange={setEvaluatorScale}
               validationAttempted={validationAttempted}
-              description="Set the labels for the rating scale. Add at least two rating levels."
+              description="Set the labels for the rating scale. Add at least two rating levels"
               descriptionPlaceholder="(optional) Criteria for the response to receive this rating. A detailed rubric helps the LLM judge evaluate more reliably."
             />
           )}
@@ -238,7 +246,7 @@ export function CreateEvaluatorSidebar({
               className={`w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border bg-background dark:bg-muted hover:bg-muted/50 dark:hover:bg-accent flex items-center justify-between cursor-pointer transition-colors ${
                 validationAttempted && !judgeModel
                   ? "border-red-500"
-                  : "border-border"
+                  : modelProblemBorder(judgeProblem)
               }`}
             >
               <span
@@ -262,6 +270,11 @@ export function CreateEvaluatorSidebar({
                 />
               </svg>
             </button>
+            <ModelProblemNote
+              problem={judgeProblem}
+              nextStep="pick"
+              className="mt-2"
+            />
           </div>
 
           <div className="flex flex-col">
@@ -301,7 +314,9 @@ export function CreateEvaluatorSidebar({
                           i > 0 ? "border-t border-border" : ""
                         }`}
                       >
-                        <code className="self-start inline-flex items-center px-2 py-0.5 rounded-md text-sm font-mono font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 md:flex-shrink-0 md:mt-1.5">
+                        <code
+                          className={`self-start inline-flex items-center px-2 py-0.5 rounded-md text-sm font-mono md:flex-shrink-0 md:mt-1.5 ${VARIABLE_COLORS}`}
+                        >
                           {`{{${name}}}`}
                         </code>
                         <input

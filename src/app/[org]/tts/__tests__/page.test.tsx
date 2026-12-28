@@ -44,8 +44,17 @@ jest.mock("../../../../hooks", () => ({
 
 // The evaluators list has its own tests; here we only check the tab shows it.
 jest.mock("../../../../components/evaluations/EvaluatorLibraryPanel", () => ({
-  EvaluatorLibraryPanel: ({ evaluatorTypes }: { evaluatorTypes: string[] }) => (
-    <div data-testid="evaluator-library">{evaluatorTypes.join(",")}</div>
+  EvaluatorLibraryPanel: ({
+    evaluatorTypes,
+    createOpen,
+  }: {
+    evaluatorTypes: string[];
+    createOpen: boolean;
+  }) => (
+    <div data-testid="evaluator-library">
+      {evaluatorTypes.join(",")}
+      {createOpen && " creating"}
+    </div>
   ),
 }));
 
@@ -205,5 +214,11 @@ describe("TTS evaluations list", () => {
 
     await user.click(await screen.findByRole("button", { name: "Evaluators" }));
     expect(screen.getByTestId("evaluator-library")).toHaveTextContent("tts");
+
+    // Beside the page title, where New evaluation and New dataset sit.
+    await user.click(screen.getByRole("button", { name: "Create evaluator" }));
+    expect(screen.getByTestId("evaluator-library")).toHaveTextContent(
+      "tts creating",
+    );
   });
 });

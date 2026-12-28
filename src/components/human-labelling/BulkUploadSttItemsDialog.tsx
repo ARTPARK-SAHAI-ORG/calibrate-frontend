@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Papa from "papaparse";
 import { apiClient } from "@/lib/api";
-import { ClippedText } from "@/components/ui";
+import { ClippedText, ErrorNote } from "@/components/ui";
 import {
   AnnotationOptIn,
   BulkUploadDialogShell,
@@ -24,6 +24,7 @@ import {
   evaluatorReasoningColumn,
   annotationColumnsError,
   evaluatorValueColumn,
+  evaluatorValueHint,
   findHeaderKey,
   parseAnnotationCell,
   parseApiError,
@@ -125,6 +126,8 @@ export type SttLinkedEvaluator = {
   output_type: "binary" | "rating" | null;
   scale_min: number | null;
   scale_max: number | null;
+  /** The scores a rating offers, such as 1, 3 and 5. */
+  scale_values?: number[];
 };
 
 type BulkUploadSttItemsDialogProps = {
@@ -177,6 +180,7 @@ export function BulkUploadSttItemsDialog({
       output_type: e.output_type,
       scale_min: e.scale_min,
       scale_max: e.scale_max,
+      scale_values: e.scale_values,
     }),
   );
 
@@ -454,14 +458,7 @@ export function BulkUploadSttItemsDialog({
 
     if (uploadAnnotations && annotationEvaluatorsMeta.length > 0) {
       for (const e of annotationEvaluatorsMeta) {
-        const range =
-          e.output_type === "binary"
-            ? "true/false"
-            : e.output_type === "rating" &&
-                typeof e.scale_min === "number" &&
-                typeof e.scale_max === "number"
-              ? `any value between ${e.scale_min}-${e.scale_max}`
-              : "value";
+        const range = evaluatorValueHint(e);
         columns.push({
           name: evaluatorValueColumn(e.name),
           description: `(optional) Value for the "${e.name}" evaluator (${range}). Leave blank on rows this evaluator was not labelled for.`,
@@ -610,18 +607,18 @@ export function BulkUploadSttItemsDialog({
           onSelectAnnotator={setSelectedAnnotatorId}
         />
         {uploadAnnotations && duplicateNames.length > 0 && (
-          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
+          <ErrorNote>
             Two or more linked evaluators share the same name (
             {duplicateNames.map((n) => `"${n}"`).join(", ")}). Rename one on the
             evaluators page before uploading annotations.
-          </div>
+          </ErrorNote>
         )}
         {uploadAnnotations && evaluatorsMissingOutputType.length > 0 && (
-          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
+          <ErrorNote>
             Annotation upload isn&apos;t available: evaluator(s){" "}
             {evaluatorsMissingOutputType.map((e) => `"${e.name}"`).join(", ")}{" "}
             have no binary/rating output configured.
-          </div>
+          </ErrorNote>
         )}
       </div>
     ) : null;

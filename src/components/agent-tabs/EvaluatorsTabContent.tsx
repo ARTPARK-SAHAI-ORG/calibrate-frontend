@@ -1,18 +1,24 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { useAccessToken } from "@/hooks";
+import { useAccessToken, useBulkDeletion } from "@/hooks";
 import { reportError } from "@/lib/reportError";
 import { Tooltip } from "@/components/Tooltip";
 import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog";
 import { AddEvaluatorsDialog } from "@/components/agent-tabs/AddEvaluatorsDialog";
 import { CreateEvaluatorFlow } from "@/components/evaluators/CreateEvaluatorFlow";
-import { EvaluatorCard } from "@/components/evaluators/EvaluatorCard";
+import {
+  AddEvaluatorsButton,
+  CreateEvaluatorButton,
+} from "@/components/evaluators/EvaluatorListButtons";
+import { EvaluatorsTable } from "@/components/evaluators/EvaluatorsTable";
 import {
   DuplicateEvaluatorButton,
   EVALUATOR_CARD_BUTTON_CLASS,
 } from "@/components/evaluators/DuplicateEvaluatorButton";
 import { XIcon } from "@/components/icons";
+import { useConfigureTraceValues } from "@/components/traces/useConfigureTraceValues";
+import { evaluatorTypesForTask } from "@/lib/labellingItem";
 import {
   type EvaluatorData,
   fetchAllEvaluators,
@@ -23,40 +29,35 @@ import {
   deleteEvaluatorWarning,
   canDeleteEvaluator,
 } from "@/lib/evaluatorApi";
+import { fetchHasTrace } from "@/lib/tracesApi";
+import {
+  agentTaskType,
+  fitsAgent,
+  needsTraceValues,
+  takesTraceValues,
+} from "@/lib/traceScoring";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 // Two remove flavours share one confirmation dialog:
 //   "remove"     → detach from this agent only (evaluator stays in library).
 //   "permanent"  → permanently delete the evaluator record.
 type DeleteMode = "remove" | "permanent";
 
-// Attach-existing action → indigo tint; Create → emerald tint. Mirrors the
-// fixed-tint convention used by the Tests tab header so the two "add" actions
-// read as distinct.
-const ADD_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-indigo-500/12 border-indigo-500/45 text-indigo-950 dark:text-indigo-100 hover:bg-indigo-500/22 dark:hover:bg-indigo-500/18";
-const CREATE_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-emerald-500/12 border-emerald-500/45 text-emerald-950 dark:text-emerald-100 hover:bg-emerald-500/22 dark:hover:bg-emerald-500/18";
-
-// Full-conversation evaluators are hidden for now, so a conversation agent
-// lists only the next-reply (`llm`) ones. A general (non-conversational,
-// one-input-one-output) agent only takes output-type evaluators instead.
-function agentEvaluatorTypes(agentNature: "conversation" | "general") {
-  return agentNature === "general"
-    ? new Set(["llm-general"])
-    : new Set(["llm"]);
-}
-
 export function EvaluatorsTabContent({
   agentUuid,
   agentNature = "conversation",
+  traceScoringOn = false,
+  isActive = true,
 }: {
   agentUuid: string;
   agentName?: string;
   agentNature?: "conversation" | "general";
+  traceScoringOn?: boolean;
+  isActive?: boolean;
 }) {
   const backendAccessToken = useAccessToken();
 
-  // Attached list (rendered as cards) + full library (Add dialog +
+  // Attached list (the table) + full library (Add dialog +
   // duplicate-name validation for the create/duplicate flows).
   const [attachedEvaluators, setAttachedEvaluators] = useState<EvaluatorData[]>(
     [],
@@ -68,6 +69,7 @@ export function EvaluatorsTabContent({
   // Dialog / flow state
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [createFlowOpen, setCreateFlowOpen] = useState(false);
+  const [hasTraces, setHasTraces] = useState(false);
 
   // Shared destructive-confirmation dialog state.
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -76,11 +78,71 @@ export function EvaluatorsTabContent({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Ticking several evaluators and removing them from the agent in one call.
+  // Only this agent's link goes; the list is pruned in place, no re-read.
+  const bulkRemoval = useBulkDeletion<EvaluatorData>({
+    items: attachedEvaluators,
+    onDeleted: (uuids) =>
+      setAttachedEvaluators((prev) =>
+        prev.filter((e) => !uuids.includes(e.uuid)),
+      ),
+    accessToken: backendAccessToken,
+    // Replaced by each row's own "Select <name>".
+    selectLabel: "Select evaluator",
+    buildBulkRequest: (backendUrl, uuids) => ({
+      url: `${backendUrl}/agents/${agentUuid}/evaluators/bulk-unlink`,
+      method: "POST",
+      body: JSON.stringify({ evaluator_ids: uuids }),
+    }),
+    // Required by the hook; single removal keeps its own dialog below.
+    buildSingleRequest: (backendUrl, uuid) => ({
+      url: `${backendUrl}/agents/${agentUuid}/evaluators/${uuid}`,
+      method: "DELETE",
+    }),
+    failureMessage:
+      "Could not remove these evaluators. Nothing was removed. Please try again.",
+  });
+  const bulkCount = bulkRemoval.itemsToDeleteBulk.length;
+  const bulkOnlyName =
+    bulkCount === 1
+      ? attachedEvaluators.find(
+          (e) => e.uuid === bulkRemoval.itemsToDeleteBulk[0],
+        )?.name
+      : undefined;
+
   const loadAttached = useCallback(async () => {
-    if (!backendAccessToken) return;
+    if (!backendAccessToken) return [];
     const data = await fetchAgentEvaluators(agentUuid, backendAccessToken);
     setAttachedEvaluators(data);
+    return data;
   }, [agentUuid, backendAccessToken]);
+
+  const notSetUp = (evaluator: EvaluatorData) =>
+    traceScoringOn && hasTraces && needsTraceValues(evaluator, agentNature);
+  const traceValues = useConfigureTraceValues({
+    agentUuid,
+    agentNature,
+    accessToken: backendAccessToken,
+    onRefresh: () =>
+      loadAttached().catch((err) =>
+        reportError("Error loading agent evaluators:", err),
+      ),
+  });
+  const openTraceValues = traceValues.open;
+
+  // Evaluators just added need their variables chosen before they can score
+  // traces, so ask straight away once traces are being scored. One dialog
+  // steps through all of them.
+  const askForTraceValues = useCallback(
+    (attached: EvaluatorData[], addedUuids: string[]) => {
+      if (!(traceScoringOn && hasTraces)) return;
+      const missing = attached.filter(
+        (e) => addedUuids.includes(e.uuid) && needsTraceValues(e, agentNature),
+      );
+      if (missing.length > 0) openTraceValues(missing);
+    },
+    [traceScoringOn, hasTraces, openTraceValues, agentNature],
+  );
 
   const loadLibrary = useCallback(async () => {
     if (!backendAccessToken) return;
@@ -113,6 +175,20 @@ export function EvaluatorsTabContent({
     };
   }, [agentUuid, backendAccessToken, loadAttached, loadLibrary]);
 
+  // The warning below only matters once traces are arriving to be scored.
+  useEffect(() => {
+    if (!isActive || !traceScoringOn || !backendAccessToken) return;
+    let cancelled = false;
+    fetchHasTrace(backendAccessToken, agentUuid, {})
+      .then((found) => {
+        if (!cancelled) setHasTraces(found);
+      })
+      .catch((err) => reportError("Error checking for agent traces:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [agentUuid, backendAccessToken, traceScoringOn, isActive]);
+
   // Attach the newly-selected library evaluators to the agent in one add-only
   // POST (validated up front; leaves the rest of the list untouched), then
   // refresh.
@@ -125,7 +201,7 @@ export function EvaluatorsTabContent({
           selectedUuids,
           backendAccessToken,
         );
-        await loadAttached();
+        askForTraceValues(await loadAttached(), selectedUuids);
       } catch (err) {
         reportError("Error adding evaluators to agent:", err);
         // Re-throw so AddEvaluatorsDialog can surface the failure and stay open
@@ -133,7 +209,7 @@ export function EvaluatorsTabContent({
         throw err;
       }
     },
-    [agentUuid, backendAccessToken, loadAttached],
+    [agentUuid, backendAccessToken, loadAttached, askForTraceValues],
   );
 
   // A freshly-created evaluator: attach it to the agent, then refresh both
@@ -147,14 +223,21 @@ export function EvaluatorsTabContent({
           [evaluator.uuid],
           backendAccessToken,
         );
-        await Promise.all([loadAttached(), loadLibrary()]);
+        const [attached] = await Promise.all([loadAttached(), loadLibrary()]);
+        askForTraceValues(attached, [evaluator.uuid]);
       } catch (err) {
         reportError("Error attaching created evaluator:", err);
       } finally {
         setCreateFlowOpen(false);
       }
     },
-    [agentUuid, backendAccessToken, loadAttached, loadLibrary],
+    [
+      agentUuid,
+      backendAccessToken,
+      loadAttached,
+      loadLibrary,
+      askForTraceValues,
+    ],
   );
 
   const openRemoveDialog = (evaluator: EvaluatorData) => {
@@ -211,12 +294,8 @@ export function EvaluatorsTabContent({
 
   // Library minus already-attached — what the Add dialog can offer.
   const attachedUuids = new Set(attachedEvaluators.map((e) => e.uuid));
-  const evaluatorTypes = agentEvaluatorTypes(agentNature);
   const availableEvaluators = allEvaluators.filter(
-    (e) =>
-      !attachedUuids.has(e.uuid) &&
-      e.evaluator_type != null &&
-      evaluatorTypes.has(e.evaluator_type),
+    (e) => !attachedUuids.has(e.uuid) && fitsAgent(e, agentNature),
   );
 
   const deleteDialogTitle =
@@ -231,42 +310,15 @@ export function EvaluatorsTabContent({
   const canPermanentlyDelete =
     !!deleteTarget && canDeleteEvaluator(deleteTarget);
 
-  const renderHeaderButtons = () => (
-    <div className="flex flex-wrap items-center gap-2 md:gap-3">
-      <button
-        type="button"
-        data-tour="evaluators-add"
-        onClick={() => setAddDialogOpen(true)}
-        className={ADD_BUTTON_CLASS}
-      >
-        Add evaluators
-      </button>
-      <button
-        type="button"
-        onClick={() => setCreateFlowOpen(true)}
-        className={CREATE_BUTTON_CLASS}
-      >
-        Create evaluator
-      </button>
-    </div>
+  const addButtons = (
+    <>
+      <AddEvaluatorsButton onClick={() => setAddDialogOpen(true)} />
+      <CreateEvaluatorButton onClick={() => setCreateFlowOpen(true)} />
+    </>
   );
 
   return (
     <div className="flex flex-col">
-      {/* Header — title/subtitle on the left, add/create actions on the right.
-          Only shown once at least one evaluator is attached; the empty state
-          carries its own call-to-action. */}
-      {attachedEvaluators.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 md:mb-6">
-          {/* No heading: the tab strip above already says Evaluators. */}
-          <p className="text-sm md:text-base text-muted-foreground">
-            LLM judges for evaluating the agent&rsquo;s{" "}
-            {agentNature === "general" ? "output" : "responses"}
-          </p>
-          {renderHeaderButtons()}
-        </div>
-      )}
-
       {/* List / Loading / Error / Empty state */}
       {loading ? (
         <div className="flex-1 border border-border rounded-xl p-6 md:p-12 flex flex-col items-center justify-center bg-muted/20">
@@ -317,56 +369,55 @@ export function EvaluatorsTabContent({
             No evaluators added yet
           </h3>
           <p className="text-sm md:text-base text-muted-foreground mb-3 md:mb-4 text-center max-w-md">
-            Choose the LLM judges to evaluate the agent&rsquo;s{" "}
-            {agentNature === "general" ? "output" : "responses"}. Add an
-            existing one from your list of evaluators or create a new one.
+            Choose the evaluators that score the agent&rsquo;s{" "}
+            {agentNature === "general" ? "output" : "responses"} and tool calls.
+            Add an existing one from your list of evaluators or create a new
+            one.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3">
-            <button
-              type="button"
-              data-tour="evaluators-add"
-              onClick={() => setAddDialogOpen(true)}
-              className={ADD_BUTTON_CLASS}
-            >
-              Add evaluators
-            </button>
-            <button
-              type="button"
-              onClick={() => setCreateFlowOpen(true)}
-              className={CREATE_BUTTON_CLASS}
-            >
-              Create evaluator
-            </button>
+            {addButtons}
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {attachedEvaluators.map((evaluator) => (
-            <EvaluatorCard
-              key={evaluator.uuid}
-              evaluator={evaluator}
-              data-tour="evaluator-card"
-              data-evaluator-name={evaluator.name}
-              actions={
-                <>
-                  <DuplicateEvaluatorButton
-                    evaluator={evaluator}
-                    onCreated={handleCreated}
-                  />
-                  <Tooltip content="Remove from agent" position="top">
-                    <button
-                      onClick={() => openRemoveDialog(evaluator)}
-                      className={EVALUATOR_CARD_BUTTON_CLASS}
-                    >
-                      <XIcon className="w-4 h-4" />
-                      Remove
-                    </button>
-                  </Tooltip>
-                </>
-              }
-            />
-          ))}
-        </div>
+        <EvaluatorsTable
+          evaluators={attachedEvaluators}
+          bulk={{
+            selection: bulkRemoval,
+            verb: "Remove",
+            onClick: bulkRemoval.openBulkDeleteDialog,
+          }}
+          toolbar={addButtons}
+          renderActions={(evaluator) => (
+            <>
+              <DuplicateEvaluatorButton
+                evaluator={evaluator}
+                onCreated={handleCreated}
+              />
+              {takesTraceValues(evaluator, agentNature) && (
+                <button
+                  type="button"
+                  onClick={() => openTraceValues([evaluator])}
+                  className={
+                    notSetUp(evaluator)
+                      ? "h-8 md:h-9 px-3 rounded-md text-xs md:text-sm font-medium border border-amber-400 bg-amber-400 text-amber-950 hover:bg-amber-300 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                      : EVALUATOR_CARD_BUTTON_CLASS
+                  }
+                >
+                  Configure for traces
+                </button>
+              )}
+              <Tooltip content="Remove from agent" position="top">
+                <button
+                  onClick={() => openRemoveDialog(evaluator)}
+                  className={EVALUATOR_CARD_BUTTON_CLASS}
+                >
+                  <XIcon className="w-4 h-4" />
+                  Remove
+                </button>
+              </Tooltip>
+            </>
+          )}
+        />
       )}
 
       {/* Add existing evaluators */}
@@ -383,14 +434,35 @@ export function EvaluatorsTabContent({
         onAdd={handleAddEvaluators}
       />
 
+      {traceValues.dialog}
+
       {/* Create a new evaluator inline (drives its own multi-step flow) */}
       <CreateEvaluatorFlow
         open={createFlowOpen}
         onClose={() => setCreateFlowOpen(false)}
         existingEvaluators={allEvaluators}
         onCreated={handleCreated}
-        // Single-type only, so the flow skips the "what is this for?" step.
-        useCaseTypes={agentNature === "general" ? ["llm-general"] : ["llm"]}
+        useCaseTypes={evaluatorTypesForTask(agentTaskType(agentNature))}
+      />
+
+      {/* Remove the ticked evaluators from this agent */}
+      <DeleteConfirmationDialog
+        isOpen={bulkRemoval.deleteDialogOpen}
+        onClose={bulkRemoval.closeDeleteDialog}
+        onConfirm={bulkRemoval.deleteItems}
+        title={
+          bulkCount === 1
+            ? "Remove evaluator"
+            : `Remove ${bulkCount} evaluators`
+        }
+        message={
+          bulkCount === 1
+            ? `Are you sure you want to remove "${bulkOnlyName ?? ""}" from this agent? The evaluator will stay in your library and on any other agents that use it.`
+            : `Are you sure you want to remove ${bulkCount} evaluators from this agent? They will stay in your library and on any other agents that use them.`
+        }
+        confirmText="Remove"
+        isDeleting={bulkRemoval.isDeleting}
+        error={bulkRemoval.deleteError}
       />
 
       {/* Shared detach/delete confirmation */}
@@ -402,37 +474,26 @@ export function EvaluatorsTabContent({
         message={deleteDialogMessage}
         confirmText={deleteMode === "permanent" ? "Delete" : "Remove"}
         isDeleting={isDeleting}
+        error={deleteError}
         extraContent={
-          <div className="space-y-3">
-            {canPermanentlyDelete && (
-              <label className="flex items-start gap-2.5 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={deleteMode === "permanent"}
-                  onChange={(e) =>
-                    setDeleteMode(e.target.checked ? "permanent" : "remove")
-                  }
-                  disabled={isDeleting}
-                  className="mt-0.5 w-4 h-4 accent-red-600 cursor-pointer flex-shrink-0 disabled:cursor-not-allowed"
-                />
-                <span className="text-sm text-foreground">
-                  Also delete this evaluator permanently from my evaluator
-                  library
-                  <span className="block text-xs text-muted-foreground mt-0.5">
-                    Removes the evaluator from every agent that uses it
-                  </span>
+          canPermanentlyDelete && (
+            <label className="flex items-start gap-2.5 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2.5 cursor-pointer">
+              <CheckboxInput
+                checked={deleteMode === "permanent"}
+                onChange={(e) =>
+                  setDeleteMode(e.target.checked ? "permanent" : "remove")
+                }
+                disabled={isDeleting}
+                className="mt-0.5"
+              />
+              <span className="text-sm text-foreground">
+                Also delete this evaluator permanently from my evaluator library
+                <span className="block text-xs text-muted-foreground mt-0.5">
+                  Removes the evaluator from every agent that uses it
                 </span>
-              </label>
-            )}
-            {deleteError && (
-              <p
-                role="alert"
-                className="text-sm text-red-600 dark:text-red-400"
-              >
-                {deleteError}
-              </p>
-            )}
-          </div>
+              </span>
+            </label>
+          )
         }
       />
     </div>

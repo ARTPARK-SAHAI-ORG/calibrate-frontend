@@ -18,7 +18,7 @@ import { AppLayout } from "@/components/AppLayout";
 import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog";
 import { CreateApiKeyDialog } from "@/components/CreateApiKeyDialog";
 import { InviteDialog } from "@/components/workspace/InviteDialog";
-import { RunModelsSection } from "@/components/workspace/RunModelsSection";
+import { GeneralSettings } from "@/components/workspace/GeneralSettings";
 import { ProviderKeysSection } from "@/components/workspace/ProviderKeysSection";
 import { EmptyState, LoadingState } from "@/components/ui/LoadingState";
 import { useSidebarState } from "@/lib/sidebar";
@@ -88,11 +88,8 @@ export default function WorkspaceSettingsPage() {
     window.history.replaceState(null, "", `?${params.toString()}`);
   };
 
-  const {
-    organizations,
-    isLoading: orgsLoading,
-    renameOrganization,
-  } = useOrganizations(accessToken);
+  const { organizations, isLoading: orgsLoading } =
+    useOrganizations(accessToken);
   const [activeUuid] = useActiveOrgUuid();
 
   const activeOrg = useMemo(
@@ -100,39 +97,10 @@ export default function WorkspaceSettingsPage() {
     [organizations, activeUuid],
   );
 
-  // --- Rename state ---
-  const [nameInput, setNameInput] = useState("");
-  const [isRenaming, setIsRenaming] = useState(false);
-  const [renameError, setRenameError] = useState<string | null>(null);
-
-  // Sync the input with the currently active workspace. Keyed on uuid only —
-  // we deliberately don't refresh from `activeOrg.name` so a successful
-  // rename doesn't briefly snap the input back.
-  useEffect(() => {
-    setNameInput(activeOrg?.name ?? "");
-    setRenameError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeOrg?.uuid]);
-
-  const isDirty = !!activeOrg && nameInput.trim() !== activeOrg.name;
-
-  const handleRename = async () => {
-    if (!activeOrg) return;
-    const trimmed = nameInput.trim();
-    if (!trimmed || trimmed === activeOrg.name) return;
-    setIsRenaming(true);
-    setRenameError(null);
-    try {
-      await renameOrganization(activeOrg.uuid, trimmed);
-      toast.success("Workspace name updated");
-    } catch (err) {
-      setRenameError(
-        parseBackendErrorMessage(err, "Failed to rename workspace"),
-      );
-    } finally {
-      setIsRenaming(false);
-    }
-  };
+  // Where the General tab draws its Save button, in the page header.
+  const [saveButtonSlot, setSaveButtonSlot] = useState<HTMLElement | null>(
+    null,
+  );
 
   return (
     <AppLayout
@@ -144,6 +112,11 @@ export default function WorkspaceSettingsPage() {
         <h1 className="text-base md:text-lg font-semibold text-foreground">
           Workspace settings
         </h1>
+      }
+      headerActions={
+        activeTab === "general" && activeOrg ? (
+          <div ref={setSaveButtonSlot} className="flex items-center" />
+        ) : null
       }
     >
       <div className="py-6 md:py-8">
@@ -182,54 +155,21 @@ export default function WorkspaceSettingsPage() {
                   orgName={activeOrg.name}
                 />
               </div>
-            ) : activeTab === "general" ? (
-              <div className="max-w-2xl space-y-8">
-                <div>
-                  <section className="space-y-3">
-                    <h2 className="text-base md:text-lg font-semibold text-foreground">
-                      <label htmlFor="workspace-name">Name</label>
-                    </h2>
-                    <div>
-                      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-                        <input
-                          id="workspace-name"
-                          type="text"
-                          value={nameInput}
-                          onChange={(e) => {
-                            setNameInput(e.target.value);
-                            setRenameError(null);
-                          }}
-                          disabled={isRenaming}
-                          className={`flex-1 h-10 px-3 rounded-md border bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 disabled:opacity-50 ${
-                            renameError
-                              ? "border-red-500/60 focus:ring-red-500/20"
-                              : "border-border focus:ring-foreground/10"
-                          }`}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleRename}
-                          disabled={!isDirty || isRenaming || !nameInput.trim()}
-                          className="h-10 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {isRenaming ? "Saving..." : "Save"}
-                        </button>
-                      </div>
-                      {renameError && (
-                        <p className="mt-1 text-[13px] text-red-500">
-                          {renameError}
-                        </p>
-                      )}
-                    </div>
-                  </section>
-                </div>
-                <RunModelsSection org={activeOrg} />
-              </div>
-            ) : activeTab === "provider-keys" ? (
+            ) : activeTab === "general" ? null : activeTab ===
+              "provider-keys" ? (
               <ProviderKeysSection orgUuid={activeOrg.uuid} />
             ) : (
               <ApiKeysSection orgUuid={activeOrg.uuid} />
             )}
+            {/* Kept on the page while another tab is open, so what was typed
+                there is still there when the reader comes back. */}
+            <div hidden={activeTab !== "general"}>
+              <GeneralSettings
+                key={activeOrg.uuid}
+                org={activeOrg}
+                saveButtonTarget={saveButtonSlot}
+              />
+            </div>
           </div>
         )}
       </div>

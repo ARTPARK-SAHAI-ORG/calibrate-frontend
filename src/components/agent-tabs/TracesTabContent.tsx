@@ -1,23 +1,33 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog";
 import { TracesTable } from "@/components/traces/TracesTable";
+import type { TraceScoreColumn } from "@/components/traces/TraceScoringSummary";
 import { TraceDetailDialog } from "@/components/traces/TraceDetailDialog";
 import { TracesEmptyState } from "@/components/traces/TracesEmptyState";
+import { AddedToTestsDialog } from "@/components/traces/AddedToTestsDialog";
 import { ConvertTracesToTestsDialog } from "@/components/traces/ConvertTracesToTestsDialog";
 import { TraceLabellingEvaluatorsDialog } from "@/components/traces/TraceLabellingEvaluatorsDialog";
 import { TraceIngestCodeDialog } from "@/components/traces/TraceIngestCodeDialog";
-import { NothingCanScoreMessage } from "@/components/traces/NothingCanScoreMessage";
+import {
+  EvaluatorsTabLink,
+  NothingCanScoreMessage,
+} from "@/components/traces/NothingCanScoreMessage";
+import { AddToolCallEvaluatorButton } from "@/components/traces/AddToolCallEvaluatorButton";
+import { useConfigureTraceValues } from "@/components/traces/useConfigureTraceValues";
 import { TraceScoringChip } from "@/components/traces/TraceScoringChip";
 import {
   AddRunToLabellingTaskDialog,
   isLabellableOutput,
-  isToolCallOutput,
   type SourceEvaluatorRef,
-  type TraceLabellingItem,
-  type TraceOutputFacts,
 } from "@/components/human-labelling/AddRunToLabellingTaskDialog";
 import { AgentDefaultsPromptDialog } from "@/components/agent-tabs/AgentDefaultsPromptDialog";
 import {
@@ -26,6 +36,7 @@ import {
 } from "@/components/human-labelling/labellingSubmit";
 import {
   TracesFilter,
+  traceFilterCount,
   type TraceScoreFilterEvaluator,
 } from "@/components/traces/TracesFilter";
 import { TracesSort } from "@/components/traces/TracesSort";
@@ -35,6 +46,7 @@ import { CodeIcon, SearchIcon } from "@/components/icons";
 import { RefreshButton } from "@/components/RefreshButton";
 import {
   Button,
+  ErrorNote,
   LoadingState,
   SearchInput,
   SegmentedFilter,
@@ -43,6 +55,7 @@ import {
 import { useAgentDefaultsPrompt } from "@/hooks/useAgentDefaultsPrompt";
 import {
   useAccessToken,
+  useActiveOrgUuid,
   useDialogUrlParam,
   useItemPager,
   usePageSize,
@@ -52,20 +65,32 @@ import {
   useTraces,
 } from "@/hooks";
 import type { TraceScoringControls } from "@/hooks/useAgentTraceScoring";
-import { CONTACT_LINK } from "@/constants/limits";
+import { ExtendLimitsLink } from "@/constants/limits";
 import { fetchAgentEvaluators } from "@/lib/evaluatorApi";
+import type { EvaluatorType } from "@/components/EvaluatorPills";
+import {
+  EVERY_EVALUATOR_NEEDS_VALUES,
+  everyEvaluatorNeedsValues,
+  isToolCallTraceRow,
+  traceRowOutputFacts,
+} from "@/lib/traceScoring";
+import { evaluatorFitsItem } from "@/lib/labellingItem";
 import { EvaluatorScoreCards } from "@/components/human-labelling/EvaluatorScoreCards";
 import { formatEvaluatorResultStat } from "@/lib/evaluatorResultStat";
 import {
-  fetchTrace,
+  fetchHasTrace,
   fetchTraceUsage,
   fetchTraces,
+  traceFilterKey,
   type TraceUsage,
-  type TraceDetail,
-  traceLabellingMetadata,
   type TraceSummary,
 } from "@/lib/tracesApi";
 import { reportError } from "@/lib/reportError";
+import { fetchChatLink, type ChatLink } from "@/lib/chatLinkApi";
+import { WarningBox } from "@/components/traces/WarningBox";
+
+const MIXED_SELECTION_ERROR =
+  "The selected traces contain a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.";
 
 /**
  * A number of traces, said the way a person says it: "1 trace", "50,000
@@ -79,24 +104,14 @@ function traceCount(n: number): string {
  * The Monitoring tab on the agent detail page: the production conversations sent
  * in for this agent, one trace per turn. Every call is scoped to `agentUuid`.
  */
-/** The two facts the labelling rule needs, read off a list row. The row
- * carries a preview of the reply and a count of the calls, not the output
- * itself, so this is where that shape is turned into the shared one. */
-function traceRowOutputFacts(trace: TraceSummary): TraceOutputFacts {
-  return {
-    hasResponse: !!trace.response_preview?.trim(),
-    hasToolCalls: trace.tool_call_count > 0,
-  };
-}
-
 export function TracesTabContent({
   agentUuid,
   agentNature = "conversation",
   traceScoring,
   onGoToEvaluators,
+  onGoToSettings,
   isActive = true,
   onTestsCreated,
-  onViewTests,
   onAgentDefaultsAttached,
 }: {
   agentUuid: string;
@@ -107,13 +122,14 @@ export function TracesTabContent({
   traceScoring: TraceScoringControls;
   /** Opens the Evaluators tab, where the set that scores traces is chosen. */
   onGoToEvaluators: () => void;
+  /** Opens the Settings tab, where the agent's replies per day are set. */
+  onGoToSettings: () => void;
   /** The traces tab is on screen. Polling pauses when this is false. */
   isActive?: boolean;
   /** Called after traces are turned into tests, so the Tests tab reloads. */
   onTestsCreated: () => void;
-  /** Opens the Tests tab, where the created tests are listed. */
-  onViewTests: () => void;
-  /** Called after evaluators are attached here, so the Evaluators tab reloads. */
+  /** Called after evaluators are attached or configured here, so the
+   * Evaluators tab reloads. */
   onAgentDefaultsAttached?: () => void;
 }) {
   const accessToken = useAccessToken();
@@ -137,14 +153,12 @@ export function TracesTabContent({
   // shared link keeps the same view. `tab` and `traceId` are left alone.
   const [view, setView] = useTraceView();
   const {
-    outputType: outputFilter,
-    labels: labelFilter,
-    scores: scoreFilter,
     sortByEvaluator,
     sortOrder,
     conversations: showConversations,
-    conversationId: conversationFilter,
+    ...facets
   } = view;
+  const listFilters = { agentId: agentUuid, q: search, ...facets };
 
   // The tags sent with the traces, and the ones picked to filter by. A trace
   // matches when it carries any of the picked ones. The whole set comes from
@@ -177,11 +191,7 @@ export function TracesTabContent({
   const {
     items,
     total,
-    loadedQ,
-    loadedOutputType,
-    loadedLabels,
-    loadedScores,
-    loadedConversationId,
+    loadedFilters,
     scoreAverages,
     offset,
     setOffset,
@@ -196,37 +206,41 @@ export function TracesTabContent({
     refetch,
   } = useTraces({
     accessToken,
-    agentId: agentUuid,
     pageSize,
-    q: search,
-    outputType: outputFilter,
-    labels: labelFilter,
-    scores: scoreFilter,
+    ...listFilters,
     sortByEvaluator,
     sortOrder,
     poll: isActive && !showConversations,
-    conversationId: conversationFilter,
   });
 
   // Every trace the list matches, not only the ticked ones. The two bulk
   // endpoints re-read the same rows from these filters, so the pages the
   // reader never loaded are included and a stale tick cannot slip through.
-  const [everyTraceMatching, setEveryTraceMatching] = useState(false);
-  const traceFilters = {
-    agentId: agentUuid,
-    q: search,
-    outputType: outputFilter,
-    labels: labelFilter,
-    scores: scoreFilter,
-    conversationId: conversationFilter,
+  // The moment they asked for it. Both endpoints stop at this time, so a trace
+  // that lands after the reader chose is left alone.
+  // ponytail: the browser's clock. One running slow leaves the newest traces
+  // out rather than taking in unseen ones; use a backend time if that matters.
+  const [everyTraceMatchingSince, setEveryTraceMatchingSince] = useState<
+    string | null
+  >(null);
+  const everyTraceMatching = everyTraceMatchingSince !== null;
+  const selectAllFilters = {
+    ...listFilters,
+    createdBefore: everyTraceMatchingSince,
   };
+
+  // Refresh bumps this, since the chat link's count moves during the day. A
+  // delete bumps it too, since it can remove the last trace of a kind.
+  const [usageReads, setUsageReads] = useState(0);
 
   const deletion = useTraceDeletion({
     traces: items,
-    onDeleted: (uuids) =>
-      handleDeleted(everyTraceMatching ? total : uuids.length),
+    onDeleted: (uuids) => {
+      handleDeleted(everyTraceMatching ? total : uuids.length);
+      setUsageReads((n) => n + 1);
+    },
     accessToken,
-    selectAll: everyTraceMatching ? traceFilters : null,
+    selectAll: everyTraceMatching ? selectAllFilters : null,
   });
 
   // Add selected traces as tests. A recorded response becomes a test that
@@ -251,9 +265,7 @@ export function TracesTabContent({
   // A trace either replied or only called a tool, and the two become different
   // kinds of test. One selection makes one kind, so a mix is refused rather
   // than quietly turned into the wrong thing.
-  const toolCallOnlyCount = selectedTraces.filter(
-    (trace) => !trace.response_preview && trace.tool_call_count > 0,
-  ).length;
+  const toolCallOnlyCount = selectedTraces.filter(isToolCallTraceRow).length;
   const isMixedSelection =
     toolCallOnlyCount > 0 && toolCallOnlyCount < selectedTraces.length;
   const selectedTestType =
@@ -271,93 +283,35 @@ export function TracesTabContent({
     isLabellableOutput(traceRowOutputFacts(trace)),
   );
   const labellableUuids = labellableTraces.map((trace) => trace.uuid);
+  // How a trace is named in the evaluator windows: what the user said.
+  const traceLabel = (trace: TraceSummary) =>
+    trace.input_preview || trace.uuid;
   // A selection that is nothing but tool calls skips the evaluator step: a
-  // person marks each call correct or wrong, so there is no AI judge to pick.
+  // tool-call row is answered only against the tool-call evaluator, so there
+  // is nothing to pick.
   const labellingIsToolCallOnly =
-    labellableTraces.length > 0 &&
-    labellableTraces.every((trace) =>
-      isToolCallOutput(traceRowOutputFacts(trace)),
-    );
+    labellableTraces.length > 0 && labellableTraces.every(isToolCallTraceRow);
+  // A tool-call item carries no evaluator values, so only the rest are read
+  // and checked for them.
+  const replyTraces = labellableTraces.filter(
+    (trace) => !isToolCallTraceRow(trace),
+  );
 
   // Send selected traces for labelling. Step one asks which evaluators the
-  // annotators score against; step two needs the full traces, which the list
-  // rows only preview, so they are fetched before the task dialog opens.
+  // annotators score against; the task window then sends the trace ids and
+  // the backend builds the items.
   const [evaluatorStepOpen, setEvaluatorStepOpen] = useState(false);
-  const [isPreparingLabelling, setIsPreparingLabelling] = useState(false);
   const [labellingEvaluators, setLabellingEvaluators] = useState<
     SourceEvaluatorRef[]
   >([]);
-  const [labellingTraces, setLabellingTraces] = useState<
-    TraceLabellingItem[] | null
-  >(null);
+  const [labellingTraceIds, setLabellingTraceIds] = useState<string[] | null>(
+    null,
+  );
 
-  // The ticks can change while the traces are loading, so the set the submit
-  // started from is what the check afterwards compares against.
-  const labellableRef = useRef(labellableUuids);
-  labellableRef.current = labellableUuids;
-
-  const prepareLabelling = async (chosen: SourceEvaluatorRef[]) => {
+  const prepareLabelling = (chosen: SourceEvaluatorRef[]) => {
     setEvaluatorStepOpen(false);
-    if (!accessToken) return;
-    const uuids = labellableRef.current;
-    setIsPreparingLabelling(true);
-    try {
-      const settled = await Promise.allSettled(
-        uuids.map((uuid) => fetchTrace(accessToken, uuid)),
-      );
-      // The ticks changed while the traces were loading, so opening the task
-      // now would work on rows the reader no longer picked.
-      const now = new Set(labellableRef.current);
-      if (uuids.length !== now.size || uuids.some((uuid) => !now.has(uuid))) {
-        toast.error(
-          "The selected traces changed while they were loading, so nothing was submitted. Try again.",
-        );
-        return;
-      }
-      const loaded = settled
-        .filter(
-          (result): result is PromiseFulfilledResult<TraceDetail> =>
-            result.status === "fulfilled",
-        )
-        .map((result) => result.value);
-      const failed = settled.length - loaded.length;
-      if (failed > 0) {
-        const firstError = settled.find(
-          (result): result is PromiseRejectedResult =>
-            result.status === "rejected",
-        );
-        reportError("Error loading traces for labelling:", firstError?.reason);
-      }
-      // Nothing loaded, so there is nothing to label.
-      if (loaded.length === 0) {
-        toast.error("Could not load the selected traces. Please try again.");
-        return;
-      }
-      if (failed > 0) {
-        toast.error(
-          `${failed} trace${failed === 1 ? "" : "s"} could not be loaded and ${failed === 1 ? "was" : "were"} left out.`,
-        );
-      }
-      setLabellingEvaluators(chosen);
-      setLabellingTraces(
-        loaded.map((trace) => ({
-          // Names are unique within a task, so the trace's own id names it.
-          // Anything drawn from the conversation repeats across calls that
-          // open the same way, which the backend rejects for the whole batch.
-          name: trace.uuid,
-          // The agent's own instructions are not part of the conversation the
-          // annotators read, so they are never stored with the item.
-          input:
-            typeof trace.input === "string"
-              ? trace.input
-              : (trace.input ?? []).filter((turn) => turn.role !== "system"),
-          output: trace.output,
-          metadata: traceLabellingMetadata(trace),
-        })),
-      );
-    } finally {
-      setIsPreparingLabelling(false);
-    }
+    setLabellingEvaluators(chosen);
+    setLabellingTraceIds(labellableUuids);
   };
 
   // Evaluators picked in either flow that the agent does not have yet: the
@@ -369,6 +323,11 @@ export function TracesTabContent({
     accessToken,
     onAttached: () => onAgentDefaultsAttached?.(),
   });
+  const [orgUuid] = useActiveOrgUuid();
+  // The tests just added, for the confirmation window, and the offer to add
+  // their evaluators to the agent, which waits until that window closes.
+  const [addedTests, setAddedTests] = useState<string[] | null>(null);
+  const afterAdded = useRef<(() => void) | null>(null);
   const offerAgentDefaults = (
     chosen: { uuid: string; name?: string }[],
     lead: (isOne: boolean) => string,
@@ -411,13 +370,9 @@ export function TracesTabContent({
       const [replies, toolCalls] = await Promise.all(
         (["response", "tool_call"] as const).map((outputType) =>
           fetchTraces(accessToken, {
+            ...selectAllFilters,
             limit: 1,
             offset: 0,
-            agentId: agentUuid,
-            q: search,
-            labels: labelFilter,
-            scores: scoreFilter,
-            conversationId: conversationFilter,
             outputType,
           }),
         ),
@@ -454,19 +409,20 @@ export function TracesTabContent({
   // what the next action works on.
   useEffect(() => {
     listVersionRef.current += 1;
-    setEveryTraceMatching(false);
+    setEveryTraceMatchingSince(null);
     setWholeListKind(null);
     pickedRef.current.clear();
     deletion.clearSelection();
     // Not the sort: ordering the list changes what is on the page in front of
     // the reader, never which traces the list matches, so a tick survives it
-    // the same way it survives a page turn.
+    // the same way it survives a page turn. Not `everyTraceMatchingSince`
+    // either: choosing select all sets it, and that must not clear the choice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, outputFilter, labelFilter, scoreFilter, conversationFilter]);
+  }, [traceFilterKey(listFilters)]);
   // Unticking a row is the reader narrowing what they want, so the whole list
   // is no longer what they asked for.
   useEffect(() => {
-    if (!deletion.allSelected) setEveryTraceMatching(false);
+    if (!deletion.allSelected) setEveryTraceMatchingSince(null);
   }, [deletion.allSelected]);
 
   // The setup steps go away once the first trace lands, so the code that sends
@@ -478,29 +434,87 @@ export function TracesTabContent({
   const eligibility = traceScoring.eligibility;
   const nothingCanScore =
     eligibility !== null && eligibility.eligible.length === 0;
-  // One column per evaluator that can score now, plus any that scored a trace
-  // on this page, so taking an evaluator off the agent does not hide the
-  // scores it already gave.
+  const needValues = ineligible.filter(
+    (item) => item.reason === "declares_variables",
+  );
+  // Setting up an evaluator's variables can link it to the agent and lets it
+  // score, so the scoring state and the agent's evaluators are read again.
+  const afterEvaluatorSetUp = () => {
+    void traceScoring.refreshEligibility();
+    onAgentDefaultsAttached?.();
+  };
+  const configureTraceValues = useConfigureTraceValues({
+    agentUuid,
+    agentNature,
+    accessToken,
+    onRefresh: afterEvaluatorSetUp,
+  });
+  // What each column's evaluator judges, so a row it does not apply to reads
+  // as empty rather than as waiting. Filled with the descriptions below.
+  // Null until a read succeeds. A failed re-read keeps the last known types,
+  // so cells and notes do not change on a passing error.
+  const [evaluatorTypes, setEvaluatorTypes] = useState<Record<
+    string,
+    EvaluatorType
+  > | null>(null);
+  // True during every read, the first and each one after. An evaluator linked
+  // since the last read has no type yet, so its cells wait for this one.
+  const [evaluatorTypesReading, setEvaluatorTypesReading] = useState(true);
+  // Every evaluator still on the agent, whether or not it can score. Null
+  // until the eligibility is read.
+  const eligibilityIds = useMemo(
+    () =>
+      eligibility
+        ? new Set(
+            [...eligibility.eligible, ...eligibility.ineligible].map(
+              (item) => item.evaluator_uuid,
+            ),
+          )
+        : null,
+    [eligibility],
+  );
+  // Nothing passes until the eligibility is read, so a removed evaluator never
+  // shows in the meantime; everything passes if that read failed, so the scores
+  // do not all vanish with it.
+  const eligibilityFailed = traceScoring.eligibilityError !== null;
+  const isLinkedEvaluator = useCallback(
+    (evaluatorUuid: string) =>
+      eligibilityIds ? eligibilityIds.has(evaluatorUuid) : eligibilityFailed,
+    [eligibilityIds, eligibilityFailed],
+  );
+  // One column per evaluator that can score now, plus any other evaluator on
+  // the agent that scored a trace on this page. An evaluator taken off the
+  // agent loses its column; its scores stay in each trace's own window.
   const scoreColumns = useMemo(() => {
-    const byId = new Map<string, { evaluator_uuid: string; name: string }>();
-    for (const item of eligibility?.eligible ?? []) {
-      byId.set(item.evaluator_uuid, {
-        evaluator_uuid: item.evaluator_uuid,
-        name: item.name,
+    const byId = new Map<string, TraceScoreColumn>();
+    const add = (evaluator_uuid: string, name: string) => {
+      if (byId.has(evaluator_uuid)) return;
+      byId.set(evaluator_uuid, {
+        evaluator_uuid,
+        name,
+        evaluator_type:
+          evaluatorTypes?.[evaluator_uuid] ??
+          (evaluatorTypesReading ? null : undefined),
       });
+    };
+    for (const item of eligibility?.eligible ?? []) {
+      add(item.evaluator_uuid, item.name);
     }
     for (const trace of items) {
       for (const result of trace.results ?? []) {
-        if (!byId.has(result.evaluator_uuid)) {
-          byId.set(result.evaluator_uuid, {
-            evaluator_uuid: result.evaluator_uuid,
-            name: result.name,
-          });
+        if (isLinkedEvaluator(result.evaluator_uuid)) {
+          add(result.evaluator_uuid, result.name);
         }
       }
     }
     return [...byId.values()];
-  }, [eligibility, items]);
+  }, [
+    eligibility,
+    isLinkedEvaluator,
+    items,
+    evaluatorTypes,
+    evaluatorTypesReading,
+  ]);
   // An evaluator taken off the agent takes its heading away with it, and with
   // no heading there is nothing left on screen to turn its ordering off.
   useEffect(() => {
@@ -546,60 +560,124 @@ export function TracesTabContent({
       // An evaluator whose column has gone keeps its picker while its own
       // condition is still narrowing the list, or the filter is on with
       // nothing on screen able to turn it off.
-      ...Object.keys(scoreFilter),
+      ...Object.keys(facets.scores),
     ]);
     return [...ids].flatMap((uuid) => knownEvaluators.get(uuid) ?? []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoreColumns, scoreFilter, scoreAverages, items]);
-  // The backend marks a trace it could not score for the workspace cap, so the
-  // page can say so without asking for the limit itself.
+  }, [scoreColumns, facets.scores, scoreAverages, items]);
   // A trace's scores name each evaluator but not what it judges, so the words
-  // come from the agent's own evaluator list, read once for the tab.
+  // come from the agent's own evaluator list.
   const [evaluatorDescriptions, setEvaluatorDescriptions] = useState<
     Record<string, string>
   >({});
+  const [evaluatorsReloadKey, setEvaluatorsReloadKey] = useState(0);
+  const [toolCallPickerOpen, setToolCallPickerOpen] = useState(false);
+  // Read again each time the tab comes back on screen, the same moment the
+  // scoring eligibility is read again, so an evaluator linked meanwhile has a
+  // type for its column.
   useEffect(() => {
-    if (!accessToken) return;
+    if (!accessToken || !isActive) return;
     let cancelled = false;
+    setEvaluatorTypesReading(true);
     fetchAgentEvaluators(agentUuid, accessToken)
       .then((list) => {
         if (cancelled) return;
         const byId: Record<string, string> = {};
+        const typeById: Record<string, EvaluatorType> = {};
         for (const item of list) {
           if (item.description) byId[item.uuid] = item.description;
+          if (item.evaluator_type) typeById[item.uuid] = item.evaluator_type;
         }
         setEvaluatorDescriptions(byId);
+        setEvaluatorTypes(typeById);
       })
-      .catch((err) => reportError("Error fetching agent evaluators:", err));
+      .catch((err) => reportError("Error fetching agent evaluators:", err))
+      .finally(() => {
+        if (!cancelled) setEvaluatorTypesReading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [agentUuid, accessToken]);
+  }, [agentUuid, accessToken, isActive, evaluatorsReloadKey]);
 
-  // The backend's own averages over every matching trace, not the page.
+  // Whether any trace, not only one on this page, is nothing but tool calls.
+  const [hasStoredToolCallTrace, setHasStoredToolCallTrace] = useState(false);
+  const [hasStoredReplyTrace, setHasStoredReplyTrace] = useState(false);
+  const hasToolCallTrace =
+    hasStoredToolCallTrace || items.some(isToolCallTraceRow);
+  const hasReplyTrace =
+    hasStoredReplyTrace ||
+    items.some((trace) => traceRowOutputFacts(trace).hasResponse);
+  const linkedTypes = evaluatorTypes ? Object.values(evaluatorTypes) : null;
+  // The evaluator list and the eligibility are read separately, so one can
+  // arrive before the other. Null until both name the same evaluators.
+  const scoringTypes =
+    eligibility &&
+    evaluatorTypes &&
+    Object.keys(evaluatorTypes).every((id) => eligibilityIds?.has(id))
+      ? eligibility.eligible.map((item) => evaluatorTypes[item.evaluator_uuid])
+      : null;
+  const knownScoringTypes = scoringTypes?.every(Boolean) ? scoringTypes : null;
+  // Matches the backend, which says a tool call trace was skipped for having
+  // no tool call evaluator only when none is linked at all.
+  const missingToolCallEvaluator =
+    linkedTypes !== null &&
+    hasToolCallTrace &&
+    !linkedTypes.includes("tool-call");
+  const toolCallEvaluatorCannotScore =
+    knownScoringTypes !== null &&
+    hasToolCallTrace &&
+    !!linkedTypes?.includes("tool-call") &&
+    !knownScoringTypes.includes("tool-call");
+  const outputsWord = isGeneral ? "outputs" : "responses";
+  const onlyToolCallEvaluators =
+    knownScoringTypes !== null &&
+    knownScoringTypes.length > 0 &&
+    knownScoringTypes.every((type) => type === "tool-call") &&
+    hasReplyTrace;
+  const addToolCallEvaluatorButton = (asButton = false) => (
+    <AddToolCallEvaluatorButton
+      asButton={asButton}
+      agentUuid={agentUuid}
+      accessToken={accessToken}
+      onAdded={() => {
+        setEvaluatorsReloadKey((key) => key + 1);
+        void traceScoring.refreshEligibility();
+        onAgentDefaultsAttached?.();
+      }}
+      onOpenChange={setToolCallPickerOpen}
+    />
+  );
+
+  // The backend's own averages over every matching trace, not the page, for
+  // the evaluators still on the agent.
   const scoreCards = useMemo(
     () =>
-      scoreAverages.map((average) => ({
-        evaluatorId: average.evaluator_uuid,
-        name: average.name,
-        stat: formatEvaluatorResultStat(
-          average.output_type === "rating"
-            ? { count: average.traces_scored, mean: average.average }
-            : {
-                count: average.traces_scored,
-                // A yes-or-no evaluator averages ones and zeros, so its
-                // average is the share that passed.
-                trueCount: Math.round(average.average * average.traces_scored),
-              },
-          {
-            output_type: average.output_type,
-            scale_min: average.scale_min,
-            scale_max: average.scale_max,
-          },
-          "item",
-        ),
-      })),
-    [scoreAverages],
+      scoreAverages
+        .filter((average) => isLinkedEvaluator(average.evaluator_uuid))
+        .map((average) => ({
+          evaluatorId: average.evaluator_uuid,
+          name: average.name,
+          stat: formatEvaluatorResultStat(
+            average.output_type === "rating"
+              ? { count: average.traces_scored, mean: average.average }
+              : {
+                  count: average.traces_scored,
+                  // A yes-or-no evaluator averages ones and zeros, so its
+                  // average is the share that passed.
+                  trueCount: Math.round(
+                    average.average * average.traces_scored,
+                  ),
+                },
+            {
+              output_type: average.output_type,
+              scale_min: average.scale_min,
+              scale_max: average.scale_max,
+            },
+            "item",
+          ),
+        })),
+    [scoreAverages, isLinkedEvaluator],
   );
 
   // Read on every visit, because the storage limit leaves no trace of itself
@@ -607,6 +685,11 @@ export function TracesTabContent({
   // logs the refusal on its own server, and this tab just looks like a quiet
   // day. The scoring limit's own number comes from the same answer.
   const [usage, setUsage] = useState<TraceUsage | null>(null);
+  // Today's chat messages against this agent's own daily limit.
+  const [chatLink, setChatLink] = useState<ChatLink | null>(null);
+  // Whether any of the agent's traces carries feedback from the chat link,
+  // which is what puts the feedback section in the filter.
+  const [hasFeedback, setHasFeedback] = useState(false);
   useEffect(() => {
     if (!accessToken) return;
     let cancelled = false;
@@ -615,17 +698,46 @@ export function TracesTabContent({
         if (!cancelled) setUsage(next);
       })
       .catch((err) => reportError("Error fetching trace usage:", err));
+    fetchChatLink(accessToken, agentUuid)
+      .then((next) => {
+        if (!cancelled) setChatLink(next);
+      })
+      .catch((err) => reportError("Error fetching the chat link:", err));
+    fetchHasTrace(accessToken, agentUuid, { feedback: "any" })
+      .then((has) => {
+        if (!cancelled) setHasFeedback(has);
+      })
+      .catch((err) => reportError("Error checking for trace feedback:", err));
+    fetchHasTrace(accessToken, agentUuid, { outputType: "tool_call" })
+      .then((has) => {
+        if (!cancelled) setHasStoredToolCallTrace(has);
+      })
+      .catch((err) => reportError("Error checking for tool call traces:", err));
+    fetchHasTrace(accessToken, agentUuid, { outputType: "response" })
+      .then((has) => {
+        if (!cancelled) setHasStoredReplyTrace(has);
+      })
+      .catch((err) => reportError("Error checking for reply traces:", err));
     return () => {
       cancelled = true;
     };
-  }, [accessToken]);
+  }, [accessToken, agentUuid, usageReads]);
+  // A row on the page with feedback counts too, so feedback that arrives
+  // while the tab is open shows the section without a Refresh.
+  const anyFeedback = hasFeedback || items.some((t) => t.feedback);
   // Rows skipped before the workspace's limit was lifted still say over_limit.
   const overLimit =
     usage?.max_scored_traces !== null &&
     items.some((t) => t.latest_run_error === "over_limit");
-  const storageFull =
-    usage != null && usage.traces_stored >= usage.max_traces;
+  const storageFull = usage != null && usage.traces_stored >= usage.max_traces;
   const isScoringLive = traceScoring.enabled && !overLimit && !storageFull;
+  // Scoring a stored trace again uses a scoring slot but no storage.
+  const scoredTracesFull =
+    usage?.max_scored_traces != null &&
+    usage.traces_scored >= usage.max_scored_traces;
+  const chatReplyCap = chatLink?.daily_message_limit ?? null;
+  const chatLimitReached =
+    chatReplyCap !== null && chatLink!.messages_today >= chatReplyCap;
 
   const handleRefresh = async () => {
     // A refresh can bring in traces of the other kind, which the counts read
@@ -637,6 +749,7 @@ export function TracesTabContent({
       // choices are read again with them.
       refetchLabels();
       refetchConversationIds();
+      setUsageReads((n) => n + 1);
       await refetch();
     } finally {
       setIsRefreshing(false);
@@ -668,6 +781,39 @@ export function TracesTabContent({
   // The trace on show, so it can be ticked from inside the dialog rather than
   // closing it and finding the row again.
   const openTraceItem = items.find((item) => item.uuid === openTraceUuid);
+  const openTraceIsToolCall =
+    !!openTraceItem && isToolCallTraceRow(openTraceItem);
+  // Only the evaluators that could have scored the open trace's kind of output.
+  // A type not read yet is kept, since nothing says it does not fit.
+  const ineligibleForOpenTrace =
+    openTraceItem && evaluatorTypes
+      ? ineligible.filter(
+          (item) =>
+            !evaluatorTypes[item.evaluator_uuid] ||
+            evaluatorFitsItem(
+              evaluatorTypes[item.evaluator_uuid],
+              openTraceIsToolCall,
+            ),
+        )
+      : ineligible;
+  // The agent's evaluators that fit the open trace's kind of output. A type
+  // not read yet must not count, since an unknown type fits a reply. A trace
+  // not on this page, or one seen before the kinds are read, has no known
+  // fit, so every evaluator that can score is named; the backend skips it
+  // again if none fits.
+  const eligibleEvaluators = eligibility?.eligible ?? [];
+  const scoringForOpenTrace =
+    openTraceItem && evaluatorTypes
+      ? eligibleEvaluators.filter(
+          (item) =>
+            !!evaluatorTypes[item.evaluator_uuid] &&
+            evaluatorFitsItem(
+              evaluatorTypes[item.evaluator_uuid],
+              openTraceIsToolCall,
+            ),
+        )
+      : eligibleEvaluators;
+  const scoringNamesForOpenTrace = scoringForOpenTrace.map((item) => item.name);
   const closeTrace = () => {
     itemPager.cancel();
     setOpenTraceUuid(null);
@@ -689,25 +835,16 @@ export function TracesTabContent({
   // longer mean "never sent a trace", and after the box is cleared the rows on
   // screen are still the old search until the full list has loaded back.
   const isSearching =
-    searchInput.trim() !== "" || search.trim() !== "" || loadedQ.trim() !== "";
-  // A chosen output kind counts the same way: once one is on, an empty list can
-  // no longer mean "this agent never sent a trace". Both the chosen value and
-  // the one the rows came from count, because after the filter is set back to
-  // All the rows on screen are still the filtered ones until the full list has
-  // loaded back.
-  const isFilteringOutput =
-    outputFilter !== "all" || loadedOutputType !== "all";
-  // Picked labels and picked scores narrow the list the same way, and the rows
-  // on screen are still the filtered ones until a cleared filter has loaded
+    searchInput.trim() !== "" ||
+    search.trim() !== "" ||
+    loadedFilters.q.trim() !== "";
+  // A chosen filter counts the same way: once one is on, an empty list can no
+  // longer mean "this agent never sent a trace". Both the chosen filters and
+  // the ones the rows came from count, because after a filter is cleared the
+  // rows on screen are still the filtered ones until the full list has loaded
   // back.
   const isFiltering =
-    conversationFilter != null ||
-    loadedConversationId != null ||
-    isFilteringOutput ||
-    labelFilter.length > 0 ||
-    loadedLabels.length > 0 ||
-    Object.keys(scoreFilter).length > 0 ||
-    Object.keys(loadedScores).length > 0;
+    traceFilterCount(facets) > 0 || traceFilterCount(loadedFilters) > 0;
   const isNarrowed = isSearching || isFiltering;
   const noMatchMessage =
     isSearching && isFiltering
@@ -721,7 +858,13 @@ export function TracesTabContent({
   const pageCount = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const currentPage = Math.floor(offset / pageSize) + 1;
 
-  const hasWarning = nothingCanScore || overLimit;
+  const scoringBlocked = traceScoring.enabled && nothingCanScore;
+  const hasWarning =
+    scoringBlocked ||
+    overLimit ||
+    missingToolCallEvaluator ||
+    toolCallEvaluatorCannotScore ||
+    onlyToolCallEvaluators;
 
   const integrationGuideButton = (
     <Button
@@ -734,17 +877,34 @@ export function TracesTabContent({
     </Button>
   );
 
+  const scoringWarning = (message: React.ReactNode) => (
+    <WarningBox
+      action={needValues.length > 0 && configureTraceValues.button}
+    >
+      {message}
+    </WarningBox>
+  );
+
   const emptyState = (
-    <TracesEmptyState
-      agentUuid={agentUuid}
-      agentNature={agentNature}
-      onCheckForTraces={async () => {
-        // The first trace is also the first chance to have labels.
-        refetchLabels();
-        refetchConversationIds();
-        return refetch();
-      }}
-    />
+    <>
+      {traceScoring.enabled &&
+        needValues.length > 0 &&
+        scoringWarning(
+          needValues.length === 1
+            ? "1 evaluator has not been configured for traces"
+            : `${needValues.length} evaluators have not been configured for traces`,
+        )}
+      <TracesEmptyState
+        agentUuid={agentUuid}
+        agentNature={agentNature}
+        onCheckForTraces={async () => {
+          // The first trace is also the first chance to have labels.
+          refetchLabels();
+          refetchConversationIds();
+          return refetch();
+        }}
+      />
+    </>
   );
 
   // A list that failed to load has nothing behind it, so the failure is all
@@ -757,7 +917,7 @@ export function TracesTabContent({
   if (error) {
     return (
       <div className="flex flex-col space-y-4 md:space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 text-sm rounded-lg px-4 py-3">
+        <ErrorNote className="flex flex-wrap items-center justify-between gap-3">
           <span>{error}</span>
           {/* The same arrow RunFailureBox uses, so a retry looks the same
               wherever something failed. It stays in its waiting state until
@@ -783,8 +943,9 @@ export function TracesTabContent({
             </svg>
             {isRefreshing ? "Trying again" : "Try again"}
           </button>
-        </div>
+        </ErrorNote>
         {showEmptyState && emptyState}
+        {configureTraceValues.dialog}
       </div>
     );
   }
@@ -808,9 +969,12 @@ export function TracesTabContent({
         {viewSwitch}
         <ConversationsView
           agentUuid={agentUuid}
-          outputType={outputFilter}
-          labels={labelFilter}
+          outputType={facets.outputType}
+          labels={facets.labels}
+          source={facets.source}
+          feedback={facets.feedback}
           allLabels={allLabels}
+          hasFeedback={anyFeedback}
           onFilterChange={(next) => setView(next)}
         />
       </div>
@@ -820,62 +984,85 @@ export function TracesTabContent({
   return (
     <div className="flex flex-col space-y-4 md:space-y-6">
       {viewSwitch}
-      {/* Shown even over the setup steps: with storage full, the very thing
+      {/* The warnings sit close together as one group; the wrapper takes no
+          room when none of them shows. */}
+      <div className="space-y-2 empty:hidden">
+        {/* Shown even over the setup steps: with storage full, the very thing
           those steps ask for cannot happen, and the reader would be left
           sending traces that are quietly turned away. */}
-      {hasLoaded && storageFull && usage && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-          <p className="text-sm text-amber-700 dark:text-amber-300">
+        {hasLoaded && storageFull && usage && (
+          <WarningBox>
             New traces are no longer being stored because this workspace has
             reached its limit of {traceCount(usage.max_traces)}. Delete traces
-            to make room.{" "}
-            <a
-              href={CONTACT_LINK}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-bold"
+            to make room. <ExtendLimitsLink />
+          </WarningBox>
+        )}
+
+        {hasLoaded && chatLimitReached && (
+          <WarningBox>
+            Talking to this agent reached its limit of{" "}
+            {chatReplyCap.toLocaleString()}{" "}
+            {chatReplyCap === 1 ? "reply" : "replies"} today.{" "}
+            <button
+              type="button"
+              onClick={onGoToSettings}
+              className="font-bold cursor-pointer hover:opacity-80"
             >
               Click here
-            </a>{" "}
-            to contact us to extend your limits.
-          </p>
-        </div>
-      )}
+            </button>{" "}
+            to increase the limit.
+          </WarningBox>
+        )}
 
-      {/* Quiet while scoring works: the chip in the toolbar carries the state
+        {/* Quiet while scoring works: the chip in the toolbar carries the state
           and its detail. Only a real problem takes a row of its own. */}
-      {hasLoaded && !showEmptyState && hasWarning && (
-        <div className="space-y-3">
-          {nothingCanScore && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-              <p className="text-sm text-amber-700 dark:text-amber-300">
-                <NothingCanScoreMessage
-                  ineligible={ineligible}
-                  onGoToEvaluators={onGoToEvaluators}
-                />
-              </p>
-            </div>
-          )}
-          {overLimit && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-              <p className="text-sm text-amber-700 dark:text-amber-300">
+        {hasLoaded && !showEmptyState && hasWarning && (
+          <div className="space-y-2">
+            {scoringBlocked &&
+              scoringWarning(
+                everyEvaluatorNeedsValues(ineligible) ? (
+                  EVERY_EVALUATOR_NEEDS_VALUES
+                ) : (
+                  <NothingCanScoreMessage
+                    ineligible={ineligible}
+                    onGoToEvaluators={onGoToEvaluators}
+                  />
+                ),
+              )}
+            {/* One warning for one problem: the line above already points
+              to the Evaluators tab, where a tool call evaluator can be added. */}
+            {missingToolCallEvaluator && !scoringBlocked && (
+              <WarningBox>
+                This agent has no tool call evaluator, so its tool calls are not
+                checked. {addToolCallEvaluatorButton()}
+              </WarningBox>
+            )}
+            {toolCallEvaluatorCannotScore && !scoringBlocked && (
+              <WarningBox>
+                No tool call evaluator on this agent can score traces, so its
+                tool calls are not checked. Add one that can in the{" "}
+                <EvaluatorsTabLink onGoToEvaluators={onGoToEvaluators} />.
+              </WarningBox>
+            )}
+            {onlyToolCallEvaluators && (
+              <WarningBox>
+                Only tool call evaluators can score this agent&apos;s traces, so
+                its {outputsWord} are not checked. Add an evaluator that checks{" "}
+                {outputsWord} in the{" "}
+                <EvaluatorsTabLink onGoToEvaluators={onGoToEvaluators} />.
+              </WarningBox>
+            )}
+            {overLimit && (
+              <WarningBox>
                 {usage?.max_scored_traces != null
                   ? `Some traces were not scored because this workspace has reached its limit of scoring ${traceCount(usage.max_scored_traces)}.`
                   : "Some traces were not scored because this workspace has reached its limit for scoring traces."}{" "}
-                <a
-                  href={CONTACT_LINK}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold"
-                >
-                  Click here
-                </a>{" "}
-                to contact us to extend your limits.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
+                <ExtendLimitsLink />
+              </WarningBox>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Above the list rather than inside it, so a search that matches nothing
           still leaves the box that got there. */}
@@ -890,20 +1077,14 @@ export function TracesTabContent({
           {/* One control for both the output kind and the labels, so the row
               stays the search box and the thing that narrows it. */}
           <TracesFilter
-            value={{
-              outputType: outputFilter,
-              labels: labelFilter,
-              scores: scoreFilter,
-              conversationId: conversationFilter,
-            }}
+            value={facets}
             labels={allLabels}
             scoreEvaluators={scoreFilterEvaluators}
             conversationIds={conversationIds}
+            hasFeedback={anyFeedback}
             onApply={(next) =>
               setView({
-                outputType: next.outputType,
-                labels: next.labels,
-                scores: next.scores,
+                ...next,
                 conversationId: next.conversationId ?? null,
               })
             }
@@ -960,35 +1141,30 @@ export function TracesTabContent({
       ) : (
         <div className="space-y-3">
           {/* Above the no-match message too: rows ticked before the search was
-              typed are still ticked, and the wait while traces load for
-              labelling must not disappear either. */}
-          {(selected.size > 0 || isPreparingLabelling) && (
+              typed are still ticked. */}
+          {selected.size > 0 && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 rounded-md border border-border bg-muted/30 px-3 py-2">
               {/* The count and the offer to take the whole list belong
                   together on the left; only the actions go to the right. */}
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <span className="text-sm text-muted-foreground">
-                  {isPreparingLabelling ? (
-                    "Loading traces..."
-                  ) : (
-                    <>
-                      <span className="font-medium text-foreground">
-                        {selectionCount}
-                      </span>{" "}
-                      {selectionCount === 1 ? "trace" : "traces"} selected
-                      {everyTraceMatching && search.trim() ? (
-                        <span className="opacity-80">
-                          {" "}
-                          matching &ldquo;{search.trim()}&rdquo;
-                        </span>
-                      ) : null}
-                    </>
-                  )}
+                  <span className="font-medium text-foreground">
+                    {selectionCount}
+                  </span>{" "}
+                  {selectionCount === 1 ? "trace" : "traces"} selected
+                  {everyTraceMatching && search.trim() ? (
+                    <span className="opacity-80">
+                      {" "}
+                      matching &ldquo;{search.trim()}&rdquo;
+                    </span>
+                  ) : null}
                 </span>
                 {canSelectEveryTrace && (
                   <button
                     type="button"
-                    onClick={() => setEveryTraceMatching(true)}
+                    onClick={() =>
+                      setEveryTraceMatchingSince(new Date().toISOString())
+                    }
                     className="inline-flex items-center h-7 px-2.5 rounded-md text-xs font-medium border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 hover:border-amber-500/60 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     Select all {total} trace{total === 1 ? "" : "s"}
@@ -1005,9 +1181,7 @@ export function TracesTabContent({
                     onClick={async () => {
                       if (!everyTraceMatching) {
                         if (isMixedSelection) {
-                          toast.error(
-                            "The selected traces contains a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.",
-                          );
+                          toast.error(MIXED_SELECTION_ERROR);
                           return;
                         }
                         setConvertOpen(true);
@@ -1016,14 +1190,12 @@ export function TracesTabContent({
                       // The pages behind this one are unread, so the backend
                       // says what kinds they hold before anything is made.
                       const kind =
-                        outputFilter === "all"
+                        facets.outputType === "all"
                           ? await wholeListKindOf()
-                          : outputFilter;
+                          : facets.outputType;
                       if (!kind) return;
                       if (kind === "mixed") {
-                        toast.error(
-                          "The selected traces contains a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.",
-                        );
+                        toast.error(MIXED_SELECTION_ERROR);
                         return;
                       }
                       setConvertOpen(true);
@@ -1031,22 +1203,20 @@ export function TracesTabContent({
                   >
                     Add to tests ({selectionCount})
                   </Button>
-                  {!isPreparingLabelling && (
-                    <SubmitForLabellingButton
-                      count={everyTraceMatching ? 0 : labellableUuids.length}
-                      emptyMessage={
-                        everyTraceMatching
-                          ? "Labelling works on the traces you tick. Untick the whole list and pick the ones to send."
-                          : "Select at least one trace to submit for labelling."
-                      }
-                      onOpen={() =>
-                        labellingIsToolCallOnly
-                          ? prepareLabelling([])
-                          : setEvaluatorStepOpen(true)
-                      }
-                      className={SUBMIT_FOR_LABELLING_CLASS}
-                    />
-                  )}
+                  <SubmitForLabellingButton
+                    count={everyTraceMatching ? 0 : labellableUuids.length}
+                    emptyMessage={
+                      everyTraceMatching
+                        ? "Labelling works on the traces you tick. Untick the whole list and pick the ones to send."
+                        : "Select at least one trace to submit for labelling."
+                    }
+                    onOpen={() =>
+                      labellingIsToolCallOnly
+                        ? prepareLabelling([])
+                        : setEvaluatorStepOpen(true)
+                    }
+                    className={SUBMIT_FOR_LABELLING_CLASS}
+                  />
                   <Button
                     size="sm"
                     variant="secondary"
@@ -1133,6 +1303,40 @@ export function TracesTabContent({
 
       <TraceDetailDialog
         evaluatorDescriptions={evaluatorDescriptions}
+        ineligibleEvaluators={ineligibleForOpenTrace}
+        addToolCallEvaluator={
+          missingToolCallEvaluator
+            ? addToolCallEvaluatorButton(true)
+            : undefined
+        }
+        scoringEvaluatorNames={
+          traceScoring.enabled && !scoredTracesFull
+            ? scoringNamesForOpenTrace
+            : []
+        }
+        scoringEvaluatorUuids={
+          traceScoring.enabled
+            ? scoringForOpenTrace.map((item) => item.evaluator_uuid)
+            : []
+        }
+        onScored={() => void refetch()}
+        agentNature={agentNature}
+        unconfiguredEvaluators={traceScoring.enabled ? needValues : undefined}
+        onConfigureEvaluator={(uuid) =>
+          configureTraceValues.configure(uuid, openTraceItem)
+        }
+        configuringEvaluatorUuid={configureTraceValues.loadingFor}
+        onGoToEvaluators={
+          // Pointing at the Evaluators tab helps only when no evaluator that
+          // fits this trace is added yet.
+          scoringNamesForOpenTrace.length > 0
+            ? undefined
+            : () => {
+                closeTrace();
+                onGoToEvaluators();
+              }
+        }
+        keysPaused={toolCallPickerOpen || configureTraceValues.isOpen}
         isOpen={openTraceUuid != null}
         onClose={closeTrace}
         accessToken={accessToken}
@@ -1159,21 +1363,22 @@ export function TracesTabContent({
         selectAll={
           everyTraceMatching
             ? {
-                ...traceFilters,
+                ...selectAllFilters,
                 // Only one kind of test is made per call, so an unfiltered
                 // list is pinned to the kind the counts found.
                 outputType:
-                  outputFilter === "all" && wholeListKind !== "mixed"
+                  facets.outputType === "all" && wholeListKind !== "mixed"
                     ? (wholeListKind ?? "all")
-                    : outputFilter,
+                    : facets.outputType,
               }
             : null
         }
         traceCount={selectionCount}
         testType={
           everyTraceMatching
-            ? (outputFilter === "all" ? wholeListKind : outputFilter) ===
-              "tool_call"
+            ? (facets.outputType === "all"
+                ? wholeListKind
+                : facets.outputType) === "tool_call"
               ? "tool_call"
               : isGeneral
                 ? "general"
@@ -1182,47 +1387,80 @@ export function TracesTabContent({
         }
         agentUuid={agentUuid}
         agentNature={agentNature}
+        nameFrom={
+          selectedTraces.length === 1
+            ? {
+                comment: selectedTraces[0].feedback?.comment,
+                userMessage: selectedTraces[0].input_preview,
+              }
+            : undefined
+        }
+        traceLabels={Object.fromEntries(
+          selectedTraces.map((trace) => [trace.uuid, traceLabel(trace)]),
+        )}
+        fromTrace={selectedTraces[0]}
+        onEvaluatorSetUp={afterEvaluatorSetUp}
         onConverted={(result, evaluatorsUsed = []) => {
           setConvertOpen(false);
           const created = result.created;
           // The created tests belong to this agent, so reload the Tests tab
           // and send the reader there rather than to the whole test library.
           onTestsCreated();
-          toast.success(`Created ${created} test${created === 1 ? "" : "s"}`, {
-            action: {
-              label: "View tests",
-              onClick: onViewTests,
-            },
-          });
-          offerAgentDefaults(evaluatorsUsed, (isOne) =>
-            created === 1
-              ? `The test you just added uses ${isOne ? "an evaluator" : "evaluators"} that ${isOne ? "is" : "are"} not yet attached to this agent.`
-              : `The tests you just added use ${isOne ? "an evaluator" : "evaluators"} that ${isOne ? "is" : "are"} not yet attached to this agent.`,
-          );
+          setAddedTests(result.test_uuids);
+          // Saved tests with no evaluator, or not added to the agent's Tests
+          // tab. These stay until the reader closes them.
+          for (const warning of result.warnings ?? []) {
+            toast.warning(warning, { duration: Infinity });
+          }
+          afterAdded.current = () =>
+            offerAgentDefaults(evaluatorsUsed, (isOne) =>
+              created === 1
+                ? `The test you just added uses ${isOne ? "an evaluator" : "evaluators"} that ${isOne ? "is" : "are"} not yet attached to this agent.`
+                : `The tests you just added use ${isOne ? "an evaluator" : "evaluators"} that ${isOne ? "is" : "are"} not yet attached to this agent.`,
+            );
         }}
       />
+
+      {addedTests && (
+        <AddedToTestsDialog
+          testUuids={addedTests}
+          orgUuid={orgUuid}
+          agentUuid={agentUuid}
+          noun="trace"
+          onClose={() => {
+            setAddedTests(null);
+            afterAdded.current?.();
+            afterAdded.current = null;
+          }}
+        />
+      )}
 
       {/* Mounted only while open, so each visit starts from the agent's own
           evaluators rather than the last visit's ticks. */}
       {evaluatorStepOpen && (
         <TraceLabellingEvaluatorsDialog
-          isOpen
           onClose={() => setEvaluatorStepOpen(false)}
           agentUuid={agentUuid}
           agentNature={agentNature}
           accessToken={accessToken}
+          traces={replyTraces.map((trace) => ({
+            uuid: trace.uuid,
+            label: traceLabel(trace),
+          }))}
+          fromTrace={replyTraces[0]}
           onChosen={prepareLabelling}
+          onEvaluatorSetUp={afterEvaluatorSetUp}
         />
       )}
 
-      {labellingTraces && (
+      {labellingTraceIds && (
         <AddRunToLabellingTaskDialog
           isOpen
-          onClose={() => setLabellingTraces(null)}
+          onClose={() => setLabellingTraceIds(null)}
           source={{
             type: "traces",
             agentUuid,
-            traces: labellingTraces,
+            traceIds: labellingTraceIds,
             evaluators: labellingEvaluators,
             agentNature,
           }}
@@ -1251,6 +1489,10 @@ export function TracesTabContent({
           onConfirm={agentDefaults.confirm}
         />
       )}
+
+      {/* Here, not beside its button: the first save can end the warning the
+          button sits in while other evaluators are still waiting. */}
+      {configureTraceValues.dialog}
 
       <DeleteConfirmationDialog
         isOpen={deletion.deleteDialogOpen}

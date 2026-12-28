@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  useAccessToken,
-  useOpenRouterModels,
-  findModelInProviders,
-} from "@/hooks";
+import { useAccessToken, useOpenRouterModels } from "@/hooks";
+import { resolveSavedModel } from "@/lib/modelAvailability";
+import { JUDGE_PROVIDER_SLUGS } from "@/constants/judgeProviders";
 import { reportError } from "@/lib/reportError";
 import { getBackendUrl, getDefaultHeaders } from "@/lib/api";
 import {
@@ -26,38 +24,21 @@ import {
   type BinaryScaleRow,
 } from "@/components/evaluators/BinaryScaleEditor";
 import { UseCasePickerDialog } from "@/components/evaluators/UseCasePickerDialog";
+import type { TextKind } from "@/components/evaluators/EvaluatorTypeQuestions";
 import { EVALUATOR_USE_CASE_OPTIONS } from "@/components/evaluators/evaluatorUseCases";
-import type { EvaluatorUseCaseOption } from "@/components/evaluators/evaluatorUseCases";
-import { defaultBinaryLabel } from "@/lib/binaryLabels";
+import {
+  binaryRows,
+  binaryScaleWasEdited,
+  ratingRows,
+  scaleToSave,
+  type ScaleRow,
+} from "@/lib/evaluatorScale";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
 import {
+  defaultEvaluatorName,
   isReservedEvaluatorName,
   reservedEvaluatorNameError,
 } from "@/lib/evaluatorNames";
-
-// Build the output_config payload for a binary evaluator. We only send a
-// `scale` when the user has actually overridden at least one label or
-// description — otherwise the backend defaults (Pass/Fail-shaped) stay in
-// effect.
-function buildBinaryOutputConfig(rows: BinaryScaleRow[]): {
-  output_config?: {
-    scale: { value: boolean; name: string; description?: string }[];
-  };
-} {
-  const hasAnyOverride = rows.some(
-    (r) => r.name.trim().length > 0 || r.description.trim().length > 0,
-  );
-  if (!hasAnyOverride) return {};
-  return {
-    output_config: {
-      scale: rows.map((r) => ({
-        value: r.value,
-        name: r.name.trim() || defaultBinaryLabel(r.value),
-        ...(r.description.trim() ? { description: r.description.trim() } : {}),
-      })),
-    },
-  };
-}
 
 const EVALUATOR_TYPE_TO_DATA_TYPE: Record<EvaluatorType, "text" | "audio"> = {
   tts: "audio",
@@ -67,17 +48,6 @@ const EVALUATOR_TYPE_TO_DATA_TYPE: Record<EvaluatorType, "text" | "audio"> = {
   conversation: "text",
   "tool-call": "text",
 };
-
-const JUDGE_PROVIDER_SLUGS = [
-  "openai",
-  "anthropic",
-  "google",
-  "meta-llama",
-  "mistralai",
-  "x-ai",
-  "qwen",
-  "moonshotai",
-];
 
 const initialScale = () => [
   { value: 1, name: "", description: "" },
@@ -94,9 +64,7 @@ type CreateEvaluatorFlowProps = {
   existingEvaluators: Pick<EvaluatorData, "name">[];
   /** Called with the created evaluator after a successful POST. */
   onCreated: (evaluator: EvaluatorData) => void;
-  /** Limit the use-case picker to these groups (e.g. conversation-only on agent detail). */
-  useCaseGroups?: EvaluatorUseCaseOption["group"][];
-  /** Further narrow the picker to specific evaluator types (e.g. `llm` on next-reply tests). */
+  /** Limit the picker to these evaluator types (e.g. `llm` on next-reply tests). */
   useCaseTypes?: EvaluatorType[];
   /** Open the form already filled in from this evaluator, as a copy of it. */
   duplicateOf?: EvaluatorDetail | null;
@@ -113,7 +81,6 @@ export function CreateEvaluatorFlow({
   onClose,
   existingEvaluators,
   onCreated,
-  useCaseGroups,
   useCaseTypes,
   duplicateOf,
 }: CreateEvaluatorFlowProps) {
@@ -146,24 +113,16 @@ export function CreateEvaluatorFlow({
     "binary" | "rating"
   >("binary");
   const [newEvaluatorScale, setNewEvaluatorScale] =
-    useState<{ value: number; name: string; description: string }[]>(
-      initialScale(),
-    );
+    useState<ScaleRow<number>[]>(initialScale());
   const [newEvaluatorBinaryScale, setNewEvaluatorBinaryScale] =
     useState<BinaryScaleRow[]>(defaultBinaryScale());
 
   const useCaseOptions = useMemo(() => {
-    let options = useCaseGroups
-      ? EVALUATOR_USE_CASE_OPTIONS.filter((option) =>
-          useCaseGroups.includes(option.group),
-        )
-      : EVALUATOR_USE_CASE_OPTIONS;
-    if (useCaseTypes && useCaseTypes.length > 0) {
-      const allowed = new Set(useCaseTypes);
-      options = options.filter((option) => allowed.has(option.value));
-    }
-    return options;
-  }, [useCaseGroups, useCaseTypes]);
+    if (!useCaseTypes || useCaseTypes.length === 0)
+      return EVALUATOR_USE_CASE_OPTIONS;
+    const allowed = new Set(useCaseTypes);
+    return EVALUATOR_USE_CASE_OPTIONS.filter((option) => allowed.has(option));
+  }, [useCaseTypes]);
 
   // The only use case on offer, when the caller left just one.
   const onlyUseCase = useCaseOptions.length === 1 ? useCaseOptions[0] : null;
@@ -203,42 +162,26 @@ export function CreateEvaluatorFlow({
           ),
         );
         if (live?.judge_model) {
-          const found =
-            llmProviders.length > 0
-              ? findModelInProviders(llmProviders, live.judge_model)
-              : null;
-          setNewEvaluatorJudgeModel(
-            found ?? { id: live.judge_model, name: live.judge_model },
-          );
+          setNewEvaluatorJudgeModel({
+            id: live.judge_model,
+            name: live.judge_model,
+          });
         }
         if (outputType === "rating" && scale && scale.length >= 2) {
-          setNewEvaluatorScale(
-            scale.map((row) => ({
-              value: typeof row.value === "number" ? row.value : 0,
-              name: row.name ?? "",
-              description: row.description ?? "",
-            })),
-          );
+          setNewEvaluatorScale(ratingRows(scale));
         } else if (outputType === "binary" && scale) {
-          const rows = scale.map((row) => ({
-            value: Boolean(row.value),
-            name: row.name ?? "",
-            description: row.description ?? "",
-          }));
-          setNewEvaluatorBinaryScale([
-            ...rows.filter((r) => r.value),
-            ...rows.filter((r) => !r.value),
-          ]);
+          setNewEvaluatorBinaryScale(binaryRows(scale));
         }
         return;
       }
       // With one use case to choose from there is nothing to ask: go straight
       // to the form with that purpose already set.
       if (onlyUseCase) {
-        setNewEvaluatorType(onlyUseCase.value);
+        setNewEvaluatorType(onlyUseCase);
+        setEvaluatorName(suggestedName(onlyUseCase));
         setUseCasePickerOpen(false);
         setSidebarOpen(true);
-        void prefillDefaultPrompt(onlyUseCase.value);
+        void prefillDefaultPrompt(onlyUseCase);
       } else {
         setUseCasePickerOpen(true);
         setSidebarOpen(false);
@@ -249,20 +192,25 @@ export function CreateEvaluatorFlow({
       setLlmModalOpen(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, onlyUseCase?.value, duplicateOf]);
+  }, [open, onlyUseCase, duplicateOf]);
 
-  // Once OpenRouter providers load, upgrade a stub `{ id, name: id }` judge
-  // model (seeded from the default-prompt response) to the full LLMModel.
-  useEffect(() => {
-    if (!newEvaluatorJudgeModel || llmProviders.length === 0) return;
-    const found = findModelInProviders(llmProviders, newEvaluatorJudgeModel.id);
-    if (found && found.name !== newEvaluatorJudgeModel.name) {
-      setNewEvaluatorJudgeModel(found);
-    }
-  }, [llmProviders, newEvaluatorJudgeModel]);
+  // The name from the model list, once it has loaded.
+  const judgeModel =
+    newEvaluatorJudgeModel &&
+    resolveSavedModel(newEvaluatorJudgeModel.id, llmProviders);
 
   // Lets a create that the name blocked put the cursor back on the box.
   const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const suggestedName = (
+    type: EvaluatorType,
+    textKind: TextKind | null = null,
+  ): string =>
+    defaultEvaluatorName(
+      type,
+      existingEvaluators.map((e) => e.name),
+      textKind,
+    );
 
   const isNameDuplicate = (name: string): boolean => {
     const trimmedName = name.trim().toLowerCase();
@@ -281,8 +229,8 @@ export function CreateEvaluatorFlow({
       // Prefill is best-effort — leave the form blank on any failure.
       if (!response.ok) return;
 
-      // `name` is deliberately not read: the reader names their own
-      // evaluator, and a suggested name in the box reads as already filled in.
+      // `name` is not read: the form already holds a name that says which
+      // kind of evaluator this is.
       const data: {
         system_prompt: string;
         judge_model: string;
@@ -301,13 +249,10 @@ export function CreateEvaluatorFlow({
       setNewEvaluatorOutputType(data.output_type);
 
       if (data.judge_model) {
-        const found =
-          llmProviders.length > 0
-            ? findModelInProviders(llmProviders, data.judge_model)
-            : null;
-        setNewEvaluatorJudgeModel(
-          found ?? { id: data.judge_model, name: data.judge_model },
-        );
+        setNewEvaluatorJudgeModel({
+          id: data.judge_model,
+          name: data.judge_model,
+        });
       }
 
       if (
@@ -315,13 +260,7 @@ export function CreateEvaluatorFlow({
         data.output_config?.scale &&
         data.output_config.scale.length >= 2
       ) {
-        setNewEvaluatorScale(
-          data.output_config.scale.map((row) => ({
-            value: typeof row.value === "number" ? row.value : 0,
-            name: row.name ?? "",
-            description: row.description ?? "",
-          })),
-        );
+        setNewEvaluatorScale(ratingRows(data.output_config.scale));
       }
     } catch (err) {
       reportError("Error prefilling default prompt:", err);
@@ -406,18 +345,14 @@ export function CreateEvaluatorFlow({
                 }
               : {}),
             ...(newEvaluatorOutputType === "rating"
-              ? {
-                  output_config: {
-                    scale: newEvaluatorScale.map((row) => ({
-                      value: row.value,
-                      name: row.name.trim(),
-                      ...(row.description.trim()
-                        ? { description: row.description.trim() }
-                        : {}),
-                    })),
-                  },
-                }
-              : buildBinaryOutputConfig(newEvaluatorBinaryScale)),
+              ? { output_config: { scale: scaleToSave(newEvaluatorScale) } }
+              : binaryScaleWasEdited(newEvaluatorBinaryScale)
+                ? {
+                    output_config: {
+                      scale: scaleToSave(newEvaluatorBinaryScale),
+                    },
+                  }
+                : {}),
           },
         }),
       });
@@ -481,7 +416,7 @@ export function CreateEvaluatorFlow({
         evaluatorOutputType={newEvaluatorOutputType}
         evaluatorScale={newEvaluatorScale}
         evaluatorBinaryScale={newEvaluatorBinaryScale}
-        judgeModel={newEvaluatorJudgeModel}
+        judgeModel={judgeModel}
         systemPrompt={newEvaluatorSystemPrompt}
         detectedPromptVariables={detectedPromptVariables}
         variableDescriptions={newEvaluatorVariableDescriptions}
@@ -508,7 +443,7 @@ export function CreateEvaluatorFlow({
       <LLMSelectorModal
         isOpen={llmModalOpen}
         onClose={() => setLlmModalOpen(false)}
-        selectedLLM={newEvaluatorJudgeModel}
+        selectedLLM={judgeModel}
         onSelect={setNewEvaluatorJudgeModel}
         allowedProviderSlugs={JUDGE_PROVIDER_SLUGS}
         requiredInputModality={newEvaluatorType === "tts" ? "audio" : "text"}
@@ -523,9 +458,10 @@ export function CreateEvaluatorFlow({
             // Cancelling the picker with no sidebar behind it closes the flow.
             if (!sidebarOpen) onClose();
           }}
-          onSelect={(value) => {
+          onSelect={(value, textKind) => {
             const prevType = newEvaluatorType;
             setNewEvaluatorType(value);
+            setEvaluatorName(suggestedName(value, textKind));
             setUseCasePickerOpen(false);
             setSidebarOpen(true);
             if (prevType !== value) {

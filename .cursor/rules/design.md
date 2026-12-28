@@ -337,6 +337,16 @@ className =
 - `appearance-none` to hide default arrow
 - `cursor-pointer` required
 
+#### Tick boxes
+
+Every tick box comes from `src/components/ui/SelectCheckbox.tsx`. Never draw one by hand and never use a bare `<input type="checkbox">`. All are 20px.
+
+- `SelectCheckbox`: a clickable box on its own, such as row selection or select all
+- `CheckboxInput`: a real checkbox, for one inside a `<label>` or a form
+- `CheckboxMark`: only the drawing, for a row or button that is itself clickable
+
+`CheckboxInput` and `CheckboxMark` take `partial` for a box that is partly ticked (a dash).
+
 ### Cards & Containers
 
 #### Card Container
@@ -466,6 +476,10 @@ className = "fixed inset-0 z-50 flex items-center justify-center bg-black/50";
 className =
   "bg-background border border-border rounded-xl p-6 max-w-md w-full mx-4 shadow-lg";
 ```
+
+### Toasts
+
+A toast is always `toast` from `sonner`, drawn by the one `<Toaster>` in `src/app/layout.tsx` (top right, coloured, with a close button). Never build one by hand, and draw it the same way in a mockup.
 
 ## Specific Component Details
 

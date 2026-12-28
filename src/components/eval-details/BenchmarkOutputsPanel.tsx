@@ -5,7 +5,6 @@ import {
   JudgeResult,
   TestRunEvaluator,
   StatusIcon,
-  LabellingRowCheckbox,
   TestDetailView,
   EmptyStateView,
   EvaluationCriteriaPanel,
@@ -14,6 +13,8 @@ import {
   isTypingTarget,
   scrollRowByPage,
   type PagerNav,
+  MIDDLE_COLUMN_MIN_CLASS,
+  MIDDLE_COLUMN_MIN_WIDTH,
 } from "@/components/test-results/shared";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Tooltip } from "@/components/Tooltip";
@@ -25,6 +26,7 @@ import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { LIST_PANEL_MIN_WIDTH_FOR_WORDS } from "./SelectedTestsStrip";
 import { isUnanswered, rowVerdict } from "@/lib/testTypes";
 import { displayModelName } from "@/lib/modelName";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 export type BenchmarkTestResult = {
   name?: string;
@@ -332,8 +334,20 @@ export function BenchmarkOutputsPanel({
     512,
     Math.max(LIST_PANEL_MIN_WIDTH_FOR_WORDS, longestModelNameChars * 8 + 176),
   );
-  const listPanel = useResizableWidth(defaultListWidth, 288, 512, "grow-right");
-  const verdictPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const listPanel = useResizableWidth(
+    defaultListWidth,
+    288,
+    512,
+    "grow-right",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
+  const verdictPanel = useResizableWidth(
+    440,
+    320,
+    720,
+    "grow-left",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
 
   // If the active filter's status disappears (live runs change counts) or the
   // pills are hidden entirely, fall back to showing all tests.
@@ -515,7 +529,7 @@ export function BenchmarkOutputsPanel({
                 onClick={() => onLabellingBulkToggle!(visibleLabellingKeys)}
                 className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors border border-border bg-muted/60 text-foreground hover:bg-muted"
               >
-                <LabellingRowCheckbox checked={allVisibleLabellingSelected} />
+                <CheckboxMark checked={allVisibleLabellingSelected} />
                 {allVisibleLabellingSelected ? "Deselect all" : "Select all"}
               </button>
             )}
@@ -641,7 +655,7 @@ export function BenchmarkOutputsPanel({
 
       {/* Middle Panel - Test Details */}
       <div
-        className={`flex-1 min-w-0 ${selectedTest ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
+        className={`flex-1 min-w-0 ${MIDDLE_COLUMN_MIN_CLASS} ${selectedTest ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
       >
         {/* Mobile Back Button */}
         {selectedTest && onClearSelection && (
@@ -915,7 +929,7 @@ function ModelSection({
                 aria-label={modelSelectAllLabel}
                 className="px-3 py-3 cursor-pointer"
               >
-                <LabellingRowCheckbox checked={modelAllSelected} />
+                <CheckboxMark checked={modelAllSelected} />
               </button>
             </Tooltip>
           )}
@@ -995,9 +1009,9 @@ function ModelSection({
                                   onToggleLabellingSelection(labellingKey)
                                 }
                                 aria-label="Select for labelling"
-                                className="cursor-pointer"
+                                className="flex cursor-pointer"
                               >
-                                <LabellingRowCheckbox
+                                <CheckboxMark
                                   checked={
                                     labellingSelection?.has(labellingKey) ??
                                     false

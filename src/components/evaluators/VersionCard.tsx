@@ -1,8 +1,19 @@
 "use client";
 
+import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ViewMoreToggle, InfoNote } from "@/components/ui";
-import { getBinaryLabel } from "@/lib/binaryLabels";
+import {
+  binaryValues,
+  getBinaryDescription,
+  getBinaryLabel,
+} from "@/lib/binaryLabels";
+import { OPTION_COLORS, pickedColor } from "@/lib/optionColors";
+import { ratingRank, scaleBounds } from "@/lib/ratingRank";
+import { ratingBoxClass, RatingRankPill } from "./RatingScaleEditor";
+import { ModelProblemNote } from "@/components/ModelProblemNote";
+import type { ModelProblem } from "@/lib/modelAvailability";
+import { VARIABLE_COLORS } from "@/lib/variableChip";
 
 // Pixel height used as the collapsed cap for prompt bodies. Matches the
 // max-h-[7.5rem] applied to the <pre> below (7.5rem at 16px root).
@@ -12,6 +23,7 @@ type ScaleEntry = {
   value: boolean | number | string;
   name: string;
   description?: string;
+  color?: string | null;
 };
 
 type EvaluatorVariable = {
@@ -42,7 +54,31 @@ type VersionCardProps = {
    *  the prompt shows straight away, there is no show/hide button, and the
    *  version number and Current pill are left to the list. */
   isSelectedDetail?: boolean;
+  /** Why this version's model cannot be used, or soon will not be. */
+  modelProblem?: ModelProblem | null;
+  /** Drawn under the prompt in place of the variable definitions, headed
+   *  "Variables". When given, each `{{variable}}` in the prompt is marked. */
+  variablesPanel?: React.ReactNode;
 };
+
+const PROMPT_VARIABLE = `${VARIABLE_COLORS} rounded px-1`;
+
+/** The prompt with each `{{variable}}` marked. */
+function highlightVariables(prompt: string) {
+  // The capture group keeps each `{{name}}` in the split, at the odd indexes.
+  // Same rule for a name as extractVariableNames.
+  return prompt
+    .split(/(\{\{\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\}\})/)
+    .map((part, i) =>
+      i % 2 ? (
+        <mark key={i} className={PROMPT_VARIABLE}>
+          {part}
+        </mark>
+      ) : (
+        part
+      ),
+    );
+}
 
 export function VersionCard({
   version,
@@ -52,7 +88,9 @@ export function VersionCard({
   isSettingLive,
   onSetLive,
   formatDateTime,
+  modelProblem = null,
   isSelectedDetail = false,
+  variablesPanel,
 }: VersionCardProps) {
   const [promptVisible, setPromptVisible] = useState(
     isLive || isDefault || isSelectedDetail,
@@ -99,6 +137,10 @@ export function VersionCard({
     });
   }
 
+  const { lowest, highest } = scaleBounds(
+    (version.output_config?.scale ?? []).map((e) => Number(e.value)),
+  );
+
   return (
     <div
       className={
@@ -108,9 +150,9 @@ export function VersionCard({
       }
     >
       {/* The whole header row goes when it would be empty: the version pill
-          and the buttons only appear on the evaluator's own page, and an
-          evaluator no AI judge runs has no model to name. Left in, it was an
-          empty row with the card's gap above and below it. */}
+          and the buttons only appear on the evaluator's own page, and a
+          version saved without a model has no model to name. Left in, it was
+          an empty row with the card's gap above and below it. */}
       {showHeaderRow && (
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex flex-col gap-1 min-w-0">
@@ -126,9 +168,8 @@ export function VersionCard({
                 )}
               </div>
             )}
-            {/* An evaluator that no AI judge runs, such as Tool call
-              correctness, has no model and no prompt. Show nothing rather
-              than a heading over an empty space. */}
+            {/* A version saved without a model shows nothing rather than a
+              heading over an empty space. */}
             {hasJudgeModel && (
               <>
                 <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
@@ -137,6 +178,11 @@ export function VersionCard({
                 <code className="text-sm md:text-base font-mono font-medium text-foreground truncate">
                   {version.judge_model}
                 </code>
+                <ModelProblemNote
+                  problem={modelProblem}
+                  nextStep="newVersion"
+                  className="mt-1"
+                />
               </>
             )}
           </div>
@@ -261,7 +307,9 @@ export function VersionCard({
                   : ""
               }`}
             >
-              {version.system_prompt}
+              {variablesPanel
+                ? highlightVariables(version.system_prompt)
+                : version.system_prompt}
             </pre>
             {clampPrompt && !promptExpanded && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 flex items-end justify-center rounded-b-md bg-gradient-to-t from-background via-background/85 to-transparent">
@@ -285,66 +333,64 @@ export function VersionCard({
         </div>
       )}
 
-      {version.variables?.length ? (
+      {variablesPanel || version.variables?.length ? (
         <div className="space-y-2">
           <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
             Variables
           </div>
-          <InfoNote>
-            <span>
-              When this evaluator is added to an LLM test, you will be able to
-              fill in the value of each variable for that test
-            </span>
-          </InfoNote>
-          <div className="border border-border rounded-md overflow-hidden">
-            {version.variables.map((variable, i) => (
-              <div
-                key={variable.name}
-                className={`p-3 md:p-4 bg-background ${
-                  i > 0 ? "border-t border-border" : ""
-                }`}
-              >
-                <code className="text-sm font-mono font-semibold text-foreground">
-                  {`{{${variable.name}}}`}
-                </code>
-                {variable.description && (
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {variable.description}
-                  </p>
-                )}
-                {variable.default ? (
-                  <div className="mt-2">
-                    <div className="text-[11px] text-muted-foreground mb-1">
-                      Default
-                    </div>
-                    <pre className="text-xs text-foreground whitespace-pre-wrap font-mono bg-muted/30 rounded-md p-2">
-                      {variable.default}
-                    </pre>
+          {variablesPanel || (
+            <>
+              <InfoNote>
+                <span>
+                  When this evaluator is added to an LLM test, you will be able
+                  to fill in the value of each variable for that test
+                </span>
+              </InfoNote>
+              <div className="border border-border rounded-md overflow-hidden">
+                {version.variables!.map((variable, i) => (
+                  <div
+                    key={variable.name}
+                    className={`p-3 md:p-4 bg-background ${
+                      i > 0 ? "border-t border-border" : ""
+                    }`}
+                  >
+                    <code className="text-sm font-mono font-semibold text-foreground">
+                      {`{{${variable.name}}}`}
+                    </code>
+                    {variable.description && (
+                      <p className="text-sm text-muted-foreground mt-1">
+                        {variable.description}
+                      </p>
+                    )}
+                    {variable.default ? (
+                      <div className="mt-2">
+                        <div className="text-[11px] text-muted-foreground mb-1">
+                          Default
+                        </div>
+                        <pre className="text-xs text-foreground whitespace-pre-wrap font-mono bg-muted/30 rounded-md p-2">
+                          {variable.default}
+                        </pre>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
         </div>
       ) : null}
 
       {promptVisible && outputType === "binary"
         ? (() => {
             const scale = version.output_config?.scale ?? [];
-            const trueEntry = scale.find((e) => e.value === true);
-            const falseEntry = scale.find((e) => e.value === false);
-            const rows = [
-              {
-                value: true,
-                label: getBinaryLabel(scale, true),
-                description: trueEntry?.description,
-              },
-              {
-                value: false,
-                label: getBinaryLabel(scale, false),
-                description: falseEntry?.description,
-              },
-            ];
+            const rows = binaryValues(scale).map((value) => ({
+              value,
+              label: getBinaryLabel(scale, value),
+              description: getBinaryDescription(scale, value),
+              color:
+                pickedColor(scale.find((e) => e.value === value)?.color) ??
+                (value ? "green" : "red"),
+            }));
             return (
               <div className="space-y-2">
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -358,9 +404,7 @@ export function VersionCard({
                     >
                       <span
                         className={`inline-flex items-center justify-center min-w-[48px] h-6 px-2 rounded-md text-xs font-semibold border ${
-                          row.value
-                            ? "border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"
-                            : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"
+                          OPTION_COLORS[row.color].box
                         }`}
                       >
                         {row.value ? "True" : "False"}
@@ -391,26 +435,35 @@ export function VersionCard({
             Output
           </div>
           <div className="border border-border rounded-md p-3 md:p-4 bg-muted/10 space-y-2">
-            {version.output_config.scale.map((entry) => (
-              <div
-                key={`${String(entry.value)}-${entry.name}`}
-                className="flex items-start gap-3"
-              >
-                <span className="inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-md text-xs font-semibold bg-muted text-foreground">
-                  {String(entry.value)}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">
-                    {entry.name}
-                  </div>
-                  {entry.description && (
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      {entry.description}
+            {version.output_config.scale.map((entry) => {
+              const rank = ratingRank(Number(entry.value), lowest, highest);
+              return (
+                <div
+                  key={`${String(entry.value)}-${entry.name}`}
+                  className="flex items-start gap-3"
+                >
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-md text-xs font-semibold border ${
+                      ratingBoxClass(entry.color, rank) ??
+                      "border-transparent bg-muted text-foreground"
+                    }`}
+                  >
+                    {String(entry.value)}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                      {entry.name}
+                      <RatingRankPill rank={rank} />
                     </div>
-                  )}
+                    {entry.description && (
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        {entry.description}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ) : null}

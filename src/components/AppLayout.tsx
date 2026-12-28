@@ -1,7 +1,7 @@
 "use client";
 
 import { Link, useRouter } from "@/lib/nav";
-import { useSession, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
 import { WHATSAPP_INVITE_URL } from "@/constants/links";
 import {
@@ -11,12 +11,11 @@ import {
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { requestTour, TOUR_IDS } from "@/lib/onboarding";
 import {
-  clearOrgsCache,
   useAuth,
   useIsSuperadmin,
   useOrganizations,
 } from "@/hooks";
-import { clearActiveOrgUuid } from "@/lib/orgs";
+import { signOutCompletely } from "@/lib/api";
 // Imported straight from the file, not the ui barrel: the barrel pulls in
 // SlidePanel, which imports back from here.
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -872,7 +871,7 @@ export function AppLayout({
       {/* Main Content */}
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
-        <header className="h-14 flex items-center justify-between px-4 md:px-6">
+        <header className="h-14 flex items-center justify-between gap-3 px-4 md:px-6">
           {/* Mobile menu button */}
           <button
             onClick={onSidebarToggle}
@@ -894,10 +893,11 @@ export function AppLayout({
             </svg>
           </button>
 
-          <div className="hidden md:block">{customHeader}</div>
+          {/* The name side shrinks first, so the actions keep their width. */}
+          <div className="hidden md:block min-w-0 flex-1 overflow-hidden">{customHeader}</div>
 
           {/* Header Actions and User Profile */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-shrink-0">
             {headerActions}
 
             {/* User Profile */}
@@ -1033,19 +1033,7 @@ export function AppLayout({
                   {/* Logout */}
                   <div className="p-2">
                     <button
-                      onClick={() => {
-                        // Clear localStorage
-                        localStorage.removeItem("access_token");
-                        localStorage.removeItem("user");
-                        clearActiveOrgUuid();
-                        // Clear in-memory caches scoped to this user.
-                        clearOrgsCache();
-                        // Clear cookie
-                        document.cookie =
-                          "access_token=; path=/; max-age=0; SameSite=Lax";
-                        // Sign out via NextAuth
-                        signOut({ callbackUrl: "/login" });
-                      }}
+                      onClick={() => signOutCompletely("/login")}
                       className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
                     >
                       <svg

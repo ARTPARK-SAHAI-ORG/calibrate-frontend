@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Papa from "papaparse";
 import { apiClient } from "@/lib/api";
-import { ClippedText } from "@/components/ui";
+import { evaluatorFitsItem, isToolCallContent } from "@/lib/labellingItem";
+import { ClippedText, ErrorNote } from "@/components/ui";
 import {
   AnnotationOptIn,
   BulkUploadDialogShell,
@@ -22,6 +23,7 @@ import {
   evaluatorReasoningColumn,
   annotationColumnsError,
   evaluatorValueColumn,
+  evaluatorValueHint,
   findHeaderKey,
   parseAnnotationCell,
   parseApiError,
@@ -34,6 +36,13 @@ import {
   useAnnotators,
   useTaskItems,
 } from "./bulk-upload-shared";
+import {
+  BulkItemFilesSection,
+  ItemFileLines,
+  namedFiles,
+  useBulkItemFiles,
+  withUploadedFiles,
+} from "./BulkItemFiles";
 
 export type EvaluatorVariableDef = {
   name: string;
@@ -49,6 +58,11 @@ export type BulkLinkedEvaluator = {
   output_type: "binary" | "rating" | null;
   scale_min: number | null;
   scale_max: number | null;
+  /** The scores a rating offers, such as 1, 3 and 5. */
+  scale_values?: number[];
+  // Only a "tool-call" evaluator scores a tool call row, and only the others
+  // score the rest, so a variable is required only on rows its evaluator scores.
+  evaluator_type?: string | null;
 };
 
 // Describes one item-content column (the parts that differ between task types,
@@ -77,6 +91,14 @@ export type BulkContentColumn = {
   ) => { value: unknown } | { error: string };
   // Render the parsed value in the preview grid.
   renderPreview: (value: unknown) => React.ReactNode;
+  // The header may be left out of the CSV and a blank cell adds nothing.
+  optional?: boolean;
+  // A blank cell is allowed on a row that carries tool calls.
+  emptyWithToolCalls?: boolean;
+  // This column names the file (such as "rash.jpg") that goes with the
+  // column whose payloadKey is given. The two are sent together as
+  // {content, file}, so the text may be blank when a file is named.
+  fileFor?: string;
 };
 
 export type BulkSampleRow = {
@@ -189,6 +211,12 @@ export function BulkUploadItemsDialog({
       )
     : [];
 
+  const files = useBulkItemFiles(
+    namedFiles(parsedItems.flatMap((p) => Object.values(p.content))),
+    taskUuid,
+    accessToken,
+  );
+
   const annotationEvaluatorsMeta: EvaluatorMeta[] = linkedEvaluators.map(
     (e) => ({
       uuid: e.uuid,
@@ -196,6 +224,7 @@ export function BulkUploadItemsDialog({
       output_type: e.output_type,
       scale_min: e.scale_min,
       scale_max: e.scale_max,
+      scale_values: e.scale_values,
     }),
   );
 
@@ -224,6 +253,7 @@ export function BulkUploadItemsDialog({
     setUploadError(null);
     setUploadAnnotations(false);
     setSelectedAnnotatorId(null);
+    files.clear();
   };
 
   useEffect(() => {
@@ -268,9 +298,16 @@ export function BulkUploadItemsDialog({
           col,
           key: findHeaderKey(headers, col.headerCandidates),
         }));
-        const missingContent = contentKeys.filter((ck) => !ck.key);
+        const missingContent = contentKeys.filter(
+          (ck) => !ck.key && !ck.col.optional,
+        );
         if (!nameKey || missingContent.length > 0) {
-          const required = ["name", ...contentColumns.map((c) => c.csvColumn)]
+          const required = [
+            "name",
+            ...contentColumns
+              .filter((c) => !c.optional)
+              .map((c) => c.csvColumn),
+          ]
             .map((c) => `"${c}"`)
             .join(", ");
           setParseError(
@@ -346,7 +383,7 @@ export function BulkUploadItemsDialog({
             ? (row[descriptionKey] ?? "").trim()
             : "";
           const contentRaws = contentKeys.map((ck) =>
-            (row[ck.key as string] ?? "").trim(),
+            ck.key ? (row[ck.key] ?? "").trim() : "",
           );
 
           const anyVariableValue = evaluatorsWithVariables.some((e) =>
@@ -368,11 +405,24 @@ export function BulkUploadItemsDialog({
           // item is matched by name rather than rewritten).
           const content: Record<string, unknown> = {};
           let contentError: string | null = null;
+          const blankUnlessToolCalls: BulkContentColumn[] = [];
+          // The text of a column whose file is named may be blank.
+          const fileColumns = contentColumns.filter(
+            (col, c) => col.fileFor && contentRaws[c],
+          );
           for (let c = 0; c < contentColumns.length; c++) {
             const col = contentColumns[c];
             const raw = contentRaws[c];
             if (!raw) {
-              if (uploadAnnotations) continue;
+              if (fileColumns.some((f) => f.fileFor === col.payloadKey)) {
+                content[col.payloadKey] = "";
+                continue;
+              }
+              if (uploadAnnotations || col.optional) continue;
+              if (col.emptyWithToolCalls) {
+                blankUnlessToolCalls.push(col);
+                continue;
+              }
               contentError = `Row ${i + 1}: "${col.csvColumn}" is required.`;
               break;
             }
@@ -382,6 +432,29 @@ export function BulkUploadItemsDialog({
               break;
             }
             content[col.payloadKey] = parsed.value;
+          }
+          const toolCallRow = isToolCallContent(content);
+          if (!contentError && blankUnlessToolCalls.length > 0) {
+            if (toolCallRow) {
+              for (const col of blankUnlessToolCalls) {
+                content[col.payloadKey] = "";
+              }
+            } else {
+              contentError = `Row ${i + 1}: "${blankUnlessToolCalls[0].csvColumn}" is required unless the row has tool calls.`;
+            }
+          }
+          for (const f of fileColumns) {
+            const isReply = contentColumns.some(
+              (col) => col.payloadKey === f.fileFor && col.emptyWithToolCalls,
+            );
+            if (!contentError && toolCallRow && isReply) {
+              contentError = `Row ${i + 1}: "${f.csvColumn}" cannot be used on a row with tool calls.`;
+            }
+            content[f.fileFor!] = {
+              content: content[f.fileFor!] ?? "",
+              file: content[f.payloadKey],
+            };
+            delete content[f.payloadKey];
           }
           if (contentError) {
             setParseError(contentError);
@@ -396,10 +469,13 @@ export function BulkUploadItemsDialog({
             for (const slot of slots) {
               const raw = (row[slot.columnKey] ?? "").trim();
               if (!raw) {
-                // Same reason as the content columns above: a blank cell in
-                // the downloaded file means the item never carried a value
-                // for this variable, so it is left out instead of failing.
-                if (uploadAnnotations) continue;
+                // A blank cell is skipped when the evaluator does not score
+                // this row or the item never carried a value for it.
+                if (
+                  uploadAnnotations ||
+                  !evaluatorFitsItem(e.evaluator_type, toolCallRow)
+                )
+                  continue;
                 rowError = `Row ${i + 1}: missing value for "${variableColumnName(
                   e.name,
                   slot.varName,
@@ -515,6 +591,13 @@ export function BulkUploadItemsDialog({
     setIsUploading(true);
     setUploadError(null);
     try {
+      let uploaded;
+      try {
+        uploaded = await files.uploadAll();
+      } catch (err) {
+        setUploadError((err as Error).message);
+        return;
+      }
       const itemsBody = parsedItems.map((p) => {
         const evaluator_variables: Record<string, Record<string, string>> = {};
         for (const ref of p.evaluators) {
@@ -531,7 +614,12 @@ export function BulkUploadItemsDialog({
           payload: {
             name: p.name,
             ...(p.description ? { description: p.description } : {}),
-            ...p.content,
+            ...Object.fromEntries(
+              Object.entries(p.content).map(([k, v]) => [
+                k,
+                withUploadedFiles(v, uploaded),
+              ]),
+            ),
             evaluator_variables,
           },
           ...(annotationsObj ? { annotations: annotationsObj } : {}),
@@ -617,14 +705,7 @@ export function BulkUploadItemsDialog({
 
     if (uploadAnnotations && annotationEvaluatorsMeta.length > 0) {
       for (const e of annotationEvaluatorsMeta) {
-        const range =
-          e.output_type === "binary"
-            ? "true/false"
-            : e.output_type === "rating" &&
-                typeof e.scale_min === "number" &&
-                typeof e.scale_max === "number"
-              ? `any value between ${e.scale_min}-${e.scale_max}`
-              : "value";
+        const range = evaluatorValueHint(e);
         columns.push({
           name: evaluatorValueColumn(e.name),
           description: `(optional) Value for the "${e.name}" evaluator (${range}). Leave blank on rows this evaluator was not labelled for.`,
@@ -695,11 +776,13 @@ export function BulkUploadItemsDialog({
   const showDescriptionColumn = parsedItems.some(
     (p) => p.description.trim().length > 0,
   );
+  // A file column shows as a line under the item rather than a column.
+  const previewColumns = contentColumns.filter((c) => !c.fileFor);
   const gridStyle = {
     gridTemplateColumns: [
       "minmax(96px, 140px)",
       ...(showDescriptionColumn ? ["minmax(120px, 200px)"] : []),
-      ...contentColumns.map((c) => c.previewWidth),
+      ...previewColumns.map((c) => c.previewWidth),
       ...variableColumns.map(() => "minmax(120px, 200px)"),
       ...annotationColumns.map((c) =>
         c.kind === "value" ? "minmax(64px, 88px)" : "minmax(100px, 176px)",
@@ -724,7 +807,7 @@ export function BulkUploadItemsDialog({
               Description
             </div>
           )}
-          {contentColumns.map((c) => (
+          {previewColumns.map((c) => (
             <div
               key={`h-${c.payloadKey}`}
               className="text-xs font-medium text-muted-foreground"
@@ -773,7 +856,7 @@ export function BulkUploadItemsDialog({
                     className="block min-w-0 max-h-24 overflow-y-auto pr-1 leading-snug text-foreground break-words whitespace-pre-wrap"
                   />
                 )}
-                {contentColumns.map((c) => (
+                {previewColumns.map((c) => (
                   <div key={`c-${idx}-${c.payloadKey}`} className="min-w-0">
                     {c.renderPreview(p.content[c.payloadKey])}
                   </div>
@@ -813,6 +896,10 @@ export function BulkUploadItemsDialog({
                     </div>
                   );
                 })}
+                <ItemFileLines
+                  names={namedFiles(Object.values(p.content))}
+                  added={files.added}
+                />
               </div>
             );
           })}
@@ -852,25 +939,26 @@ export function BulkUploadItemsDialog({
           />
         )}
         {duplicateNames.length > 0 && (
-          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
+          <ErrorNote>
             Two or more linked evaluators share the same name (
             {duplicateNames.map((n) => `"${n}"`).join(", ")}). Their variable
             and annotation columns would collide in the CSV. Rename one on the
             evaluators page before uploading.
-          </div>
+          </ErrorNote>
         )}
         {uploadAnnotations && evaluatorsMissingOutputType.length > 0 && (
-          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
+          <ErrorNote>
             Annotation upload isn&apos;t available. Evaluator(s){" "}
             {evaluatorsMissingOutputType.map((e) => `"${e.name}"`).join(", ")}{" "}
             have no binary/rating output configured.
-          </div>
+          </ErrorNote>
         )}
       </div>
     ) : null;
 
   const uploadBlocked =
     duplicateNames.length > 0 ||
+    files.missing.length > 0 ||
     unknownNames.length > 0 ||
     // Until the check comes back there is no way to know whether every row
     // names an item the task has, and uploading a row it does not would
@@ -923,6 +1011,8 @@ export function BulkUploadItemsDialog({
       onClose={onClose}
       topContent={annotationOptIn}
       uploadBlocked={uploadBlocked}
+      afterCsv={<BulkItemFilesSection files={files} />}
+      uploadingLabel={files.uploadingLabel}
       hideUploadSection={
         duplicateNames.length > 0 ||
         (uploadAnnotations &&

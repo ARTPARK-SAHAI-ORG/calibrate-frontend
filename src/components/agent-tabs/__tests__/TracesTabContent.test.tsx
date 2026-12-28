@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within, setupUser } from "@/test-utils";
 jest.mock("sonner", () => ({
-  toast: { error: jest.fn(), success: jest.fn() },
+  toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() },
 }));
 import { toast } from "sonner";
 import { TracesTabContent } from "../TracesTabContent";
@@ -16,6 +16,7 @@ const handleDeleted = jest.fn();
 
 jest.mock("../../../hooks", () => ({
   useAccessToken: () => "test-token",
+  useActiveOrgUuid: () => ["org-1", jest.fn()],
   useTraces: (args: unknown) => mockUseTraces(args),
   useTraceLabels: () => mockUseTraceLabels(),
   useTraceConversationIds: () => ({
@@ -34,35 +35,70 @@ jest.mock("../../../hooks", () => ({
   usePageSize: jest.requireActual("../../../hooks/usePageSize").usePageSize,
   PAGE_SIZE_OPTIONS: jest.requireActual("../../../hooks/usePageSize")
     .PAGE_SIZE_OPTIONS,
+  // Real, so the trace values dialog's source lists open and close.
+  useDismissOnOutside: jest.requireActual("../../../hooks/useDismissOnOutside")
+    .useDismissOnOutside,
 }));
 
-const fetchTrace = jest.fn();
 const fetchTraces = jest.fn();
 const fetchTraceUsage = jest.fn();
+const fetchHasTraceForFeedback = jest.fn();
+const fetchHasTraceForToolCalls = jest.fn();
+const fetchHasTraceForReplies = jest.fn();
+const fetchChatLink = jest.fn();
+const chatLink = (messagesToday: number, limit: number) => ({
+  is_public: false,
+  share_token: "tok",
+  connection_verified: true,
+  messages_today: messagesToday,
+  daily_message_limit: limit,
+});
+jest.mock("../../../lib/chatLinkApi", () => ({
+  fetchChatLink: (...args: unknown[]) => fetchChatLink(...args),
+}));
 jest.mock("../../../lib/tracesApi", () => ({
-  fetchTrace: (...args: unknown[]) => fetchTrace(...args),
+  ...jest.requireActual("../../../lib/tracesApi"),
   fetchTraces: (...args: unknown[]) => fetchTraces(...args),
   fetchTraceUsage: (...args: unknown[]) => fetchTraceUsage(...args),
-  MAX_TRACES_PAGE_SIZE: 200,
-  traceLabellingMetadata: jest.requireActual("../../../lib/tracesApi")
-    .traceLabellingMetadata,
+  fetchHasTrace: (
+    accessToken: string,
+    agentId: string,
+    filter: { outputType?: string },
+  ) =>
+    filter.outputType === "tool_call"
+      ? fetchHasTraceForToolCalls(accessToken, agentId)
+      : filter.outputType === "response"
+        ? fetchHasTraceForReplies(accessToken, agentId)
+        : fetchHasTraceForFeedback(accessToken, agentId),
 }));
 
 // The agent's own evaluators decide whether the attach prompt has anything to
 // ask about, so they are driven from the test rather than the network.
 const fetchAgentEvaluators = jest.fn(
-  async () => [] as { uuid: string; description?: string }[],
+  async () =>
+    [] as { uuid: string; description?: string; evaluator_type?: string }[],
 );
-const addEvaluatorsToAgent = jest.fn(async () => ({}));
+const addEvaluatorsToAgent = jest.fn(async (..._args: unknown[]) => ({}));
+const saveEvaluatorTraceVariables = jest.fn();
 jest.mock("../../../lib/evaluatorApi", () => ({
   fetchAgentEvaluators: () => fetchAgentEvaluators(),
   fetchAllEvaluators: async () => [],
   addEvaluatorsToAgent: (...args: unknown[]) => addEvaluatorsToAgent(...args),
+  saveEvaluatorTraceVariables: (...args: unknown[]) =>
+    saveEvaluatorTraceVariables(...args),
 }));
 
 jest.mock("../../traces/ConversationsView", () => ({
-  ConversationsView: ({ labels }: { labels: string[] }) => (
-    <div data-testid="conversations-view">{labels.join(",")}</div>
+  ConversationsView: ({
+    labels,
+    ...rest
+  }: { labels: string[] } & Record<string, unknown>) => (
+    <div
+      data-testid="conversations-view"
+      data-props={Object.keys(rest).sort().join(",")}
+    >
+      {labels.join(",")}
+    </div>
   ),
 }));
 
@@ -75,28 +111,38 @@ jest.mock("../../../lib/reportError", () => ({
 // evaluators and continues.
 jest.mock("../../traces/TraceLabellingEvaluatorsDialog", () => ({
   TraceLabellingEvaluatorsDialog: ({
-    isOpen,
     agentUuid,
+    traces,
+    fromTrace,
     onChosen,
+    onEvaluatorSetUp,
   }: {
-    isOpen: boolean;
     agentUuid: string;
+    traces: { uuid: string; label: string }[];
+    fromTrace?: { uuid: string };
     onChosen: (evaluators: { uuid: string; name?: string }[]) => void;
-  }) =>
-    isOpen ? (
-      <div data-testid="labelling-evaluators">
-        <span data-testid="labelling-evaluators-agent">{agentUuid}</span>
-        <button
-          type="button"
-          onClick={() => onChosen([{ uuid: "ev-1", name: "Correctness" }])}
-        >
-          choose evaluators
-        </button>
-      </div>
-    ) : null,
+    onEvaluatorSetUp?: () => void;
+  }) => (
+    <div data-testid="labelling-evaluators">
+      <button type="button" onClick={() => onEvaluatorSetUp?.()}>
+        set up an evaluator for labelling
+      </button>
+      <span data-testid="labelling-evaluators-agent">{agentUuid}</span>
+      <span data-testid="labelling-evaluators-traces">
+        {JSON.stringify(traces)}
+      </span>
+      <span data-testid="labelling-evaluators-from">{fromTrace?.uuid}</span>
+      <button
+        type="button"
+        onClick={() => onChosen([{ uuid: "ev-1", name: "Correctness" }])}
+      >
+        choose evaluators
+      </button>
+    </div>
+    ),
 }));
-// The stub prints what the dialog was handed, so the mapping from traces to
-// labelling items is exercised rather than assumed.
+// The stub prints what the dialog was handed: the backend builds the items
+// from the trace ids.
 jest.mock("../../human-labelling/AddRunToLabellingTaskDialog", () => ({
   // The rule deciding what a trace can be labelled as is shared with this
   // tab, so it has to stay real; only the dialog itself is stood in for.
@@ -111,7 +157,7 @@ jest.mock("../../human-labelling/AddRunToLabellingTaskDialog", () => ({
     source: {
       type: string;
       agentUuid: string;
-      traces: { name: string; input: unknown[] | string; output: unknown }[];
+      traceIds: string[];
       evaluators?: { uuid: string }[];
       agentNature?: string;
     };
@@ -123,8 +169,8 @@ jest.mock("../../human-labelling/AddRunToLabellingTaskDialog", () => ({
         <span data-testid="labelling-source">{source.type}</span>
         <span data-testid="labelling-agent">{source.agentUuid}</span>
         <span data-testid="labelling-nature">{source.agentNature}</span>
-        <span data-testid="labelling-payload">
-          {JSON.stringify(source.traces)}
+        <span data-testid="labelling-trace-ids">
+          {source.traceIds.join(",")}
         </span>
         <span data-testid="labelling-evaluator-uuids">
           {(source.evaluators ?? []).map((e) => e.uuid).join(",")}
@@ -157,6 +203,32 @@ jest.mock("../../traces/TracesEmptyState", () => ({
 // The stubs print the props that carry the agent and the trace, so a test can
 // check the dialogs were opened for the right one instead of only that they
 // opened at all.
+const toolCallEvaluatorAdded = jest.fn();
+jest.mock("../../traces/AddToolCallEvaluatorButton", () => ({
+  AddToolCallEvaluatorButton: ({
+    onAdded,
+    onOpenChange,
+  }: {
+    onAdded: () => void;
+    onOpenChange?: (open: boolean) => void;
+  }) => (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          toolCallEvaluatorAdded();
+          onAdded();
+        }}
+      >
+        Add a tool call evaluator
+      </button>
+      <button type="button" onClick={() => onOpenChange?.(true)}>
+        Open the tool call picker
+      </button>
+    </>
+  ),
+}));
+
 jest.mock("../../traces/TraceDetailDialog", () => ({
   TraceDetailDialog: ({
     isOpen,
@@ -170,6 +242,13 @@ jest.mock("../../traces/TraceDetailDialog", () => ({
     onToggleSelected,
     selectedCount,
     evaluatorDescriptions,
+    ineligibleEvaluators,
+    addToolCallEvaluator,
+    scoringEvaluatorNames,
+    scoringEvaluatorUuids,
+    unconfiguredEvaluators,
+    onConfigureEvaluator,
+    keysPaused,
   }: {
     isOpen: boolean;
     traceUuid: string | null;
@@ -182,10 +261,29 @@ jest.mock("../../traces/TraceDetailDialog", () => ({
     onToggleSelected?: () => void;
     selectedCount?: number;
     evaluatorDescriptions?: Record<string, string>;
+    ineligibleEvaluators?: { name: string }[];
+    addToolCallEvaluator?: React.ReactNode;
+    scoringEvaluatorNames?: string[];
+    scoringEvaluatorUuids?: string[];
+    unconfiguredEvaluators?: { evaluator_uuid: string; name: string }[];
+    onConfigureEvaluator?: (uuid: string) => void;
+    keysPaused?: boolean;
   }) =>
     isOpen ? (
-      <div data-testid="trace-detail">
+      <div
+        data-testid="trace-detail"
+        data-keys-paused={String(!!keysPaused)}
+        data-can-score={String((scoringEvaluatorNames ?? []).length > 0)}
+        data-scoring-names={(scoringEvaluatorNames ?? []).join(",")}
+        data-scoring-uuids={(scoringEvaluatorUuids ?? []).join(",")}
+      >
         {traceUuid}
+        <div data-testid="trace-detail-add-tool-call">
+          {addToolCallEvaluator}
+        </div>
+        <span data-testid="trace-detail-ineligible">
+          {(ineligibleEvaluators ?? []).map((e) => e.name).join(",")}
+        </span>
         <span data-testid="trace-detail-descriptions">
           {Object.entries(evaluatorDescriptions ?? {})
             .map(([uuid, description]) => `${uuid}=${description}`)
@@ -199,6 +297,15 @@ jest.mock("../../traces/TraceDetailDialog", () => ({
           {isSelected ? "remove from selection" : "add to selection"}
         </button>
         <span data-testid="trace-detail-count">{selectedCount}</span>
+        {unconfiguredEvaluators?.map((e) => (
+          <button
+            key={e.evaluator_uuid}
+            type="button"
+            onClick={() => onConfigureEvaluator?.(e.evaluator_uuid)}
+          >
+            {`configure ${e.name}`}
+          </button>
+        ))}
         <span data-testid="trace-detail-position">
           {position ? `${position.index + 1} of ${position.total}` : ""}
         </span>
@@ -231,21 +338,32 @@ jest.mock("../../traces/ConvertTracesToTestsDialog", () => ({
     testType,
     selectAll,
     agentNature,
+    nameFrom,
+    traceLabels,
+    fromTrace,
     onConverted,
+    onEvaluatorSetUp,
   }: {
     isOpen: boolean;
+    onEvaluatorSetUp?: () => void;
+    nameFrom?: { comment?: string | null; userMessage?: string | null };
+    traceLabels?: Record<string, string>;
+    fromTrace?: { uuid: string };
     agentUuid: string;
     traceUuids: string[];
     testType: "response" | "tool_call" | "general";
     selectAll?: {
       agentId: string;
+      q?: string;
+      conversationId?: string | null;
       outputType?: string;
       labels?: string[];
       scores?: Record<string, string>;
+      createdBefore?: string | null;
     } | null;
     agentNature?: string;
     onConverted: (
-      result: { created: number; test_uuids: string[] },
+      result: { created: number; test_uuids: string[]; warnings?: string[] },
       evaluatorsUsed?: { uuid: string; name: string }[],
     ) => void;
   }) =>
@@ -254,6 +372,13 @@ jest.mock("../../traces/ConvertTracesToTestsDialog", () => ({
         <span data-testid="convert-agent">{agentUuid}</span>
         <span data-testid="convert-traces">{traceUuids.join(",")}</span>
         <span data-testid="convert-type">{testType}</span>
+        <span data-testid="convert-labels">
+          {JSON.stringify(traceLabels ?? null)}
+        </span>
+        <span data-testid="convert-from">{fromTrace?.uuid ?? "none"}</span>
+        <span data-testid="convert-name-from">
+          {JSON.stringify(nameFrom ?? null)}
+        </span>
         <span data-testid="convert-select-all">
           {selectAll
             ? `${selectAll.agentId}|${selectAll.outputType}|${(
@@ -264,7 +389,16 @@ jest.mock("../../traces/ConvertTracesToTestsDialog", () => ({
         <span data-testid="convert-select-all-scores">
           {JSON.stringify(selectAll?.scores ?? null)}
         </span>
+        <span data-testid="convert-select-all-search">
+          {`${selectAll?.q}|${selectAll?.conversationId}`}
+        </span>
+        <span data-testid="convert-select-all-before">
+          {selectAll?.createdBefore ?? "none"}
+        </span>
         <span data-testid="convert-nature">{agentNature}</span>
+        <button type="button" onClick={() => onEvaluatorSetUp?.()}>
+          set up an evaluator for tests
+        </button>
         <button
           type="button"
           onClick={() => onConverted({ created: 2, test_uuids: ["t1", "t2"] })}
@@ -280,6 +414,29 @@ jest.mock("../../traces/ConvertTracesToTestsDialog", () => ({
           }
         >
           finish adding with a new evaluator
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onConverted({ created: 2, test_uuids: ["t1", "t2"] }, [
+              { uuid: "ev-9", name: "Tone check" },
+              { uuid: "ev-8", name: "Warmth" },
+            ])
+          }
+        >
+          finish adding two with new evaluators
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onConverted({
+              created: 2,
+              test_uuids: ["t1", "t2"],
+              warnings: ["1 of 2 tests will not run"],
+            })
+          }
+        >
+          finish adding with a warning
         </button>
       </div>
     ) : null,
@@ -308,6 +465,19 @@ const trace = (over: Partial<TraceSummary> = {}): TraceSummary => ({
 
 const refetch = jest.fn();
 
+/** The filters the rows on screen came from: none, unless a test says so. */
+const loaded = (over: Record<string, unknown> = {}) => ({
+  agentId: "agent-1",
+  q: "",
+  outputType: "all",
+  labels: [],
+  scores: {},
+  conversationId: null,
+  source: "all",
+  feedback: "all",
+  ...over,
+});
+
 function tracesResult(
   items: TraceSummary[],
   over: Record<string, unknown> = {},
@@ -315,10 +485,7 @@ function tracesResult(
   return {
     items,
     total: items.length,
-    loadedQ: "",
-    loadedOutputType: "all",
-    loadedLabels: [],
-    loadedScores: {},
+    loadedFilters: loaded(),
     scoreAverages: [],
     offset: 0,
     setOffset: jest.fn(),
@@ -338,9 +505,18 @@ function tracesResult(
 // The tab is only ever rendered by the agent detail page, which passes both
 // callbacks: one to reload the Tests tab, one to open it.
 const onTestsCreated = jest.fn();
-const onViewTests = jest.fn();
 const onGoToEvaluators = jest.fn();
+const onGoToSettings = jest.fn();
 const setEnabled = jest.fn(async () => {});
+// One evaluator's passing verdict on a trace, as a list row carries it.
+const scored = (evaluator_uuid: string, name: string) => ({
+  evaluator_uuid,
+  name,
+  output_type: "binary" as const,
+  value: 1,
+  passed: true,
+});
+
 // Scoring off, with one evaluator able to score, unless a test says otherwise.
 const traceScoring = {
   enabled: false,
@@ -356,12 +532,13 @@ const traceScoring = {
   saveError: null,
   enableBlocked: false,
   cannotEnable: false,
+  refreshEligibility: jest.fn().mockResolvedValue(undefined),
 };
 const tabProps = {
   agentUuid: "agent-1",
   onTestsCreated,
-  onViewTests,
   onGoToEvaluators,
+  onGoToSettings,
   traceScoring,
 };
 
@@ -374,6 +551,10 @@ beforeEach(() => {
   mockUseTraces.mockReturnValue(tracesResult([trace()]));
   mockUseTraceLabels.mockReturnValue({ labels: [], refetch: refetchLabels });
   fetchAgentEvaluators.mockResolvedValue([]);
+  fetchHasTraceForFeedback.mockResolvedValue(false);
+  // The check for any tool-call trace answers "none" unless a test says so.
+  fetchHasTraceForToolCalls.mockResolvedValue(false);
+  fetchHasTraceForReplies.mockResolvedValue(false);
   // Read on every visit now, so every test needs an answer. Well inside both
   // limits, which is the ordinary case; the limit tests override it.
   fetchTraceUsage.mockResolvedValue({
@@ -382,6 +563,7 @@ beforeEach(() => {
     traces_scored: 12,
     max_scored_traces: 100,
   });
+  fetchChatLink.mockResolvedValue(chatLink(0, 200));
   // A test that opens a trace from the address replaces this, and
   // clearAllMocks leaves the replacement in place, so it is put back here.
   mockUseDialogUrlParam.mockImplementation(() => ({ setParam: jest.fn() }));
@@ -406,7 +588,13 @@ async function applyTraceFilter(
   },
 ) {
   await openTraceFilter(user);
-  if (output) await user.click(screen.getByRole("button", { name: output }));
+  if (output) {
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Filter traces by output" }),
+      ).getByRole("button", { name: output }),
+    );
+  }
   for (const label of labels) {
     await user.click(screen.getByRole("checkbox", { name: label }));
   }
@@ -432,10 +620,9 @@ const openTraceFilter = (user: ReturnType<typeof setupUser>) =>
  *  inside the scores section, since the evaluator's name is also on its card
  *  above the list and on its column heading. */
 const scoreChip = (name: string) =>
-  within(screen.getByText("Filter by scores").parentElement!).getByRole(
-    "button",
-    { name },
-  );
+  within(screen.getByText("Scores").parentElement!).getByRole("button", {
+    name,
+  });
 
 function lastTracesArgs() {
   return mockUseTraces.mock.calls[mockUseTraces.mock.calls.length - 1][0];
@@ -450,6 +637,17 @@ describe("TracesTabContent", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
 
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the chat link's daily count again when the list is refreshed", async () => {
+    refetch.mockResolvedValue(false);
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+    await waitFor(() => expect(fetchTraceUsage).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await waitFor(() => expect(fetchTraceUsage).toHaveBeenCalledTimes(2));
   });
 
   it("reads the labels again when the list is refreshed", async () => {
@@ -534,7 +732,9 @@ describe("TracesTabContent", () => {
     await user.click(screen.getByRole("button", { name: "Conversations" }));
 
     expect(screen.getByTestId("conversations-view")).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("Search traces")).not.toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText("Search traces"),
+    ).not.toBeInTheDocument();
     // The trace list is off screen, so it stops asking for new traces.
     expect(lastTracesArgs().poll).toBe(false);
     expect(new URLSearchParams(window.location.search).get("view")).toBe(
@@ -718,7 +918,48 @@ describe("TracesTabContent", () => {
       // logs. Waiting for something here to go wrong would mean never saying
       // it at all.
       render(<TracesTabContent {...tabProps} />);
-      expect(fetchTraceUsage).toHaveBeenCalled();
+      expect(fetchTraceUsage).toHaveBeenCalledWith("test-token");
+      expect(fetchChatLink).toHaveBeenCalledWith("test-token", "agent-1");
+    });
+
+    it("says the chat link reached its daily limit, and opens Settings to raise it", async () => {
+      fetchChatLink.mockResolvedValue(chatLink(1200, 1200));
+      const user = setupUser();
+      render(<TracesTabContent {...tabProps} />);
+      const line = await screen.findByText(
+        /Talking to this agent reached its limit of 1,200 replies today\./,
+      );
+      expect(line).toHaveTextContent("Click here to increase the limit.");
+      await user.click(
+        within(line).getByRole("button", { name: "Click here" }),
+      );
+      expect(onGoToSettings).toHaveBeenCalled();
+    });
+
+    it("warns at the agent's own limit, below the workspace maximum", async () => {
+      fetchChatLink.mockResolvedValue(chatLink(3, 3));
+      render(<TracesTabContent {...tabProps} />);
+      expect(
+        await screen.findByText(/reached its limit of 3 replies today/),
+      ).toBeInTheDocument();
+    });
+
+    it("says one reply, not one replies, when the daily limit is one", async () => {
+      fetchChatLink.mockResolvedValue(chatLink(1, 1));
+      render(<TracesTabContent {...tabProps} />);
+      expect(
+        await screen.findByText(/reached its limit of 1 reply today/),
+      ).toBeInTheDocument();
+    });
+
+    it("says nothing about the daily limit below the agent's own limit", async () => {
+      fetchChatLink.mockResolvedValue(chatLink(6, 7));
+      render(<TracesTabContent {...tabProps} />);
+      await waitFor(() => expect(fetchChatLink).toHaveBeenCalled());
+      await act(async () => {});
+      expect(
+        screen.queryByText(/Talking to this agent reached/),
+      ).not.toBeInTheDocument();
     });
 
     it("says nothing about a limit when no trace was refused for one", () => {
@@ -916,6 +1157,102 @@ describe("TracesTabContent", () => {
       ).toBeTruthy();
     });
 
+    it("shows no card for an evaluator taken off the agent", () => {
+      mockUseTraces.mockReturnValue(
+        tracesResult([trace()], {
+          scoreAverages: [
+            {
+              evaluator_uuid: "ev-1",
+              name: "Tone",
+              output_type: "binary",
+              traces_scored: 4,
+              average: 0.5,
+            },
+            {
+              evaluator_uuid: "ev-gone",
+              name: "Retired judge",
+              output_type: "binary",
+              traces_scored: 1,
+              average: 0,
+            },
+          ],
+        }),
+      );
+      render(<TracesTabContent {...tabProps} />);
+      expect(screen.getByText("50%")).toBeInTheDocument();
+      expect(screen.queryByText("Retired judge")).not.toBeInTheDocument();
+      expect(screen.queryByText("0%")).not.toBeInTheDocument();
+    });
+
+    it("shows no cards or score columns until it is known which evaluators are on the agent", () => {
+      mockUseTraces.mockReturnValue(
+        tracesResult(
+          [
+            trace({
+              latest_run_status: "completed",
+              results: [scored("ev-1", "Tone")],
+            }),
+          ],
+          {
+            scoreAverages: [
+              {
+                evaluator_uuid: "ev-1",
+                name: "Tone",
+                output_type: "binary",
+                traces_scored: 4,
+                average: 0.5,
+              },
+            ],
+          },
+        ),
+      );
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={{ ...traceScoring, eligibility: null }}
+        />,
+      );
+      expect(screen.queryByText("Production quality")).not.toBeInTheDocument();
+      expect(screen.queryByText("Tone")).not.toBeInTheDocument();
+    });
+
+    it("still shows the cards and score columns when the agent's evaluators could not be checked", () => {
+      mockUseTraces.mockReturnValue(
+        tracesResult(
+          [
+            trace({
+              latest_run_status: "completed",
+              results: [scored("ev-1", "Tone")],
+            }),
+          ],
+          {
+            scoreAverages: [
+              {
+                evaluator_uuid: "ev-1",
+                name: "Tone",
+                output_type: "binary",
+                traces_scored: 4,
+                average: 0.5,
+              },
+            ],
+          },
+        ),
+      );
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={{
+            ...traceScoring,
+            eligibility: null,
+            eligibilityError: "Could not check",
+          }}
+        />,
+      );
+      expect(screen.getByText("50%")).toBeInTheDocument();
+      // The card's name and the column heading.
+      expect(screen.getAllByText("Tone").length).toBeGreaterThanOrEqual(2);
+    });
+
     it("says the numbers cover the list below once it is narrowed", async () => {
       const averages = [
         {
@@ -1035,6 +1372,672 @@ describe("TracesTabContent", () => {
       expect(screen.getAllByText("Tone")).toHaveLength(2);
     });
 
+    it("does not blame the evaluators while scoring is off", () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={{
+            ...traceScoring,
+            enabled: false,
+            eligibility: {
+              eligible: [],
+              ineligible: [
+                {
+                  evaluator_uuid: "ev-1",
+                  name: "Correctness",
+                  reason: "declares_variables" as const,
+                },
+              ],
+            },
+          }}
+        />,
+      );
+      expect(
+        screen.queryByText(/None of the evaluators added to this agent have been configured/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows a dash where a column's evaluator does not judge that kind of trace", async () => {
+      fetchAgentEvaluators.mockResolvedValue([
+        { uuid: "ev-1", evaluator_type: "llm" },
+        { uuid: "ev-tc", evaluator_type: "tool-call" },
+      ]);
+      mockUseTraces.mockReturnValue(
+        tracesResult([
+          trace({ latest_run_status: "completed" }),
+          trace({
+            uuid: "trace-2",
+            input_preview: "Book a visit",
+            response_preview: "  ",
+            tool_call_count: 1,
+            latest_run_status: "completed",
+          }),
+        ]),
+      );
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={{
+            ...traceScoring,
+            enabled: true,
+            eligibility: {
+              eligible: [
+                { evaluator_uuid: "ev-1", name: "Tone" },
+                { evaluator_uuid: "ev-tc", name: "Tool call correctness" },
+              ],
+              ineligible: [],
+            },
+          }}
+        />,
+      );
+
+      // Desktop row and mobile card each: the reply row is waiting on Tone
+      // and has a dash for the tool-call column, and the tool-call row the
+      // other way round.
+      await waitFor(() => expect(screen.getAllByText("—")).toHaveLength(4));
+      expect(screen.getAllByText("Not scored yet")).toHaveLength(4);
+    });
+
+    it("leaves the evaluator cells empty until the agent's evaluators have loaded", async () => {
+      let finish: (
+        list: { uuid: string; evaluator_type?: string }[],
+      ) => void = () => {};
+      fetchAgentEvaluators.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      mockUseTraces.mockReturnValue(
+        tracesResult([trace({ latest_run_status: "completed" })]),
+      );
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={{ ...traceScoring, enabled: true }}
+        />,
+      );
+      expect(screen.getAllByText("Tone")).toHaveLength(2);
+      expect(screen.queryByText("Not scored yet")).not.toBeInTheDocument();
+
+      await act(async () => finish([{ uuid: "ev-1", evaluator_type: "llm" }]));
+      expect(screen.getAllByText("Not scored yet")).toHaveLength(2);
+    });
+
+    it("reads the evaluator kinds again when the tab comes back on screen", async () => {
+      fetchAgentEvaluators.mockResolvedValue([
+        { uuid: "ev-1", evaluator_type: "llm" },
+      ]);
+      mockUseTraces.mockReturnValue(
+        tracesResult([trace({ latest_run_status: "completed" })]),
+      );
+      const scoringOn = { ...traceScoring, enabled: true };
+      const { rerender } = render(
+        <TracesTabContent {...tabProps} traceScoring={scoringOn} />,
+      );
+      await waitFor(() =>
+        expect(screen.getAllByText("Not scored yet")).toHaveLength(2),
+      );
+
+      // On the Evaluators tab the tool-call evaluator is linked.
+      rerender(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={scoringOn}
+          isActive={false}
+        />,
+      );
+      fetchAgentEvaluators.mockResolvedValue([
+        { uuid: "ev-1", evaluator_type: "llm" },
+        { uuid: "ev-tc", evaluator_type: "tool-call" },
+      ]);
+      rerender(
+        <TracesTabContent
+          {...tabProps}
+          isActive
+          traceScoring={{
+            ...scoringOn,
+            eligibility: {
+              eligible: [
+                { evaluator_uuid: "ev-1", name: "Tone" },
+                { evaluator_uuid: "ev-tc", name: "Tool call correctness" },
+              ],
+              ineligible: [],
+            },
+          }}
+        />,
+      );
+
+      await waitFor(() => expect(screen.getAllByText("—")).toHaveLength(2));
+      expect(screen.getAllByText("Not scored yet")).toHaveLength(2);
+      expect(fetchAgentEvaluators).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves a newly linked evaluator's cells empty while its kind is read, and keeps the known ones", async () => {
+      fetchAgentEvaluators.mockResolvedValue([
+        { uuid: "ev-1", evaluator_type: "llm" },
+      ]);
+      mockUseTraces.mockReturnValue(
+        tracesResult([trace({ latest_run_status: "completed" })]),
+      );
+      const scoringOn = { ...traceScoring, enabled: true };
+      const { rerender } = render(
+        <TracesTabContent {...tabProps} traceScoring={scoringOn} />,
+      );
+      await waitFor(() =>
+        expect(screen.getAllByText("Not scored yet")).toHaveLength(2),
+      );
+
+      rerender(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={scoringOn}
+          isActive={false}
+        />,
+      );
+      let finish: (
+        list: { uuid: string; evaluator_type?: string }[],
+      ) => void = () => {};
+      fetchAgentEvaluators.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      rerender(
+        <TracesTabContent
+          {...tabProps}
+          isActive
+          traceScoring={{
+            ...scoringOn,
+            eligibility: {
+              eligible: [
+                { evaluator_uuid: "ev-1", name: "Tone" },
+                { evaluator_uuid: "ev-tc", name: "Tool call correctness" },
+              ],
+              ineligible: [],
+            },
+          }}
+        />,
+      );
+      await waitFor(() =>
+        expect(fetchAgentEvaluators).toHaveBeenCalledTimes(2),
+      );
+      expect(
+        screen.getAllByText("Tool call correctness").length,
+      ).toBeGreaterThan(0);
+      // Tone still reads as waiting; the new column says nothing yet.
+      expect(screen.getAllByText("Not scored yet")).toHaveLength(2);
+      expect(screen.queryByText("—")).not.toBeInTheDocument();
+
+      await act(async () =>
+        finish([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]),
+      );
+      expect(screen.getAllByText("—")).toHaveLength(2);
+      expect(screen.getAllByText("Not scored yet")).toHaveLength(2);
+    });
+
+    describe("the note about a missing tool call evaluator", () => {
+      const NOTE =
+        "This agent has no tool call evaluator, so its tool calls are not checked.";
+
+      it("shows when a stored trace only called a tool and no tool call evaluator is added, and goes once one is", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+        ]);
+        const onAgentDefaultsAttached = jest.fn();
+        const user = setupUser();
+        render(
+          <TracesTabContent
+            {...tabProps}
+            onAgentDefaultsAttached={onAgentDefaultsAttached}
+          />,
+        );
+
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+        expect(fetchHasTraceForToolCalls).toHaveBeenCalledWith(
+          "test-token",
+          "agent-1",
+        );
+
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        await user.click(
+          screen.getByRole("button", { name: "Add a tool call evaluator" }),
+        );
+
+        expect(toolCallEvaluatorAdded).toHaveBeenCalled();
+        await waitFor(() =>
+          expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument(),
+        );
+        expect(tabProps.traceScoring.refreshEligibility).toHaveBeenCalled();
+        expect(onAgentDefaultsAttached).toHaveBeenCalled();
+      });
+
+      it("stays while the evaluators are read again on returning to the tab", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+        ]);
+        const { rerender } = render(<TracesTabContent {...tabProps} />);
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+
+        rerender(<TracesTabContent {...tabProps} isActive={false} />);
+        fetchAgentEvaluators.mockReturnValue(new Promise(() => {}));
+        rerender(<TracesTabContent {...tabProps} isActive />);
+
+        await waitFor(() =>
+          expect(fetchAgentEvaluators).toHaveBeenCalledTimes(2),
+        );
+        expect(screen.getByText(new RegExp(NOTE))).toBeInTheDocument();
+      });
+
+      it("goes once the last tool-call trace is deleted", async () => {
+        const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
+        const realFetch = global.fetch;
+        process.env.NEXT_PUBLIC_BACKEND_URL = "https://api.test";
+        global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+        ]);
+        const user = setupUser();
+        render(<TracesTabContent {...tabProps} />);
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+
+        fetchHasTraceForToolCalls.mockResolvedValue(false);
+        await user.click(screen.getAllByLabelText("Delete trace")[0]);
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+
+        await waitFor(() =>
+          expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument(),
+        );
+        expect(handleDeleted).toHaveBeenCalled();
+        global.fetch = realFetch;
+        process.env.NEXT_PUBLIC_BACKEND_URL = backendUrl;
+      });
+
+      it("shows after Refresh finds a tool-call trace that is not on the page", async () => {
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+        ]);
+        const user = setupUser();
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+      });
+
+      it("shows for a tool-call trace on the page even before the check answers", async () => {
+        fetchHasTraceForToolCalls.mockReturnValue(new Promise(() => {}));
+        mockUseTraces.mockReturnValue(
+          tracesResult([trace({ response_preview: null, tool_call_count: 1 })]),
+        );
+        render(<TracesTabContent {...tabProps} />);
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+      });
+
+      it("stays away when the warning that nothing can score is already shown", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([]);
+        render(
+          <TracesTabContent
+            {...tabProps}
+            traceScoring={{
+              ...traceScoring,
+              enabled: true,
+              eligibility: { eligible: [], ineligible: [] },
+            }}
+          />,
+        );
+        expect(
+          await screen.findByRole("button", { name: "Evaluators tab" }),
+        ).toBeInTheDocument();
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("stays away when a tool call evaluator is already added", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("stays away while the agent's evaluators are loading", async () => {
+        fetchAgentEvaluators.mockReturnValue(new Promise(() => {}));
+        mockUseTraces.mockReturnValue(
+          tracesResult([trace({ response_preview: null, tool_call_count: 1 })]),
+        );
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("stays away when the agent's evaluators could not be read", async () => {
+        fetchAgentEvaluators.mockRejectedValue(new Error("down"));
+        mockUseTraces.mockReturnValue(
+          tracesResult([trace({ response_preview: null, tool_call_count: 1 })]),
+        );
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() => expect(reportError).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("turns the trace window's keys off while the picker is open", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+        ]);
+        const user = setupUser();
+        render(<TracesTabContent {...tabProps} />);
+        await screen.findByText(new RegExp(NOTE));
+        await user.click(
+          screen.getAllByText("When is the next vaccination?")[0],
+        );
+        expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+          "data-keys-paused",
+          "false",
+        );
+        await user.click(
+          within(screen.getByTestId("trace-detail-add-tool-call")).getByRole(
+            "button",
+            { name: "Open the tool call picker" },
+          ),
+        );
+        expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+          "data-keys-paused",
+          "true",
+        );
+      });
+
+      it("stays away when no trace only called a tool", async () => {
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("hands the trace window the same button while no tool call evaluator is added", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+        ]);
+        const user = setupUser();
+        render(<TracesTabContent {...tabProps} />);
+        await screen.findByText(new RegExp(NOTE));
+        await user.click(
+          screen.getAllByText("When is the next vaccination?")[0],
+        );
+        expect(
+          within(screen.getByTestId("trace-detail-add-tool-call")).getByRole(
+            "button",
+            { name: "Add a tool call evaluator" },
+          ),
+        ).toBeInTheDocument();
+      });
+
+      it("hands the trace window no button once a tool call evaluator is added", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        const user = setupUser();
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        await user.click(
+          screen.getAllByText("When is the next vaccination?")[0],
+        );
+        expect(
+          within(screen.getByTestId("trace-detail-add-tool-call")).queryByRole(
+            "button",
+            { name: "Add a tool call evaluator" },
+          ),
+        ).not.toBeInTheDocument();
+      });
+    });
+
+    describe("the note about only tool call evaluators", () => {
+      const NOTE =
+        "Only tool call evaluators can score this agent's traces, so its responses are not checked.";
+      const toolCallOnlyPage = () =>
+        mockUseTraces.mockReturnValue(
+          tracesResult([trace({ response_preview: null, tool_call_count: 1 })]),
+        );
+
+      const onlyToolCallScores = {
+        ...traceScoring,
+        eligibility: {
+          eligible: [
+            { evaluator_uuid: "ev-tc", evaluator_version_id: "v1", name: "TC" },
+          ],
+          ineligible: [],
+        },
+      };
+
+      it("shows when a stored trace has a reply and every evaluator is a tool call one, linking to the Evaluators tab", async () => {
+        toolCallOnlyPage();
+        fetchHasTraceForReplies.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        const user = setupUser();
+        render(
+          <TracesTabContent {...tabProps} traceScoring={onlyToolCallScores} />,
+        );
+
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+        expect(fetchHasTraceForReplies).toHaveBeenCalledWith(
+          "test-token",
+          "agent-1",
+        );
+        await user.click(
+          screen.getByRole("button", { name: "Evaluators tab" }),
+        );
+        expect(onGoToEvaluators).toHaveBeenCalled();
+      });
+
+      it("does not show when the agent also has an evaluator for replies", async () => {
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("does not show when no trace has a reply", async () => {
+        toolCallOnlyPage();
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent {...tabProps} traceScoring={onlyToolCallScores} />,
+        );
+        await waitFor(() => expect(fetchHasTraceForReplies).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("does not show for a trace on the page with neither a reply nor a tool call", async () => {
+        mockUseTraces.mockReturnValue(
+          tracesResult([trace({ response_preview: "  ", tool_call_count: 0 })]),
+        );
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent {...tabProps} traceScoring={onlyToolCallScores} />,
+        );
+        await waitFor(() => expect(fetchHasTraceForReplies).toHaveBeenCalled());
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("shows when the reply evaluator added to the agent cannot score traces", async () => {
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent
+            {...tabProps}
+            traceScoring={{
+              ...onlyToolCallScores,
+              eligibility: {
+                ...onlyToolCallScores.eligibility,
+                ineligible: [
+                  {
+                    evaluator_uuid: "ev-1",
+                    name: "Tone",
+                    reason: "declares_variables",
+                  },
+                ],
+              },
+            }}
+          />,
+        );
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+      });
+
+      it("does not show while the eligibility has not caught up with a newly linked reply evaluator", async () => {
+        fetchHasTraceForReplies.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent {...tabProps} traceScoring={onlyToolCallScores} />,
+        );
+        await waitFor(() => expect(fetchHasTraceForReplies).toHaveBeenCalled());
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("says outputs rather than responses on a general agent", async () => {
+        fetchHasTraceForReplies.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent
+            {...tabProps}
+            agentNature="general"
+            traceScoring={onlyToolCallScores}
+          />,
+        );
+        expect(
+          await screen.findByText(
+            /so its outputs are not checked\. Add an evaluator that checks outputs in the/,
+          ),
+        ).toBeInTheDocument();
+      });
+    });
+
+    describe("the note about a tool call evaluator that cannot score", () => {
+      const NOTE =
+        "No tool call evaluator on this agent can score traces, so its tool calls are not checked.";
+
+      it("shows when the tool call evaluator added to the agent cannot score traces", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent
+            {...tabProps}
+            traceScoring={{
+              ...traceScoring,
+              eligibility: {
+                ...traceScoring.eligibility,
+                ineligible: [
+                  {
+                    evaluator_uuid: "ev-tc",
+                    name: "Tool call correctness",
+                    reason: "declares_variables",
+                  },
+                ],
+              },
+            }}
+          />,
+        );
+        expect(await screen.findByText(new RegExp(NOTE))).toBeInTheDocument();
+        expect(
+          screen.queryByText(/has no tool call evaluator/),
+        ).not.toBeInTheDocument();
+      });
+
+      it("does not show when the tool call evaluator can score traces", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(
+          <TracesTabContent
+            {...tabProps}
+            traceScoring={{
+              ...traceScoring,
+              eligibility: {
+                eligible: [
+                  ...traceScoring.eligibility.eligible,
+                  {
+                    evaluator_uuid: "ev-tc",
+                    evaluator_version_id: "v2",
+                    name: "TC",
+                  },
+                ],
+                ineligible: [],
+              },
+            }}
+          />,
+        );
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+
+      it("does not show while the eligibility has not caught up with a newly linked tool call evaluator", async () => {
+        fetchHasTraceForToolCalls.mockResolvedValue(true);
+        fetchAgentEvaluators.mockResolvedValue([
+          { uuid: "ev-1", evaluator_type: "llm" },
+          { uuid: "ev-tc", evaluator_type: "tool-call" },
+        ]);
+        render(<TracesTabContent {...tabProps} />);
+        await waitFor(() =>
+          expect(fetchHasTraceForToolCalls).toHaveBeenCalled(),
+        );
+        await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+        expect(screen.queryByText(new RegExp(NOTE))).not.toBeInTheDocument();
+      });
+    });
+
     it("shows no evaluator columns when nothing can score and nothing has been scored", () => {
       render(
         <TracesTabContent
@@ -1048,19 +2051,14 @@ describe("TracesTabContent", () => {
       expect(screen.queryByText("Tone")).not.toBeInTheDocument();
     });
 
-    it("keeps a column for an evaluator that scored a trace but has since left the agent", () => {
+    it("drops the column of an evaluator taken off the agent, and keeps one for an evaluator still on it", () => {
       mockUseTraces.mockReturnValue(
         tracesResult([
           trace({
             latest_run_status: "completed",
             results: [
-              {
-                evaluator_uuid: "ev-gone",
-                name: "Retired judge",
-                output_type: "binary",
-                value: 1,
-                passed: true,
-              },
+              scored("ev-gone", "Retired judge"),
+              scored("ev-stuck", "Needs values"),
             ],
           }),
         ]),
@@ -1070,27 +2068,145 @@ describe("TracesTabContent", () => {
           {...tabProps}
           traceScoring={{
             ...traceScoring,
-            eligibility: { eligible: [], ineligible: [] },
+            eligibility: {
+              eligible: [],
+              ineligible: [
+                {
+                  evaluator_uuid: "ev-stuck",
+                  name: "Needs values",
+                  reason: "declares_variables",
+                },
+              ],
+            },
           }}
         />,
       );
-      expect(screen.getAllByText("Retired judge").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Retired judge")).not.toBeInTheDocument();
+      expect(screen.getAllByText("Needs values").length).toBeGreaterThan(0);
     });
 
-    it("says nothing is being scored when no evaluator can, and points at the Evaluators tab", async () => {
+    const blockedBy = (...reasons: string[]) => ({
+      ...traceScoring,
+      enabled: true,
+      eligibility: {
+        eligible: [],
+        ineligible: reasons.map((reason, i) => ({
+          evaluator_uuid: `ev-${i}`,
+          name: `Evaluator ${i}`,
+          reason: reason as "declares_variables",
+        })),
+      },
+    });
+    const configureNow = () =>
+      screen.getByRole("button", { name: "Configure now" });
+
+    it("says plainly what is wrong and offers the button when every evaluator needs values", async () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={blockedBy("declares_variables")}
+        />,
+      );
+      expect(
+        screen.getByText(
+          "None of the evaluators added to this agent have been configured for traces.",
+        ),
+      ).toBeInTheDocument();
+      expect(configureNow()).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Evaluators tab" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the link and adds the button when only some evaluators need values", async () => {
       const user = setupUser();
       render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={blockedBy("declares_variables", "no_live_version")}
+        />,
+      );
+      expect(configureNow()).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Evaluators tab" }));
+      expect(onGoToEvaluators).toHaveBeenCalled();
+    });
+
+    it("has no button when no evaluator needs values", () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={blockedBy("no_live_version")}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Evaluators tab" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Configure now" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the dialog open when the first save ends the warning", async () => {
+      const user = setupUser();
+      const needsValues = (uuid: string, name: string) => ({
+        uuid,
+        name,
+        description: "",
+        evaluator_type: "llm",
+        live_version: { variables: [{ name: "reply" }] },
+      });
+      fetchAgentEvaluators.mockResolvedValue([
+        needsValues("ev-1", "Alpha"),
+        needsValues("ev-2", "Bravo"),
+      ]);
+      const onAgentDefaultsAttached = jest.fn();
+      const { rerender } = render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={blockedBy("declares_variables", "declares_variables")}
+          onAgentDefaultsAttached={onAgentDefaultsAttached}
+        />,
+      );
+      await user.click(configureNow());
+      await screen.findByRole("heading", { name: "Configure Alpha for traces" });
+      await waitFor(() =>
+        expect(fetchTraces).toHaveBeenCalledWith("test-token", {
+          limit: 20,
+          offset: 0,
+          agentId: "agent-1",
+        }),
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "Source for reply" }),
+      );
+      await user.click(screen.getByRole("option", { name: /^Conversation(?! ID)/ }));
+      await user.click(screen.getByRole("button", { name: "Save and next" }));
+      await waitFor(() =>
+        expect(saveEvaluatorTraceVariables).toHaveBeenCalledWith(
+          "agent-1",
+          "ev-1",
+          { reply: "input" },
+          "test-token",
+        ),
+      );
+      expect(traceScoring.refreshEligibility).toHaveBeenCalled();
+      // The Evaluators tab reloads, so its warning goes too.
+      expect(onAgentDefaultsAttached).toHaveBeenCalled();
+
+      // One evaluator can score now, so the banner goes away.
+      rerender(
         <TracesTabContent
           {...tabProps}
           traceScoring={{
             ...traceScoring,
             enabled: true,
             eligibility: {
-              eligible: [],
+              eligible: [{ evaluator_uuid: "ev-1", name: "Alpha" }],
               ineligible: [
                 {
                   evaluator_uuid: "ev-2",
-                  name: "Correctness",
+                  name: "Bravo",
                   reason: "declares_variables" as const,
                 },
               ],
@@ -1098,12 +2214,122 @@ describe("TracesTabContent", () => {
           }}
         />,
       );
-      // The sentence and the link share one line, so read the whole line.
+
       expect(
-        screen.getByRole("button", { name: "Evaluators tab" }).parentElement,
-      ).toHaveTextContent(/Every evaluator added to this agent uses variables/);
-      await user.click(screen.getByRole("button", { name: "Evaluators tab" }));
-      expect(onGoToEvaluators).toHaveBeenCalled();
+        screen.queryByRole("button", { name: "Configure now" }),
+      ).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("heading", { name: "Configure Bravo for traces" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("the note above the setup steps", () => {
+    const empty = tracesResult([]);
+    const noteFor = (reasons: string[], enabled = true) => ({
+      ...traceScoring,
+      enabled,
+      eligibility: {
+        eligible: [],
+        ineligible: reasons.map((reason, i) => ({
+          evaluator_uuid: `ev-${i}`,
+          name: `Evaluator ${i}`,
+          reason: reason as "declares_variables",
+        })),
+      },
+    });
+
+    beforeEach(() => {
+      mockUseTraces.mockReturnValue(empty);
+    });
+
+    it("counts the evaluators that need values", () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={noteFor([
+            "declares_variables",
+            "declares_variables",
+            "no_live_version",
+          ])}
+        />,
+      );
+      expect(
+        screen.getByText(
+          "2 evaluators have not been configured for traces",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Configure now" }),
+      ).toBeInTheDocument();
+    });
+
+    it("says it in the singular for one", () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={noteFor(["declares_variables"])}
+        />,
+      );
+      expect(
+        screen.getByText(
+          "1 evaluator has not been configured for traces",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("is absent while scoring is off", () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={noteFor(["declares_variables"], false)}
+        />,
+      );
+      expect(screen.queryByText(/has not been configured for traces/)).not.toBeInTheDocument();
+    });
+
+    it("is absent when nothing is missing values", () => {
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={noteFor(["no_live_version"])}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Configure now" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("opens the dialog even when the list then fails to load", async () => {
+      const user = setupUser();
+      fetchAgentEvaluators.mockResolvedValue([
+        {
+          uuid: "ev-1",
+          name: "Alpha",
+          evaluator_type: "llm",
+          live_version: { variables: [{ name: "reply" }] },
+        } as never,
+      ]);
+      mockUseTraces.mockReturnValue(empty);
+      const { rerender } = render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={noteFor(["declares_variables"])}
+        />,
+      );
+      mockUseTraces.mockReturnValue({ ...empty, error: "Could not load" });
+      rerender(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={noteFor(["declares_variables"])}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Configure now" }));
+
+      expect(
+        await screen.findByRole("heading", { name: "Configure for traces" }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -1233,6 +2459,330 @@ describe("TracesTabContent", () => {
     );
   });
 
+  it("stops at the moment the reader asked for every trace", async () => {
+    mockUseTraces.mockReturnValue(
+      tracesResult([trace({ uuid: "trace-1" })], { total: 4, hasNext: true }),
+    );
+    (fetchTraces as jest.Mock).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 1,
+      offset: 0,
+    });
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+    const before = new Date().toISOString();
+
+    await user.click(screen.getByLabelText("Select all traces"));
+    await user.click(screen.getByText("Select all 4 traces"));
+    await user.click(screen.getByText("Add to tests (4)"));
+
+    const chosenAt = (await screen.findByTestId("convert-select-all-before"))
+      .textContent as string;
+    expect(chosenAt >= before).toBe(true);
+    expect(chosenAt <= new Date().toISOString()).toBe(true);
+    // The counts that decide the kind of test stop at the same moment.
+    expect(fetchTraces).toHaveBeenCalledWith(
+      "test-token",
+      expect.objectContaining({ createdBefore: chosenAt }),
+    );
+  });
+
+  it("takes the search and the conversation into a whole matching list, and counts within them", async () => {
+    window.history.replaceState(null, "", "/?conversation=conv-9");
+    mockUseTraces.mockReturnValue(
+      tracesResult([trace({ uuid: "trace-1" })], { total: 4, hasNext: true }),
+    );
+    (fetchTraces as jest.Mock).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 1,
+      offset: 0,
+    });
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.type(screen.getByPlaceholderText("Search traces"), "polio");
+    await waitFor(() => expect(lastTracesArgs().q).toBe("polio"));
+    await user.click(screen.getByLabelText("Select all traces"));
+    await user.click(screen.getByText(/Select all 4 traces/));
+    await user.click(screen.getByText("Add to tests (4)"));
+
+    expect(
+      await screen.findByTestId("convert-select-all-search"),
+    ).toHaveTextContent("polio|conv-9");
+    expect(fetchTraces).toHaveBeenCalledWith(
+      "test-token",
+      expect.objectContaining({ q: "polio", conversationId: "conv-9" }),
+    );
+  });
+
+  it("keeps the selection when every trace is chosen, without changing what the list asks for", async () => {
+    mockUseTraces.mockReturnValue(
+      tracesResult([trace({ uuid: "trace-1" })], { total: 4, hasNext: true }),
+    );
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getByLabelText("Select all traces"));
+    const before = lastTracesArgs();
+    await user.click(screen.getByText("Select all 4 traces"));
+
+    // Still chosen once the time of choosing is set. If that time reached the
+    // list's filters, setting it would clear the choice it belongs to.
+    expect(screen.getByText("Add to tests (4)")).toBeInTheDocument();
+    expect(screen.getByText("Delete selected (4)")).toBeInTheDocument();
+    expect(lastTracesArgs()).toEqual(before);
+    expect(lastTracesArgs()).not.toHaveProperty("createdBefore");
+  });
+
+  it("names the picked traces by what the user said, and sets up from the first", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(screen.getByText("Add to tests (1)"));
+    expect(
+      JSON.parse(screen.getByTestId("convert-labels").textContent!),
+    ).toEqual({ "trace-1": "When is the next vaccination?" });
+    expect(screen.getByTestId("convert-from")).toHaveTextContent("trace-1");
+  });
+
+  it.each([
+    ["Add to tests (1)", "set up an evaluator for tests"],
+    ["Submit for labelling (1)", "set up an evaluator for labelling"],
+  ])(
+    "reads the scoring state again after an evaluator is set up from %s",
+    async (open, setUp) => {
+      const user = setupUser();
+      const onAgentDefaultsAttached = jest.fn();
+      render(
+        <TracesTabContent
+          {...tabProps}
+          onAgentDefaultsAttached={onAgentDefaultsAttached}
+        />,
+      );
+      await user.click(screen.getAllByLabelText("Select trace")[0]);
+      await user.click(screen.getByText(open));
+      await user.click(screen.getByText(setUp));
+
+      expect(traceScoring.refreshEligibility).toHaveBeenCalledTimes(1);
+      expect(onAgentDefaultsAttached).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("names one trace's test from its message when it has no comment", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(screen.getByText("Add to tests (1)"));
+    expect(
+      JSON.parse(screen.getByTestId("convert-name-from").textContent!),
+    ).toEqual({ userMessage: "When is the next vaccination?" });
+  });
+
+  it("names a trace with no question by its id in the evaluator windows", async () => {
+    const user = setupUser();
+    mockUseTraces.mockReturnValue(
+      tracesResult([trace({ input_preview: null })]),
+    );
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(screen.getByText("Add to tests (1)"));
+    expect(
+      JSON.parse(screen.getByTestId("convert-labels").textContent!),
+    ).toEqual({ "trace-1": "trace-1" });
+  });
+
+  it("hands over the comment left with a trace's feedback", async () => {
+    const user = setupUser();
+    mockUseTraces.mockReturnValue(
+      tracesResult([
+        trace({
+          feedback: {
+            is_correct: false,
+            comment: "Skipped rotavirus",
+            at: "2026-11-26",
+          },
+        }),
+        trace({ uuid: "trace-2", message_id: null, input_preview: "Second" }),
+      ]),
+    );
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(screen.getByText("Add to tests (1)"));
+    expect(
+      JSON.parse(screen.getByTestId("convert-name-from").textContent!),
+    ).toEqual({
+      comment: "Skipped rotavirus",
+      userMessage: "When is the next vaccination?",
+    });
+  });
+
+  it("keeps the ticks when Apply is pressed with nothing changed", async () => {
+    window.history.replaceState(null, "", "/?score=ev-1%3Afailed");
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await openTraceFilter(user);
+    await user.click(screen.getByRole("button", { name: /^Apply/ }));
+
+    expect(screen.getByText("Add to tests (1)")).toBeInTheDocument();
+  });
+
+  it("keeps the ticks when Back lands on the same filters", async () => {
+    window.history.replaceState(null, "", "/?label=vip&score=ev-1%3Afailed");
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(screen.getByText("Add to tests (1)")).toBeInTheDocument();
+  });
+
+  it("drops the ticks when Back lands on different filters", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    window.history.replaceState(null, "", "/?label=vip");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    expect(screen.queryByText("Add to tests (1)")).not.toBeInTheDocument();
+  });
+
+  it("drops the ticks when the agent changes", async () => {
+    const user = setupUser();
+    const { rerender } = render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    rerender(<TracesTabContent {...tabProps} agentUuid="agent-2" />);
+
+    expect(screen.queryByText("Add to tests (1)")).not.toBeInTheDocument();
+  });
+
+  it("hands the conversations only what they can filter by, and leaves the rest in the address", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?view=conversations&score=ev-1%3Afailed&conversation=conv-9",
+    );
+    render(<TracesTabContent {...tabProps} />);
+
+    const props = screen.getByTestId("conversations-view").dataset.props;
+    expect(props).not.toContain("scores");
+    expect(props).not.toContain("conversationId");
+    expect(props).toContain("source");
+    expect(props).toContain("feedback");
+    const address = new URLSearchParams(window.location.search);
+    expect(address.get("score")).toBe("ev-1:failed");
+    expect(address.get("conversation")).toBe("conv-9");
+  });
+
+  it("offers the user feedback filter once any of the agent's traces carries feedback", async () => {
+    fetchHasTraceForFeedback.mockResolvedValue(true);
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+    await waitFor(() =>
+      expect(fetchHasTraceForFeedback).toHaveBeenCalledWith(
+        "test-token",
+        "agent-1",
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Filter traces" }));
+
+    expect(await screen.findByText("User feedback")).toBeInTheDocument();
+  });
+
+  it("leaves the user feedback filter out while no trace carries feedback", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+    await waitFor(() => expect(fetchHasTraceForFeedback).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: "Filter traces" }));
+
+    expect(screen.getByText("Agent output")).toBeInTheDocument();
+    expect(screen.queryByText("User feedback")).not.toBeInTheDocument();
+  });
+
+  it("offers the user feedback filter when a row on the page carries feedback", async () => {
+    mockUseTraces.mockReturnValue(
+      tracesResult([
+        trace({
+          feedback: { is_correct: true, comment: null, at: "2026-07-20" },
+        }),
+      ]),
+    );
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getByRole("button", { name: "Filter traces" }));
+
+    expect(screen.getByText("User feedback")).toBeInTheDocument();
+  });
+
+  it("hands the conversations whether any trace carries feedback", async () => {
+    fetchHasTraceForFeedback.mockResolvedValue(true);
+    window.history.replaceState(null, "", "/?view=conversations");
+    render(<TracesTabContent {...tabProps} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("conversations-view").dataset.props).toContain(
+        "hasFeedback",
+      ),
+    );
+  });
+
+  it("keeps the ticks when the list is sorted", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(
+      screen.getByRole("button", { name: /^Sort traces by Tone/ }),
+    );
+
+    await waitFor(() => expect(lastTracesArgs().sortByEvaluator).toBe("ev-1"));
+    expect(screen.getByText("Add to tests (1)")).toBeInTheDocument();
+  });
+
+  it("drops the ticked traces when the output kind changes", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    expect(screen.getByText("Add to tests (1)")).toBeInTheDocument();
+
+    await applyTraceFilter(user, { output: "Response" });
+
+    expect(screen.queryByText("Add to tests (1)")).not.toBeInTheDocument();
+  });
+
+  it("drops the ticked traces when a conversation is picked", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    expect(screen.getByText("Add to tests (1)")).toBeInTheDocument();
+
+    await openTraceFilter(user);
+    await user.click(screen.getByRole("button", { name: "Conversation ID" }));
+    await user.click(screen.getByRole("option", { name: "conv-9" }));
+    await user.click(screen.getByRole("button", { name: /^Apply/ }));
+
+    expect(screen.queryByText("Add to tests (1)")).not.toBeInTheDocument();
+  });
+
   it("drops the ticked traces when a label is picked", async () => {
     mockUseTraceLabels.mockReturnValue({
       labels: ["production"],
@@ -1260,7 +2810,7 @@ describe("TracesTabContent", () => {
       refetch: refetchLabels,
     });
     // Nothing carries the label, and the rows for it have not arrived yet, so
-    // `loadedLabels` is still empty: exactly the moment after the pick.
+    // `loadedFilters.labels` is still empty: exactly the moment after the pick.
     mockUseTraces.mockImplementation((args: { labels: string[] }) =>
       args.labels.length > 0
         ? tracesResult([], { total: 0 })
@@ -1328,7 +2878,7 @@ describe("TracesTabContent", () => {
       refetch: refetchLabels,
     });
     mockUseTraces.mockReturnValue(
-      tracesResult([], { loadedLabels: ["production"] }),
+      tracesResult([], { loadedFilters: loaded({ labels: ["production"] }) }),
     );
     render(<TracesTabContent {...tabProps} />);
 
@@ -1349,7 +2899,7 @@ describe("TracesTabContent", () => {
             tool_call_count: 1,
           }),
         ],
-        { loadedOutputType: "tool_call", total: 1 },
+        { loadedFilters: loaded({ outputType: "tool_call" }), total: 1 },
       ),
     );
     render(<TracesTabContent {...tabProps} />);
@@ -1396,7 +2946,7 @@ describe("TracesTabContent", () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "The selected traces contains a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.",
+        "The selected traces contain a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.",
       ),
     );
     expect(screen.queryByTestId("convert-dialog")).not.toBeInTheDocument();
@@ -1518,7 +3068,7 @@ describe("TracesTabContent", () => {
     render(<TracesTabContent {...tabProps} />);
 
     mockUseTraces.mockReturnValue(
-      tracesResult([], { loadedOutputType: "tool_call" }),
+      tracesResult([], { loadedFilters: loaded({ outputType: "tool_call" }) }),
     );
     await applyTraceFilter(user, { output: "Tool call" });
 
@@ -1535,7 +3085,9 @@ describe("TracesTabContent", () => {
     render(<TracesTabContent {...tabProps} />);
 
     mockUseTraces.mockReturnValue(
-      tracesResult([], { loadedQ: "polio", loadedOutputType: "tool_call" }),
+      tracesResult([], {
+        loadedFilters: loaded({ q: "polio", outputType: "tool_call" }),
+      }),
     );
     await applyTraceFilter(user, { output: "Tool call" });
     await user.type(screen.getByPlaceholderText("Search traces"), "polio");
@@ -1552,7 +3104,7 @@ describe("TracesTabContent", () => {
     render(<TracesTabContent {...tabProps} />);
 
     mockUseTraces.mockReturnValue(
-      tracesResult([], { loadedOutputType: "tool_call" }),
+      tracesResult([], { loadedFilters: loaded({ outputType: "tool_call" }) }),
     );
     await applyTraceFilter(user, { output: "Tool call" });
     await waitFor(() =>
@@ -1572,7 +3124,9 @@ describe("TracesTabContent", () => {
     const user = setupUser();
     render(<TracesTabContent {...tabProps} />);
 
-    mockUseTraces.mockReturnValue(tracesResult([], { loadedQ: "polio" }));
+    mockUseTraces.mockReturnValue(
+      tracesResult([], { loadedFilters: loaded({ q: "polio" }) }),
+    );
     await user.type(screen.getByPlaceholderText("Search traces"), "polio");
 
     await waitFor(() =>
@@ -1590,7 +3144,9 @@ describe("TracesTabContent", () => {
     render(<TracesTabContent {...tabProps} />);
 
     // The search found nothing, so the rows on screen belong to "polio".
-    mockUseTraces.mockReturnValue(tracesResult([], { loadedQ: "polio" }));
+    mockUseTraces.mockReturnValue(
+      tracesResult([], { loadedFilters: loaded({ q: "polio" }) }),
+    );
     const box = screen.getByPlaceholderText("Search traces");
     await user.type(box, "polio");
     await waitFor(() =>
@@ -1604,28 +3160,6 @@ describe("TracesTabContent", () => {
     await waitFor(() => expect(lastTracesArgs().q).toBe(""));
 
     expect(screen.queryByTestId("traces-empty-state")).not.toBeInTheDocument();
-  });
-
-  it("keeps the wait on screen when a search empties the list mid-load", async () => {
-    const user = setupUser();
-    fetchTrace.mockReturnValue(new Promise(() => {}));
-    render(<TracesTabContent {...tabProps} />);
-
-    await user.click(screen.getAllByLabelText("Select trace")[0]);
-    await user.click(screen.getByText("Submit for labelling (1)"));
-    await user.click(screen.getByText("choose evaluators"));
-    expect(screen.getByText("Loading traces...")).toBeInTheDocument();
-
-    // A search lands while the traces are still loading and matches nothing.
-    mockUseTraces.mockReturnValue(tracesResult([], { loadedQ: "polio" }));
-    await user.type(screen.getByPlaceholderText("Search traces"), "polio");
-
-    await waitFor(() =>
-      expect(
-        screen.getByText("No traces match your search"),
-      ).toBeInTheDocument(),
-    );
-    expect(screen.getByText("Loading traces...")).toBeInTheDocument();
   });
 
   it("does not blame a failed load on the search", () => {
@@ -1860,13 +3394,25 @@ describe("TracesTabContent", () => {
     await user.click(screen.getByText("Add to tests (1)"));
     await user.click(screen.getByText("finish adding"));
 
-    // Two uuids came back, so the message says two. The ticks stay on, so the
+    // Two uuids came back, so the window says two. The ticks stay on, so the
     // same traces can be sent for labelling without picking them again.
-    expect(toast.success).toHaveBeenCalledWith(
-      "Created 2 tests",
-      expect.anything(),
-    );
+    expect(
+      screen.getByText("2 traces were added to the agent's tests"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Add to tests (1)")).toBeInTheDocument();
+  });
+
+  it("keeps a warning from adding tests on screen until it is closed", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(screen.getByText("Add to tests (1)"));
+    await user.click(screen.getByText("finish adding with a warning"));
+
+    expect(toast.warning).toHaveBeenCalledWith("1 of 2 tests will not run", {
+      duration: Infinity,
+    });
   });
 
   it("offers to attach an evaluator the agent does not have after adding tests", async () => {
@@ -1882,6 +3428,16 @@ describe("TracesTabContent", () => {
     await user.click(screen.getAllByLabelText("Select trace")[0]);
     await user.click(screen.getByText("Add to tests (1)"));
     await user.click(screen.getByText("finish adding with a new evaluator"));
+    // The offer waits until the window saying the test was added is closed.
+    expect(
+      screen.queryByText("Attach this evaluator to the agent?"),
+    ).not.toBeInTheDocument();
+    const viewTest = screen.getByRole("link", { name: /View test/ });
+    expect(viewTest).toHaveAttribute(
+      "href",
+      "/org-1/agents/agent-1?tab=tests&testId=t1",
+    );
+    await user.click(screen.getByRole("button", { name: "Close" }));
 
     expect(
       await screen.findByText("Attach this evaluator to the agent?"),
@@ -1908,6 +3464,22 @@ describe("TracesTabContent", () => {
     );
   });
 
+  it("offers to attach evaluators in the plural after adding two tests", async () => {
+    const user = setupUser();
+    render(<TracesTabContent {...tabProps} />);
+
+    await user.click(screen.getAllByLabelText("Select trace")[0]);
+    await user.click(screen.getByText("Add to tests (1)"));
+    await user.click(screen.getByText("finish adding two with new evaluators"));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    expect(
+      await screen.findByText(
+        /The tests you just added use evaluators that are/,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("does not offer to attach an evaluator the agent already has", async () => {
     const user = setupUser();
     fetchAgentEvaluators.mockResolvedValue([{ uuid: "ev-9" }]);
@@ -1923,7 +3495,7 @@ describe("TracesTabContent", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("reloads the Tests tab and sends View tests there", async () => {
+  it("reloads the Tests tab and links View tests to it", async () => {
     const user = setupUser();
     render(<TracesTabContent {...tabProps} />);
 
@@ -1932,10 +3504,10 @@ describe("TracesTabContent", () => {
     await user.click(screen.getByText("finish adding"));
 
     expect(onTestsCreated).toHaveBeenCalledTimes(1);
-    const options = (toast.success as jest.Mock).mock.calls[0][1];
-    expect(options.action.label).toBe("View tests");
-    options.action.onClick();
-    expect(onViewTests).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("link", { name: /View tests/ })).toHaveAttribute(
+      "href",
+      "/org-1/agents/agent-1?tab=tests",
+    );
   });
 
   it("opens the add dialog with response type when a selected trace has a response", async () => {
@@ -1999,7 +3571,7 @@ describe("TracesTabContent", () => {
     await user.click(screen.getByText("Add to tests (2)"));
 
     expect(toast.error).toHaveBeenCalledWith(
-      "The selected traces contains a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.",
+      "The selected traces contain a mix of responses and tool calls. Select all traces having the same type of output at a time to add them as a group.",
     );
     expect(screen.queryByTestId("convert-dialog")).not.toBeInTheDocument();
   });
@@ -2022,29 +3594,6 @@ describe("TracesTabContent", () => {
   });
 
   describe("submitting traces for labelling", () => {
-    const detail = (over: Record<string, unknown> = {}) => ({
-      uuid: "trace-1",
-      message_id: "msg-001",
-      input: [{ role: "user", content: "When is the next vaccination?" }],
-      output: { response: "At 14 weeks.", tool_calls: null },
-      ...over,
-    });
-
-    beforeEach(() => {
-      fetchTrace.mockImplementation(async (_token: string, uuid: string) =>
-        detail(
-          uuid === "trace-2"
-            ? { uuid, message_id: null }
-            : {
-                uuid,
-                conversation_id: "conv-1",
-                labels: ["prod", "hindi"],
-                metadata: [{ key: "locale", value: "hi-IN" }],
-              },
-        ),
-      );
-    });
-
     it("offers the labelling action only once a trace is selected", async () => {
       const user = setupUser();
       render(<TracesTabContent {...tabProps} />);
@@ -2058,21 +3607,35 @@ describe("TracesTabContent", () => {
       expect(screen.getByText("Submit for labelling (1)")).toBeInTheDocument();
     });
 
-    it("sends a general agent's trace as plain text, not as turns", async () => {
+    it("hands the picked traces to the evaluator step, then their ids to the task", async () => {
       const user = setupUser();
-      fetchTrace.mockImplementation(async (_token: string, uuid: string) =>
-        detail({ uuid, input: "When is the next vaccination?" }),
+      render(<TracesTabContent {...tabProps} />);
+
+      await user.click(screen.getAllByLabelText("Select trace")[0]);
+      await user.click(screen.getByText("Submit for labelling (1)"));
+      expect(
+        JSON.parse(
+          screen.getByTestId("labelling-evaluators-traces").textContent!,
+        ),
+      ).toEqual([{ uuid: "trace-1", label: "When is the next vaccination?" }]);
+      expect(screen.getByTestId("labelling-evaluators-from")).toHaveTextContent(
+        "trace-1",
       );
+      await user.click(screen.getByText("choose evaluators"));
+
+      expect(screen.getByTestId("labelling-trace-ids").textContent).toBe(
+        "trace-1",
+      );
+    });
+
+    it("tells the task a general agent's traces are plain text", async () => {
+      const user = setupUser();
       render(<TracesTabContent {...tabProps} agentNature="general" />);
 
       await user.click(screen.getAllByLabelText("Select trace")[0]);
       await user.click(screen.getByText("Submit for labelling (1)"));
       await user.click(screen.getByText("choose evaluators"));
 
-      const payload = await screen.findByTestId("labelling-payload");
-      expect(JSON.parse(payload.textContent ?? "[]")[0].input).toBe(
-        "When is the next vaccination?",
-      );
       expect(screen.getByTestId("labelling-nature")).toHaveTextContent(
         "general",
       );
@@ -2083,15 +3646,6 @@ describe("TracesTabContent", () => {
       mockUseTraces.mockReturnValue(
         tracesResult([trace({ response_preview: null, tool_call_count: 1 })]),
       );
-      fetchTrace.mockImplementation(async (_token: string, uuid: string) =>
-        detail({
-          uuid,
-          output: {
-            response: null,
-            tool_calls: [{ tool: "lookup", arguments: { q: "x" } }],
-          },
-        }),
-      );
       render(<TracesTabContent {...tabProps} />);
 
       await user.click(screen.getAllByLabelText("Select trace")[0]);
@@ -2100,13 +3654,9 @@ describe("TracesTabContent", () => {
       // No evaluator step for a tool-call task, and no error.
       expect(screen.queryByTestId("labelling-evaluators")).toBeNull();
       expect(toast.error).not.toHaveBeenCalled();
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
-      expect(fetchTrace).toHaveBeenCalledWith("test-token", "trace-1");
-      // The tool call is carried through, and no evaluators are attached.
-      expect(screen.getByTestId("labelling-payload")).toHaveTextContent(
-        "lookup",
+      // The trace goes through, and no evaluators are attached.
+      expect(screen.getByTestId("labelling-trace-ids").textContent).toBe(
+        "trace-1",
       );
       expect(screen.getByTestId("labelling-evaluator-uuids").textContent).toBe(
         "",
@@ -2132,13 +3682,17 @@ describe("TracesTabContent", () => {
       // Both can be labelled, so neither is dropped and the count is 2. The
       // evaluator step still runs, because the reply needs a judge picked.
       await user.click(screen.getByText("Submit for labelling (2)"));
+      // Only the reply carries evaluator values, so only it is read for them.
+      expect(
+        JSON.parse(
+          screen.getByTestId("labelling-evaluators-traces").textContent!,
+        ).map((t: { uuid: string }) => t.uuid),
+      ).toEqual(["trace-1"]);
       await user.click(screen.getByText("choose evaluators"));
 
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
+      expect(screen.getByTestId("labelling-trace-ids").textContent).toBe(
+        "trace-1,trace-2",
       );
-      expect(fetchTrace).toHaveBeenCalledWith("test-token", "trace-1");
-      expect(fetchTrace).toHaveBeenCalledWith("test-token", "trace-2");
     });
 
     it("labels a trace that both replied and called a tool as a response", async () => {
@@ -2153,13 +3707,11 @@ describe("TracesTabContent", () => {
       await user.click(screen.getByText("Submit for labelling (1)"));
       await user.click(screen.getByText("choose evaluators"));
 
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
+      expect(screen.getByTestId("labelling-task")).toBeInTheDocument();
       expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it("asks for evaluators, then hands the full traces to the task dialog", async () => {
+    it("asks for evaluators, then hands the trace ids to the task dialog", async () => {
       const user = setupUser();
       mockUseTraces.mockReturnValue(
         tracesResult([
@@ -2175,21 +3727,14 @@ describe("TracesTabContent", () => {
       expect(
         screen.getByTestId("labelling-evaluators-agent"),
       ).toHaveTextContent("agent-1");
-      // Nothing is fetched until the evaluators are settled.
-      expect(fetchTrace).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("labelling-task")).not.toBeInTheDocument();
 
       await user.click(screen.getByText("choose evaluators"));
 
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
+      expect(screen.getByTestId("labelling-task")).toBeInTheDocument();
       expect(
         screen.queryByTestId("labelling-evaluators"),
       ).not.toBeInTheDocument();
-      // One fetch per selected trace, because the rows only hold previews.
-      expect(fetchTrace).toHaveBeenCalledTimes(2);
-      expect(fetchTrace).toHaveBeenCalledWith("test-token", "trace-1");
-      expect(fetchTrace).toHaveBeenCalledWith("test-token", "trace-2");
 
       expect(screen.getByTestId("labelling-source")).toHaveTextContent(
         "traces",
@@ -2200,42 +3745,9 @@ describe("TracesTabContent", () => {
       expect(screen.getByTestId("labelling-evaluator-uuids")).toHaveTextContent(
         "ev-1",
       );
-      expect(
-        JSON.parse(screen.getByTestId("labelling-payload").textContent!),
-      ).toEqual([
-        // Every trace is named by its own id, so two calls that open with the
-        // same line cannot collide and lose the whole submission.
-        {
-          name: "trace-1",
-          input: [{ role: "user", content: "When is the next vaccination?" }],
-          output: { response: "At 14 weeks.", tool_calls: null },
-          metadata: [
-            { key: "locale", value: "hi-IN" },
-            { key: "conversation_id", value: "conv-1" },
-            { key: "message_id", value: "msg-001" },
-            { key: "labels", value: "prod, hindi" },
-          ],
-        },
-        {
-          name: "trace-2",
-          input: [{ role: "user", content: "When is the next vaccination?" }],
-          output: { response: "At 14 weeks.", tool_calls: null },
-          metadata: [],
-        },
-      ]);
-    });
-
-    it("shows the traces are being loaded before the task dialog opens", async () => {
-      const user = setupUser();
-      fetchTrace.mockReturnValue(new Promise(() => {}));
-      render(<TracesTabContent {...tabProps} />);
-
-      await user.click(screen.getAllByLabelText("Select trace")[0]);
-      await user.click(screen.getByText("Submit for labelling (1)"));
-      await user.click(screen.getByText("choose evaluators"));
-
-      expect(screen.getByText("Loading traces...")).toBeInTheDocument();
-      expect(screen.queryByTestId("labelling-task")).not.toBeInTheDocument();
+      expect(screen.getByTestId("labelling-trace-ids").textContent).toBe(
+        "trace-1,trace-2",
+      );
     });
 
     it("keeps the selection and leaves the task dialog open on its confirmation", async () => {
@@ -2245,9 +3757,7 @@ describe("TracesTabContent", () => {
       await user.click(screen.getAllByLabelText("Select trace")[0]);
       await user.click(screen.getByText("Submit for labelling (1)"));
       await user.click(screen.getByText("choose evaluators"));
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
+      expect(screen.getByTestId("labelling-task")).toBeInTheDocument();
 
       await user.click(screen.getByText("finish labelling"));
 
@@ -2268,9 +3778,7 @@ describe("TracesTabContent", () => {
       await user.click(screen.getAllByLabelText("Select trace")[0]);
       await user.click(screen.getByText("Submit for labelling (1)"));
       await user.click(screen.getByText("choose evaluators"));
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
+      expect(screen.getByTestId("labelling-task")).toBeInTheDocument();
 
       await user.click(screen.getByText("finish labelling"));
 
@@ -2287,130 +3795,124 @@ describe("TracesTabContent", () => {
       expect(addEvaluatorsToAgent).not.toHaveBeenCalled();
       expect(screen.getByTestId("labelling-task")).toBeInTheDocument();
     });
+  });
 
-    it("leaves the agent's own instructions out of what is stored", async () => {
-      const user = setupUser();
-      fetchTrace.mockResolvedValue(
-        detail({
-          input: [
-            { role: "system", content: "You are a helpful health worker." },
-            { role: "user", content: "When is the next vaccination?" },
-          ],
+  it("lists in the trace window only evaluators that fit that trace", async () => {
+    const user = setupUser();
+    mockUseTraces.mockReturnValue(
+      tracesResult([
+        trace({
+          response_preview: null,
+          tool_call_count: 1,
+          input_preview: "Calls",
         }),
-      );
-      render(<TracesTabContent {...tabProps} />);
+      ]),
+    );
+    fetchAgentEvaluators.mockResolvedValue([
+      { uuid: "ev-reply", evaluator_type: "llm" },
+      { uuid: "ev-tc", evaluator_type: "tool-call" },
+    ]);
+    render(
+      <TracesTabContent
+        {...tabProps}
+        traceScoring={{
+          ...traceScoring,
+          eligibility: {
+            eligible: [],
+            ineligible: [
+              {
+                evaluator_uuid: "ev-reply",
+                name: "Tone",
+                reason: "declares_variables",
+              },
+              {
+                evaluator_uuid: "ev-tc",
+                name: "Right tool",
+                reason: "no_live_version",
+              },
+            ],
+          },
+        }}
+      />,
+    );
+    await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+    await user.click(screen.getAllByText("Calls")[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId("trace-detail-ineligible")).toHaveTextContent(
+        /^Right tool$/,
+      ),
+    );
+  });
 
-      await user.click(screen.getAllByLabelText("Select trace")[0]);
-      await user.click(screen.getByText("Submit for labelling (1)"));
-      await user.click(screen.getByText("choose evaluators"));
-
-      await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
-      expect(
-        JSON.parse(screen.getByTestId("labelling-payload").textContent!),
-      ).toEqual([
-        {
-          name: "trace-1",
-          input: [{ role: "user", content: "When is the next vaccination?" }],
-          output: { response: "At 14 weeks.", tool_calls: null },
-          metadata: [{ key: "message_id", value: "msg-001" }],
-        },
-      ]);
-    });
-
-    it("carries on with the traces that loaded and says how many were left out", async () => {
+  it.each([
+    [
+      "a tool-only trace with a tool call evaluator",
+      true,
+      "tool-call",
+      true,
+      true,
+    ],
+    ["a tool-only trace with only a reply evaluator", true, "llm", true, false],
+    ["a reply trace with a reply evaluator", false, "llm", true, true],
+    [
+      "a reply trace with only a tool call evaluator",
+      false,
+      "tool-call",
+      true,
+      false,
+    ],
+    [
+      "a reply trace with a reply evaluator but scoring off",
+      false,
+      "llm",
+      false,
+      false,
+    ],
+  ])(
+    "lets %s be scored again only when an evaluator fits it",
+    async (_name, toolOnly, evaluatorType, enabled, expected) => {
       const user = setupUser();
       mockUseTraces.mockReturnValue(
         tracesResult([
-          trace(),
-          trace({
-            uuid: "trace-2",
-            message_id: "msg-002",
-            input_preview: "Second",
-          }),
+          toolOnly
+            ? trace({
+                response_preview: null,
+                tool_call_count: 1,
+                input_preview: "Calls",
+              })
+            : trace({ input_preview: "Calls" }),
         ]),
       );
-      fetchTrace.mockImplementation(async (_token: string, uuid: string) => {
-        if (uuid === "trace-2") throw new Error("boom");
-        return detail({ uuid });
-      });
-      render(<TracesTabContent {...tabProps} />);
-
-      await user.click(screen.getByLabelText("Select all traces"));
-      await user.click(screen.getByText("Submit for labelling (2)"));
-      await user.click(screen.getByText("choose evaluators"));
-
+      fetchAgentEvaluators.mockResolvedValue([
+        { uuid: "ev-1", evaluator_type: evaluatorType },
+      ]);
+      render(
+        <TracesTabContent
+          {...tabProps}
+          traceScoring={{
+            ...traceScoring,
+            enabled,
+            eligibility: {
+              eligible: [{ evaluator_uuid: "ev-1", name: "Judge" }],
+              ineligible: [],
+            },
+          }}
+        />,
+      );
+      await waitFor(() => expect(fetchAgentEvaluators).toHaveBeenCalled());
+      await user.click(screen.getAllByText("Calls")[0]);
       await waitFor(() =>
-        expect(screen.getByTestId("labelling-task")).toBeInTheDocument(),
-      );
-      // The one that loaded still goes to the task.
-      expect(
-        JSON.parse(screen.getByTestId("labelling-payload").textContent!),
-      ).toHaveLength(1);
-      expect(toast.error).toHaveBeenCalledWith(
-        "1 trace could not be loaded and was left out.",
-      );
-      expect(reportError).toHaveBeenCalledWith(
-        "Error loading traces for labelling:",
-        expect.any(Error),
-      );
-    });
-
-    it("keeps the wait on screen and does not open the task if the ticks change", async () => {
-      const user = setupUser();
-      let resolveTrace: (value: unknown) => void = () => {};
-      fetchTrace.mockReturnValue(
-        new Promise((resolve) => {
-          resolveTrace = resolve;
-        }),
-      );
-      render(<TracesTabContent {...tabProps} />);
-
-      await user.click(screen.getAllByLabelText("Select trace")[0]);
-      await user.click(screen.getByText("Submit for labelling (1)"));
-      await user.click(screen.getByText("choose evaluators"));
-      expect(screen.getByText("Loading traces...")).toBeInTheDocument();
-
-      // The reader unticks the row while the trace is still loading.
-      await user.click(screen.getAllByLabelText("Select trace")[0]);
-      expect(screen.getByText("Loading traces...")).toBeInTheDocument();
-
-      await act(async () => {
-        resolveTrace(detail());
-      });
-
-      expect(screen.queryByTestId("labelling-task")).not.toBeInTheDocument();
-      expect(screen.queryByText("Loading traces...")).not.toBeInTheDocument();
-      // And it says why, instead of the wait quietly disappearing.
-      expect(toast.error).toHaveBeenCalledWith(
-        "The selected traces changed while they were loading, so nothing was submitted. Try again.",
-      );
-    });
-
-    it("says so when the traces cannot be loaded, instead of opening an empty task", async () => {
-      const user = setupUser();
-      fetchTrace.mockRejectedValue(new Error("boom"));
-      render(<TracesTabContent {...tabProps} />);
-
-      await user.click(screen.getAllByLabelText("Select trace")[0]);
-      await user.click(screen.getByText("Submit for labelling (1)"));
-      await user.click(screen.getByText("choose evaluators"));
-
-      await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith(
-          "Could not load the selected traces. Please try again.",
+        expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+          "data-can-score",
+          String(expected),
         ),
       );
-      expect(screen.queryByTestId("labelling-task")).not.toBeInTheDocument();
-      expect(reportError).toHaveBeenCalledWith(
-        "Error loading traces for labelling:",
-        expect.any(Error),
+      expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+        "data-scoring-uuids",
+        expected ? "ev-1" : "",
       );
-      // The selection survives so the reader can try again.
-      expect(screen.getByText("Submit for labelling (1)")).toBeInTheDocument();
-    });
-  });
+    },
+  );
 
   it("opens the detail view for the trace that was clicked", async () => {
     const user = setupUser();
@@ -2431,6 +3933,76 @@ describe("TracesTabContent", () => {
     await user.click(screen.getAllByText("Second")[0]);
 
     expect(screen.getByTestId("trace-detail")).toHaveTextContent("trace-2");
+  });
+
+  it("hands the trace window the evaluators not configured for traces, while scoring is on", async () => {
+    const user = setupUser();
+    mockUseTraces.mockReturnValue(tracesResult([trace()]));
+    const scoring = (enabled: boolean) => ({
+      ...traceScoring,
+      enabled,
+      eligibility: {
+        eligible: [],
+        ineligible: [
+          { evaluator_uuid: "ev-1", name: "Alpha", reason: "declares_variables" as const },
+          { evaluator_uuid: "ev-2", name: "Beta", reason: "no_live_version" as const },
+          { evaluator_uuid: "ev-3", name: "Gamma", reason: "declares_variables" as const },
+        ],
+      },
+    });
+    fetchAgentEvaluators.mockResolvedValue([
+      { uuid: "ev-1", name: "Alpha", evaluator_type: "llm", live_version: { variables: [{ name: "reply" }] } },
+      { uuid: "ev-3", name: "Gamma", evaluator_type: "llm", live_version: { variables: [{ name: "reply" }] } },
+    ] as never);
+    const { rerender } = render(
+      <TracesTabContent {...tabProps} traceScoring={scoring(false)} />,
+    );
+    await user.click(screen.getAllByText(trace().input_preview as string)[0]);
+    expect(screen.queryByText(/^configure /)).not.toBeInTheDocument();
+
+    rerender(<TracesTabContent {...tabProps} traceScoring={scoring(true)} />);
+    expect(screen.getByText("configure Alpha")).toBeInTheDocument();
+    expect(screen.getByText("configure Gamma")).toBeInTheDocument();
+    expect(screen.queryByText("configure Beta")).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+      "data-keys-paused",
+      "false",
+    );
+    await user.click(screen.getByText("configure Gamma"));
+    expect(
+      await screen.findByRole("heading", { name: "Configure for traces" }),
+    ).toBeInTheDocument();
+    // The trace window keeps its keys off while the configure window is on top.
+    expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+      "data-keys-paused",
+      "true",
+    );
+    // Only Gamma is handed over, so the dialog does not count evaluators.
+    expect(screen.queryByText(/^Evaluator \d of/)).not.toBeInTheDocument();
+
+    saveEvaluatorTraceVariables.mockResolvedValue(undefined);
+    await user.click(screen.getByRole("button", { name: "Source for reply" }));
+    await user.click(screen.getByRole("option", { name: /^Conversation(?! ID)/ }));
+    // Opened from a trace, so the dialog has a test step before Save.
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(traceScoring.refreshEligibility).toHaveBeenCalled(),
+    );
+    expect(saveEvaluatorTraceVariables).toHaveBeenCalledWith(
+      "agent-1",
+      "ev-3",
+      { reply: "input" },
+      "test-token",
+    );
+    const refreshed = scoring(true);
+    refreshed.eligibility.ineligible = refreshed.eligibility.ineligible.filter(
+      (item) => item.evaluator_uuid !== "ev-3",
+    );
+    rerender(<TracesTabContent {...tabProps} traceScoring={refreshed} />);
+    expect(screen.queryByText("configure Gamma")).not.toBeInTheDocument();
+    expect(screen.getByText("configure Alpha")).toBeInTheDocument();
   });
 
   it("links each trace row to that trace on this agent's Monitoring tab", () => {
@@ -2835,7 +4407,7 @@ describe("TracesTabContent", () => {
 
     it("says nothing matched instead of the setup steps when a score is picked", async () => {
       // Nothing carries the score, and the rows for it have not arrived yet, so
-      // `loadedScores` is still empty: exactly the moment after the pick.
+      // `loadedFilters.scores` is still empty: exactly the moment after the pick.
       mockUseTraces.mockImplementation(
         (args: { scores: Record<string, string> }) =>
           Object.keys(args.scores).length > 0
@@ -3007,5 +4579,32 @@ describe("TracesTabContent", () => {
       sortByEvaluator: "ev-2",
       sortOrder: "asc",
     });
+  });
+
+  it("names no evaluators to score a trace again once the workspace's scoring limit is reached", async () => {
+    const user = setupUser();
+    fetchTraceUsage.mockResolvedValue({
+      traces_stored: 5,
+      max_traces: 50000,
+      traces_scored: 100,
+      max_scored_traces: 100,
+    });
+    mockUseTraces.mockReturnValue(
+      tracesResult([trace({ input_preview: "Open me" })]),
+    );
+    render(
+      <TracesTabContent
+        {...tabProps}
+        traceScoring={{ ...traceScoring, enabled: true }}
+      />,
+    );
+    await waitFor(() => expect(fetchTraceUsage).toHaveBeenCalled());
+    await user.click(screen.getAllByText("Open me")[0]);
+    await waitFor(() =>
+      expect(screen.getByTestId("trace-detail")).toHaveAttribute(
+        "data-scoring-names",
+        "",
+      ),
+    );
   });
 });

@@ -144,10 +144,7 @@ export default function AdminAnnotateJobPage() {
       onSidebarToggle={() => setSidebarOpen(!sidebarOpen)}
       customHeader={customHeader}
     >
-      <div
-        className="py-4 md:py-6 flex flex-col gap-4"
-        style={{ height: "calc(100dvh - 56px)" }}
-      >
+      <div className="py-4 md:py-6 flex flex-col gap-4 md:h-[calc(100dvh-56px)]">
         {/* AppLayout hides `customHeader` below md, so repeat the trail here. */}
         <Breadcrumbs items={crumbs} className="md:hidden" />
 
@@ -236,7 +233,9 @@ export default function AdminAnnotateJobPage() {
           />
         )}
 
-        <div className="border border-border rounded-xl [overflow:clip] flex flex-col flex-1 min-h-0">
+        {/* On a phone the job takes most of the screen and the page scrolls to
+            it: squeezed under the scores, the item had no room at all. */}
+        <div className="border border-border rounded-xl [overflow:clip] flex flex-col h-[85dvh] shrink-0 md:h-auto md:shrink md:flex-1 md:min-h-0">
           <AnnotationJobView
             token={token}
             mode="admin"

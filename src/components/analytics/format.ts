@@ -10,6 +10,7 @@ export const KIND_LABELS: Record<AnalyticsKind, string> = {
   labelling_evaluator_run: "Evaluator run on labelling items",
   trace_scoring: "Trace scoring",
   trace: "Trace",
+  chat: "Message to an agent",
 };
 
 export function kindLabel(kind: AnalyticsKind | null): string {
@@ -20,6 +21,7 @@ export const LIMIT_LABELS: Record<AnalyticsLimitName, string> = {
   max_rows_per_eval: "Too many rows in one evaluation",
   max_traces: "Trace cap reached",
   max_scored_traces: "Trace scoring limit reached",
+  max_chat_replies_per_day: "Too many messages to an agent in one day",
 };
 
 /** A count with thousands commas (1,234). */
@@ -131,7 +133,8 @@ export const CARD_GROUPS: { label: string; cards: CardSpec[] }[] = [
   {
     label: "Traces and labelling",
     cards: [
-      { key: "traces_received", label: "Traces received" },
+      { key: "traces_received", label: "Traces received", note: "Sent by the agent's own app" },
+      { key: "chat_messages", label: "Chat messages", note: "Answered on agents' chat links" },
       { key: "traces_scored", label: "Traces scored" },
       { key: "labelling_jobs_finished", label: "Labelling jobs finished" },
       { key: "labels_collected", label: "Labels collected" },

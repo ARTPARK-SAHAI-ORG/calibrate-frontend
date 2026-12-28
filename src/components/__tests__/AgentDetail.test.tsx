@@ -1,13 +1,17 @@
 import React from "react";
 import { render, screen, setupUser, waitFor, act } from "@/test-utils";
 import { signOut } from "next-auth/react";
+import { toast } from "sonner";
 import { AgentDetail } from "../AgentDetail";
+
+jest.mock("sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
 
 const useAccessTokenMock = jest.fn();
 const usePageErrorStateMock = jest.fn();
 const useVerifyConnectionMock = jest.fn();
 const useOpenRouterModelsMock = jest.fn();
-const findModelInProvidersMock = jest.fn();
 const useAgentHasRunsMock = jest.fn();
 
 jest.mock("../../hooks", () => ({
@@ -16,8 +20,20 @@ jest.mock("../../hooks", () => ({
   usePageErrorState: () => usePageErrorStateMock(),
   useVerifyConnection: () => useVerifyConnectionMock(),
   useOpenRouterModels: () => useOpenRouterModelsMock(),
-  findModelInProviders: (...args: any[]) => findModelInProvidersMock(...args),
   useAgentHasRuns: (...args: any[]) => useAgentHasRunsMock(...args),
+  useActiveOrgUuid: () => ["org-1", jest.fn()],
+  useOrganizations: () => ({
+    organizations: [
+      {
+        uuid: "org-1",
+        settings: { talk_to_agent: { default_messages_per_day: 120 } },
+      },
+    ],
+  }),
+  useOrgLimits: () => ({
+    max_chat_replies_per_day: 300,
+    max_knowledge_base_chars: 5000,
+  }),
 }));
 
 jest.mock("../../lib/reportError", () => ({
@@ -30,8 +46,10 @@ jest.mock("../../lib/reportError", () => ({
 // not the internals of each tab.
 jest.mock("../agent-tabs", () => ({
   __esModule: true,
-  AgentTabContent: () => (
-    <div data-testid="agent-tab-content">AgentTabContent</div>
+  AgentTabContent: (props: any) => (
+    <div data-testid="agent-tab-content">
+      AgentTabContent {props.selectedLLM?.name}
+    </div>
   ),
   AgentConnectionTabContent: (props: any) => (
     <div data-testid="connection-tab-content">
@@ -74,6 +92,22 @@ jest.mock("../agent-tabs", () => ({
   ),
   ToolsTabContent: () => (
     <div data-testid="tools-tab-content">ToolsTabContent</div>
+  ),
+  KnowledgeBaseTabContent: (props: {
+    text: string;
+    onTextChange: (text: string) => void;
+    maxChars: number | null;
+  }) => (
+    <div data-testid="knowledge-base-tab">
+      <span data-testid="knowledge-base-text">{props.text}</span>
+      <span data-testid="knowledge-base-max">{String(props.maxChars)}</span>
+      <button onClick={() => props.onTextChange("Clinic hours: 9 to 5")}>
+        SetKnowledgeBase
+      </button>
+      <button onClick={() => props.onTextChange("a".repeat(5007))}>
+        SetLongKnowledgeBase
+      </button>
+    </div>
   ),
   DataExtractionTabContent: () => (
     <div data-testid="data-extraction-tab-content">
@@ -144,6 +178,10 @@ jest.mock("../agent-tabs", () => ({
   SettingsTabContent: (props: any) => (
     <div data-testid="settings-tab-content">
       SettingsTabContent-{props.traceScoring?.enabled ? "scoring" : "off"}
+      <span data-testid="messages-per-day">{props.messagesPerDay}</span>
+      <button onClick={() => props.setMessagesPerDay(301)}>set 301</button>
+      <button onClick={() => props.setMessagesPerDay(0)}>set 0</button>
+      <button onClick={() => props.setMessagesPerDay(250)}>set 250</button>
     </div>
   ),
 }));
@@ -291,7 +329,6 @@ beforeEach(() => {
   usePageErrorStateMock.mockReturnValue({ ...defaultPageErrorState });
   useVerifyConnectionMock.mockReturnValue({ ...defaultVerify });
   useOpenRouterModelsMock.mockReturnValue({ providers: [] });
-  findModelInProvidersMock.mockReturnValue(null);
   useAgentHasRunsMock.mockReturnValue({
     hasRuns: true,
     markHasRuns: jest.fn(),
@@ -443,6 +480,7 @@ describe("AgentDetail", () => {
           "Monitoring",
           "Connection",
           "Tools",
+          "Knowledge base",
           "Settings",
         ].includes(label ?? ""),
       );
@@ -471,6 +509,7 @@ describe("AgentDetail", () => {
         [
           "Agent",
           "Tools",
+          "Knowledge base",
           "Evaluations",
           "Tests",
           "Evaluators",
@@ -481,6 +520,7 @@ describe("AgentDetail", () => {
     expect(tabNames).toEqual([
       "Agent",
       "Tools",
+      "Knowledge base",
       "Evaluations",
       "Tests",
       "Evaluators",
@@ -607,9 +647,7 @@ describe("AgentDetail", () => {
     mockFetchSequenceForAgent(generalAgent);
     render(<AgentDetail agentUuid={generalAgent.uuid} />);
 
-    await waitFor(() =>
-      expect(screen.getByText("Basic")).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText("Basic")).toBeInTheDocument());
   });
 
   it("defaults the agent's nature to conversation when interaction_type is absent", async () => {
@@ -861,7 +899,7 @@ describe("AgentDetail", () => {
     await waitFor(() =>
       expect(screen.getByText("Renamed Agent")).toBeInTheDocument(),
     );
-    expect(screen.getByText("Saved successfully")).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("Saved successfully");
   });
 
   it("cancels the edit-name dialog via Cancel button and Escape key", async () => {
@@ -1019,8 +1057,241 @@ describe("AgentDetail", () => {
     await clickLastSaveButton(user);
 
     await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
+      expect(toast.success).toHaveBeenCalledWith("Saved successfully"),
     );
+  });
+
+  describe("knowledge base", () => {
+    const lastPutBody = () => {
+      const put = (global.fetch as jest.Mock).mock.calls
+        .filter(([, init]) => init?.method === "PUT")
+        .at(-1);
+      return put ? JSON.parse(put[1].body) : null;
+    };
+
+    it("shows the stored text on the tab and saves it, empty when none was stored", async () => {
+      mockFetchSequenceForAgent(buildAgent);
+      const user = setupUser();
+      render(<AgentDetail agentUuid={buildAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+      );
+
+      await clickLastSaveButton(user);
+      await waitFor(() => expect(lastPutBody()).not.toBeNull());
+      expect(lastPutBody().config.knowledge_base).toEqual({ text: "" });
+
+      await user.click(screen.getByText("Knowledge base"));
+      expectVisibleTab("knowledge-base-tab", "agent-tab-content");
+      expect(screen.getByTestId("knowledge-base-max")).toHaveTextContent("5000");
+      await user.click(screen.getByText("SetKnowledgeBase"));
+      expect(screen.getByTestId("knowledge-base-text")).toHaveTextContent(
+        "Clinic hours: 9 to 5",
+      );
+      await clickLastSaveButton(user);
+      await waitFor(() =>
+        expect(lastPutBody().config.knowledge_base).toEqual({
+          text: "Clinic hours: 9 to 5",
+        }),
+      );
+    });
+
+    it("loads the stored knowledge base into the tab", async () => {
+      mockFetchSequenceForAgent({
+        ...buildAgent,
+        config: {
+          ...buildAgent.config,
+          knowledge_base: { text: "Refunds take 7 days" },
+        },
+      });
+      const user = setupUser();
+      render(<AgentDetail agentUuid={buildAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+      );
+      await user.click(screen.getByText("Knowledge base"));
+      expect(screen.getByTestId("knowledge-base-text")).toHaveTextContent(
+        "Refunds take 7 days",
+      );
+
+      await clickLastSaveButton(user);
+      await waitFor(() =>
+        expect(lastPutBody().config.knowledge_base).toEqual({
+          text: "Refunds take 7 days",
+        }),
+      );
+    });
+
+    it("refuses to save a knowledge base over the limit, and says by how much", async () => {
+      mockFetchSequenceForAgent(buildAgent);
+      const user = setupUser();
+      render(<AgentDetail agentUuid={buildAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+      );
+      await user.click(screen.getByText("Knowledge base"));
+      await user.click(screen.getByText("SetLongKnowledgeBase"));
+      await clickLastSaveButton(user);
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "The knowledge base is 7 characters over the limit. Shorten it to save.",
+      );
+      expect(lastPutBody()).toBeNull();
+    });
+
+    it("does not duplicate, and says why in the Duplicate window, when the knowledge base is over the limit", async () => {
+      mockFetchSequenceForAgent(buildAgent);
+      const user = setupUser();
+      render(<AgentDetail agentUuid={buildAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+      );
+      await user.click(screen.getByText("Knowledge base"));
+      await user.click(screen.getByText("SetLongKnowledgeBase"));
+      await clickHeaderDuplicate(user);
+      await clickConfirmDuplicate(user);
+
+      expect(
+        await screen.findByText(
+          "The knowledge base is 7 characters over the limit. Shorten it on the Knowledge base tab, then duplicate.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Your latest changes could not be saved/),
+      ).not.toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(lastPutBody()).toBeNull();
+      expect(
+        (global.fetch as jest.Mock).mock.calls.some(([url]) =>
+          String(url).endsWith("/duplicate"),
+        ),
+      ).toBe(false);
+    });
+
+    it("opens on the tab from ?tab=knowledge-base, and a connection agent ignores it", async () => {
+      const navigation = jest.requireMock("next/navigation") as {
+        useSearchParams: () => URLSearchParams;
+      };
+      const original = navigation.useSearchParams;
+      navigation.useSearchParams = () =>
+        new URLSearchParams("tab=knowledge-base");
+      try {
+        mockFetchSequenceForAgent(buildAgent);
+        const { unmount } = render(<AgentDetail agentUuid={buildAgent.uuid} />);
+        await waitFor(() =>
+          expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+        );
+        expect(tabWrapper("knowledge-base-tab")).not.toHaveClass("hidden");
+        expect(
+          screen.queryByTestId("agent-tab-content"),
+        ).not.toBeInTheDocument();
+        unmount();
+
+        mockFetchSequenceForAgent(connectionAgent);
+        render(<AgentDetail agentUuid={connectionAgent.uuid} />);
+        await waitFor(() =>
+          expect(screen.getByTestId("runs-tab-content")).toBeInTheDocument(),
+        );
+        expect(
+          screen.queryByTestId("knowledge-base-tab"),
+        ).not.toBeInTheDocument();
+      } finally {
+        navigation.useSearchParams = original;
+      }
+    });
+
+    it("has no Knowledge base tab and saves no knowledge base for a connection agent", async () => {
+      mockFetchSequenceForAgent(connectionAgent);
+      const user = setupUser();
+      render(<AgentDetail agentUuid={connectionAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Connect Agent")).toBeInTheDocument(),
+      );
+      expect(screen.queryByText("Knowledge base")).not.toBeInTheDocument();
+
+      await clickLastSaveButton(user);
+      await waitFor(() => expect(lastPutBody()).not.toBeNull());
+      expect(lastPutBody().config).not.toHaveProperty("knowledge_base");
+    });
+  });
+
+  describe("messages per day", () => {
+    const lastPutBody = () => {
+      const put = (global.fetch as jest.Mock).mock.calls
+        .filter(([, init]) => init?.method === "PUT")
+        .at(-1);
+      return put ? JSON.parse(put[1].body) : null;
+    };
+
+    it("shows the workspace default and leaves it out of the save until changed", async () => {
+      mockFetchSequenceForAgent(buildAgent);
+      const user = setupUser();
+      render(<AgentDetail agentUuid={buildAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+      );
+      await user.click(screen.getByText("Settings"));
+      expect(screen.getByTestId("messages-per-day")).toHaveTextContent("120");
+
+      await clickLastSaveButton(user);
+      await waitFor(() => expect(lastPutBody()).not.toBeNull());
+      expect(lastPutBody().config.talk_to_agent).toBeUndefined();
+
+      await user.click(screen.getByText("set 250"));
+      expect(screen.getByTestId("messages-per-day")).toHaveTextContent("250");
+      await clickLastSaveButton(user);
+      await waitFor(() =>
+        expect(lastPutBody().config.talk_to_agent).toEqual({
+          messages_per_day: 250,
+        }),
+      );
+    });
+
+    it("loads the agent's own number and saves it with a connection agent too", async () => {
+      mockFetchSequenceForAgent({
+        ...connectionAgent,
+        config: {
+          ...connectionAgent.config,
+          talk_to_agent: { messages_per_day: 40 },
+        },
+      });
+      const user = setupUser();
+      render(<AgentDetail agentUuid={connectionAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Connect Agent")).toBeInTheDocument(),
+      );
+      await user.click(screen.getByText("Settings"));
+      expect(screen.getByTestId("messages-per-day")).toHaveTextContent("40");
+      await clickLastSaveButton(user);
+      await waitFor(() =>
+        expect(lastPutBody().config.talk_to_agent).toEqual({
+          messages_per_day: 40,
+        }),
+      );
+    });
+
+    it("refuses to save a number above the maximum or below 1, and says why", async () => {
+      mockFetchSequenceForAgent(buildAgent);
+      const user = setupUser();
+      render(<AgentDetail agentUuid={buildAgent.uuid} />);
+      await waitFor(() =>
+        expect(screen.getByText("Build Agent")).toBeInTheDocument(),
+      );
+      await user.click(screen.getByText("Settings"));
+
+      await user.click(screen.getByText("set 301"));
+      await clickLastSaveButton(user);
+      expect(toast.error).toHaveBeenCalledWith(
+        "Messages per day cannot be more than 300, the most your workspace allows",
+      );
+
+      await user.click(screen.getByText("set 0"));
+      await clickLastSaveButton(user);
+      expect(toast.error).toHaveBeenCalledWith(
+        "Messages per day must be at least 1",
+      );
+      expect(lastPutBody()).toBeNull();
+    });
   });
 
   it("saves via Cmd+S / Ctrl+S and ignores plain S", async () => {
@@ -1040,7 +1311,7 @@ describe("AgentDetail", () => {
     );
     await user.keyboard("{Meta>}s{/Meta}");
     await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
+      expect(toast.success).toHaveBeenCalledWith("Saved successfully"),
     );
   });
 
@@ -1058,7 +1329,22 @@ describe("AgentDetail", () => {
     );
     await clickLastSaveButton(user);
     await waitFor(() =>
-      expect(alertSpy).toHaveBeenCalledWith("Failed to save agent"),
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Something went wrong on our end. Please try again in a moment.",
+      ),
+    );
+
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(
+        { detail: "agent_url must not point to localhost" },
+        { ok: false, status: 400 },
+      ),
+    );
+    await clickLastSaveButton(user);
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "This URL points to a private or internal network address. Use a public URL that can be reached from the internet.",
+      ),
     );
 
     (global.fetch as jest.Mock).mockResolvedValueOnce(
@@ -1074,62 +1360,7 @@ describe("AgentDetail", () => {
     alertSpy.mockRestore();
   });
 
-  it("dismisses the save toast manually", async () => {
-    mockFetchSequenceForAgent(buildAgent);
-    const user = setupUser();
-    render(<AgentDetail agentUuid={buildAgent.uuid} />);
-    await waitFor(() =>
-      expect(screen.getByText("Build Agent")).toBeInTheDocument(),
-    );
-
-    (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(buildAgent));
-    await clickLastSaveButton(user);
-    await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
-    );
-
-    const toast = screen.getByText("Saved successfully").closest("div");
-    const closeButton = toast?.parentElement?.querySelector("button");
-    if (closeButton) await user.click(closeButton);
-    await waitFor(() =>
-      expect(screen.queryByText("Saved successfully")).not.toBeInTheDocument(),
-    );
-  });
-
-  it("auto-dismisses the save toast after 3 seconds", async () => {
-    jest.useFakeTimers({ advanceTimers: true });
-    mockFetchSequenceForAgent(buildAgent);
-    const user = setupUser();
-    render(<AgentDetail agentUuid={buildAgent.uuid} />);
-    await waitFor(() =>
-      expect(screen.getByText("Build Agent")).toBeInTheDocument(),
-    );
-
-    (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(buildAgent));
-    await clickLastSaveButton(user);
-    await waitFor(() =>
-      expect(screen.getByText("Saved successfully")).toBeInTheDocument(),
-    );
-
-    // The 3-second timer starts once the message has been drawn, which on a
-    // busy machine can be later than this line. Moving the clock once by hand
-    // then moves it before the timer exists. waitFor moves the fake clock
-    // forward as it checks, so give it room for the whole 3 seconds instead.
-    await waitFor(
-      () =>
-        expect(
-          screen.queryByText("Saved successfully"),
-        ).not.toBeInTheDocument(),
-      { timeout: 5000 },
-    );
-    jest.useRealTimers();
-  });
-
-  it("resolves an unresolved LLM model id from providers once they load", async () => {
-    findModelInProvidersMock.mockReturnValue({
-      id: "custom/model",
-      name: "Custom Model",
-    });
+  it("names the saved LLM model from the providers list", async () => {
     useOpenRouterModelsMock.mockReturnValue({
       providers: [
         {
@@ -1146,7 +1377,9 @@ describe("AgentDetail", () => {
     await waitFor(() =>
       expect(screen.getByText("Build Agent")).toBeInTheDocument(),
     );
-    expect(findModelInProvidersMock).toHaveBeenCalled();
+    expect(screen.getByTestId("agent-tab-content")).toHaveTextContent(
+      "Custom Model",
+    );
   });
 
   it("verifies a connection agent via the header Verify button and dialog", async () => {
@@ -1440,6 +1673,30 @@ describe("AgentDetail", () => {
     });
   }
 
+  it("duplicates a connection agent whatever its stored knowledge base, which it never uses", async () => {
+    mockFetchSequenceForAgent({
+      ...connectionAgent,
+      config: {
+        ...connectionAgent.config,
+        knowledge_base: { text: "a".repeat(5007) },
+      },
+    });
+    const user = setupUser();
+    render(<AgentDetail agentUuid={connectionAgent.uuid} />);
+    await waitFor(() =>
+      expect(screen.getByText("Connect Agent")).toBeInTheDocument(),
+    );
+
+    await clickHeaderDuplicate(user);
+    mockSaveThenDuplicate(jsonResponse({ uuid: "dup-uuid" }));
+    await clickConfirmDuplicate(user);
+
+    await waitFor(() =>
+      expect(pushMock).toHaveBeenCalledWith("/agents/dup-uuid"),
+    );
+    expect(screen.queryByText(/over the limit/)).not.toBeInTheDocument();
+  });
+
   it("saves the on-screen changes, duplicates the agent, and opens the copy", async () => {
     mockFetchSequenceForAgent(buildAgent);
     const user = setupUser();
@@ -1470,6 +1727,8 @@ describe("AgentDetail", () => {
       // The picker opens on the agent's own type, untouched here.
       interaction_type: "conversation",
     });
+    // Duplicating saves quietly first, so no save message is shown.
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("does not duplicate when saving the on-screen changes fails", async () => {

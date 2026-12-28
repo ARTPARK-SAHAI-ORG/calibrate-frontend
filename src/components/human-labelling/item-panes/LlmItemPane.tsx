@@ -1,18 +1,14 @@
 import {
   TestDetailView,
-  outputToolCallsToHistory,
   type TestCaseHistory,
-  type ToolCallOutput,
 } from "@/components/test-results/shared";
-import { readTextField } from "@/lib/messageVersions";
+import { hasTextOrFile, readTextField } from "@/lib/messageVersions";
 import { normaliseHistoryItem } from "./shared";
 
 export function LlmItemPane({
   payload,
-  showVersions = true,
 }: {
   payload: Record<string, unknown>;
-  showVersions?: boolean;
 }) {
   // Reuse the read-only conversation renderer from the test runner /
   // benchmark dialogs so labelling stays visually in sync with how the
@@ -26,22 +22,8 @@ export function LlmItemPane({
   }
 
   const agentResponse = readTextField(payload.agent_response);
-  if (agentResponse && agentResponse.content.length > 0) {
+  if (hasTextOrFile(agentResponse)) {
     history.push({ role: "assistant", ...agentResponse });
-  }
-
-  // A tool-call test's saved item carries the calls the agent made. Append
-  // them as the trailing assistant turn(s), the same way the labelling dialog
-  // does, so the annotator sees the call instead of an empty reply.
-  if (
-    Array.isArray(payload.actual_tool_calls) &&
-    payload.actual_tool_calls.length > 0
-  ) {
-    history.push(
-      ...outputToolCallsToHistory(
-        payload.actual_tool_calls as ToolCallOutput[],
-      ),
-    );
   }
 
   if (history.length === 0) {
@@ -57,7 +39,6 @@ export function LlmItemPane({
       history={history}
       passed={true}
       highlightEvalTarget
-      showVersions={showVersions}
     />
   );
 }

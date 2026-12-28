@@ -1,4 +1,5 @@
 import React from "react";
+import { Tooltip } from "@/components/Tooltip";
 import { CompareIcon } from "@/components/icons";
 
 /**
@@ -26,7 +27,14 @@ export function CompareModelsButton({
   }`;
 
   return (
-    <div className="relative group/compare">
+    <Tooltip
+      content={
+        isConnectionUnverified
+          ? "Verify agent connection first"
+          : isBenchmarkDisabled &&
+            "You have turned off benchmarking models in connection settings. Turn it on to enable this."
+      }
+    >
       <button
         onClick={() => {
           if (disabled) return;
@@ -38,17 +46,6 @@ export function CompareModelsButton({
         <CompareIcon className="w-4 h-4" />
         {label}
       </button>
-      {isConnectionUnverified && (
-        <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 px-3 py-1.5 bg-foreground text-background text-xs rounded-lg shadow-lg opacity-0 group-hover/compare:opacity-100 pointer-events-none transition-opacity whitespace-nowrap z-50">
-          Verify agent connection first
-        </div>
-      )}
-      {!isConnectionUnverified && isBenchmarkDisabled && (
-        <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 px-3 py-1.5 bg-foreground text-background text-xs rounded-lg shadow-lg opacity-0 group-hover/compare:opacity-100 pointer-events-none transition-opacity whitespace-nowrap z-50">
-          You have turned off benchmarking models in connection settings — turn
-          it on to enable this
-        </div>
-      )}
-    </div>
+    </Tooltip>
   );
 }

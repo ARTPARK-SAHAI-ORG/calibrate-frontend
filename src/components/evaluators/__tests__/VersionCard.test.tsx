@@ -296,6 +296,42 @@ describe("VersionCard", () => {
     expect(screen.getByText("Good")).toBeInTheDocument();
   });
 
+  it("tags the lowest number Worst and the highest Best", () => {
+    setup({
+      isLive: true,
+      outputType: "rating",
+      version: makeVersion({
+        output_config: {
+          scale: [
+            { value: 1, name: "Yes" },
+            { value: 3, name: "Maybe" },
+            { value: 5, name: "No" },
+          ],
+        },
+      }),
+    });
+    expect(screen.getByText("Yes").parentElement).toHaveTextContent("Worst");
+    expect(screen.getByText("No").parentElement).toHaveTextContent("Best");
+    expect(screen.getByText("Maybe").parentElement).not.toHaveTextContent(/Best|Worst/);
+  });
+
+  it("shows no Worst or Best tag when every row has the same number", () => {
+    setup({
+      isLive: true,
+      outputType: "rating",
+      version: makeVersion({
+        output_config: {
+          scale: [
+            { value: 1, name: "One" },
+            { value: 1, name: "Also one" },
+          ],
+        },
+      }),
+    });
+    expect(screen.queryByText("Worst")).not.toBeInTheDocument();
+    expect(screen.queryByText("Best")).not.toBeInTheDocument();
+  });
+
   it("does not render rating output block when scale is empty", () => {
     setup({
       isLive: true,
@@ -361,5 +397,64 @@ describe("VersionCard", () => {
       expect(pre.className).not.toMatch(/max-h-\[7\.5rem\]/);
       expect(pre.className).not.toMatch(/overflow-hidden/);
     });
+  });
+
+  it("says under the model when it can no longer be used", () => {
+    setup({ modelProblem: { kind: "retired" } });
+    expect(
+      screen.getByText(
+        /no longer available. Pick another model./,
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("VersionCard variables", () => {
+  const version = makeVersion({
+    system_prompt: "Check {{tone}} here.",
+    variables: [{ name: "tone", description: "The tone wanted" }],
+  });
+
+  it("shows the prompt as plain text and the variable definitions without a panel", () => {
+    const { container } = setup({ version, isDefault: true, isLive: true });
+    expect(container.querySelector("mark")).toBeNull();
+    expect(screen.getByText("Check {{tone}} here.")).toBeInTheDocument();
+    expect(screen.getByText("The tone wanted")).toBeInTheDocument();
+    expect(
+      screen.getByText(/fill in the value of each variable/),
+    ).toBeInTheDocument();
+  });
+
+  it("marks each variable and draws the panel instead of the definitions", () => {
+    const { container } = setup({
+      version,
+      isDefault: true,
+      isLive: true,
+      variablesPanel: <p>Panel here</p>,
+    });
+    const marks = container.querySelectorAll("mark");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveTextContent("{{tone}}");
+    expect(container.querySelector("pre")).toHaveTextContent(
+      "Check {{tone}} here.",
+    );
+    expect(screen.getByText("Panel here")).toBeInTheDocument();
+    expect(screen.getByText("Variables")).toBeInTheDocument();
+    expect(screen.queryByText("The tone wanted")).not.toBeInTheDocument();
+  });
+
+  it("marks only braces holding a variable name", () => {
+    const { container } = setup({
+      version: makeVersion({
+        system_prompt: "Use {{ tone }}, not {{ my var }} or {{}}.",
+        variables: [{ name: "tone", description: "The tone wanted" }],
+      }),
+      isDefault: true,
+      isLive: true,
+      variablesPanel: <p>Panel here</p>,
+    });
+    const marks = container.querySelectorAll("mark");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveTextContent("{{ tone }}");
   });
 });

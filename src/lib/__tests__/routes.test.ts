@@ -52,6 +52,9 @@ describe("isPublicPath", () => {
     "/",
     "/login",
     "/signup",
+    "/verify-email",
+    "/forgot-password",
+    "/reset-password",
     "/public/test-run/tok",
     "/annotate-job/tok",
     "/api/auth/session",
@@ -71,6 +74,10 @@ describe("isPublicPath", () => {
     "/#open-source",
   ])("still treats %s as public with a query or a section on it", (path) => {
     expect(isPublicPath(path)).toBe(true);
+  });
+
+  it("never puts a workspace on analytics, which covers every workspace", () => {
+    expect(withWorkspace("/analytics", "abc")).toBe("/analytics");
   });
 
   it("leaves a link to a spot on the home page alone", () => {
@@ -139,8 +146,8 @@ describe("landingPathAfterSwitch", () => {
     expect(landingPathAfterSwitch("/tools")).toBe("/tools");
   });
 
-  it("stays on analytics, which covers every workspace", () => {
-    expect(landingPathAfterSwitch("/analytics")).toBe("/analytics");
+  it("leaves analytics for the new workspace's home, since analytics names no workspace", () => {
+    expect(landingPathAfterSwitch("/analytics")).toBe(HOME_PATH);
   });
 
   it("stays on workspace settings", () => {

@@ -2,14 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
+import { DialogStepper, ErrorNote } from "@/components/ui";
 import {
   EVALUATOR_TYPE_LABELS,
+  EvaluatorTypePill,
   type EvaluatorType,
 } from "@/components/EvaluatorPills";
 import { CreateEvaluatorFlow } from "@/components/evaluators/CreateEvaluatorFlow";
 import { EvaluatorTypeQuestions } from "@/components/evaluators/EvaluatorTypeQuestions";
 import { apiClient, unwrapList } from "@/lib/api";
+import { evaluatorTypesForTask, fitsTaskType } from "@/lib/labellingItem";
 import { readNameConflictFromError } from "@/lib/parseBackendError";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 // Labelling tasks support every evaluator use case.
 type TaskType = Extract<
@@ -128,7 +132,7 @@ export function CreateLabellingTaskDialog({
     setSelectedEvaluatorIds((prev) => {
       const next = new Set<string>();
       for (const ev of evaluators) {
-        if (ev.evaluator_type === taskType && prev.has(ev.uuid)) {
+        if (fitsTaskType(ev.evaluator_type, taskType) && prev.has(ev.uuid)) {
           next.add(ev.uuid);
         }
       }
@@ -140,7 +144,7 @@ export function CreateLabellingTaskDialog({
     if (!taskType) return [];
     const q = evaluatorSearch.trim().toLowerCase();
     return evaluators
-      .filter((ev) => ev.evaluator_type === taskType)
+      .filter((ev) => fitsTaskType(ev.evaluator_type, taskType))
       .filter((ev) => (q ? ev.name.toLowerCase().includes(q) : true));
   }, [evaluators, taskType, evaluatorSearch]);
 
@@ -167,12 +171,6 @@ export function CreateLabellingTaskDialog({
     2: step2Valid,
     3: step3Valid,
   };
-  // A step can only be opened once every step before it is answered, so the
-  // reader cannot land on a stage that depends on something not chosen yet.
-  // Once a step is answered, moving back and forth over it is free.
-  const canOpenStep = (n: Step) =>
-    STEPS.every((s) => s.n >= n || stepValid[s.n]);
-
   const handleSubmit = async () => {
     if (!canSubmit || !taskType) return;
     setSubmitting(true);
@@ -238,47 +236,12 @@ export function CreateLabellingTaskDialog({
             </button>
           </div>
 
-          {/* Stepper — a step opens only once the ones before it are answered. */}
-          <div className="mt-3 flex items-center gap-2">
-            {STEPS.map((s, i) => {
-              const active = step === s.n;
-              const done = stepValid[s.n] && !active;
-              return (
-                <div key={s.n} className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep(s.n)}
-                    disabled={!canOpenStep(s.n)}
-                    className="flex items-center gap-2 cursor-pointer group disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <span
-                      className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-semibold transition-colors ${
-                        active
-                          ? "bg-foreground text-background"
-                          : done
-                            ? "bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/40"
-                            : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {done ? "✓" : s.n}
-                    </span>
-                    <span
-                      className={`text-xs md:text-sm font-medium transition-colors ${
-                        active
-                          ? "text-foreground"
-                          : "text-muted-foreground group-hover:text-foreground"
-                      }`}
-                    >
-                      {s.label}
-                    </span>
-                  </button>
-                  {i < STEPS.length - 1 && (
-                    <span className="w-6 h-px bg-border" />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <DialogStepper
+            steps={STEPS}
+            current={step}
+            isDone={(n) => stepValid[n as Step]}
+            onSelect={(n) => setStep(n as Step)}
+          />
         </div>
 
         {/* Body */}
@@ -417,17 +380,20 @@ export function CreateLabellingTaskDialog({
                             key={ev.uuid}
                             className="flex items-start gap-3 px-3 py-2.5 hover:bg-muted/30 transition-colors cursor-pointer"
                           >
-                            <span className="flex h-5 items-center flex-shrink-0">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleEvaluator(ev.uuid)}
-                                className="w-4 h-4 cursor-pointer accent-foreground"
-                              />
-                            </span>
+                            <CheckboxInput
+                              checked={checked}
+                              onChange={() => toggleEvaluator(ev.uuid)}
+                            />
                             <div className="min-w-0 flex-1">
-                              <div className="text-sm font-medium truncate">
-                                {ev.name}
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-sm font-medium truncate">
+                                  {ev.name}
+                                </span>
+                                {ev.evaluator_type && (
+                                  <EvaluatorTypePill
+                                    evaluatorType={ev.evaluator_type}
+                                  />
+                                )}
                               </div>
                               {ev.description && (
                                 <div className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
@@ -445,11 +411,7 @@ export function CreateLabellingTaskDialog({
             </div>
           )}
 
-          {submitError && (
-            <div className="mt-5 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-500">
-              {submitError}
-            </div>
-          )}
+          {submitError && <ErrorNote className="mt-5">{submitError}</ErrorNote>}
         </div>
 
         {/* Footer — dismissal is handled by the header ✕, so no Cancel here. */}
@@ -485,18 +447,21 @@ export function CreateLabellingTaskDialog({
         </div>
       </div>
 
-      {/* One kind is already chosen, so this opens straight on the form for
-          that kind rather than asking again. */}
+      {/* Offers the task's own kind, plus the tool calls on an llm or
+          llm-general task. */}
       {taskType && (
         <CreateEvaluatorFlow
           open={createFlowOpen}
           onClose={() => setCreateFlowOpen(false)}
           existingEvaluators={evaluators}
-          useCaseTypes={[taskType]}
+          useCaseTypes={evaluatorTypesForTask(taskType)}
           onCreated={(created) => {
             setCreateFlowOpen(false);
             setEvaluators((prev) => [
-              { ...created, evaluator_type: taskType },
+              {
+                ...created,
+                evaluator_type: created.evaluator_type ?? taskType,
+              },
               ...prev,
             ]);
             // Made for this task, so it starts ticked.

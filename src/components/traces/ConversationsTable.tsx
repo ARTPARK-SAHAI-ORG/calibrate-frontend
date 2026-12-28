@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Link } from "@/lib/nav";
+import { ClippedText } from "@/components/ui/ClippedText";
 import { openInPlace } from "@/lib/openInPlace";
 import type { TraceConversation } from "@/lib/tracesApi";
 import { formatTraceDate, traceOutputPreview } from "./TracesTable";
@@ -55,12 +56,10 @@ export function ConversationsTable({
             className={`${ROW_CLASS} border-b border-border last:border-b-0 hover:bg-muted/20 transition-colors cursor-pointer items-center`}
           >
             <Link {...linkProps(c.conversation_id)} className={cell}>
-              <div
-                className="text-sm font-medium font-mono text-foreground truncate"
-                title={c.conversation_id}
-              >
-                {c.conversation_id}
-              </div>
+              <ClippedText
+                text={c.conversation_id}
+                className="block text-sm font-medium font-mono text-foreground truncate"
+              />
             </Link>
             <Link {...linkProps(c.conversation_id)} className={cell}>
               <div className="text-sm text-foreground truncate">

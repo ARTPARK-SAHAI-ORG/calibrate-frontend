@@ -22,6 +22,11 @@ function renderDialog(props: Partial<React.ComponentProps<typeof DeleteConfirmat
 }
 
 describe("DeleteConfirmationDialog", () => {
+  it("shows the given words on the confirm button while it works", () => {
+    renderDialog({ confirmText: "Clear feedback", busyText: "Clearing...", isDeleting: true });
+    expect(screen.getByRole("button", { name: /Clearing\.\.\./ })).toBeDisabled();
+  });
+
   it("renders nothing when closed", () => {
     render(
       <DeleteConfirmationDialog
@@ -66,5 +71,15 @@ describe("DeleteConfirmationDialog", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).not.toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("shows the error in a box when there is one", () => {
+    renderDialog({ error: "Something went wrong" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
+  });
+
+  it("shows no error box when there is no error", () => {
+    renderDialog({ error: null });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

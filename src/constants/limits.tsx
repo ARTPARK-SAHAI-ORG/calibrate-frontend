@@ -13,10 +13,8 @@ export const LIMITS = {
   SIMULATION_MAX_PERSONAS: 2,
   SIMULATION_MAX_SCENARIOS: 5,
 
-  // Fallback when the per-user limit API is unreachable
-  DEFAULT_MAX_ROWS_PER_EVAL: 20,
-
-  // Fallback when the workspace trace-limit API is unreachable
+  // Replies one chat link may send a day when the limits API does not say
+  DEFAULT_MAX_CHAT_REPLIES_PER_DAY: 200,
 
   // Max concurrent S3 uploads when bulk-uploading audio (ZIP import)
   STT_UPLOAD_CONCURRENCY: 8,
@@ -26,38 +24,29 @@ export const LIMITS = {
 // TODO: Replace with actual contact link
 export const CONTACT_LINK = "https://forms.gle/3VmAyWdWaCKnTqTs8";
 
+export function ExtendLimitsLink() {
+  return (
+    <>
+      <a
+        href={CONTACT_LINK}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-bold"
+      >
+        Click here
+      </a>{" "}
+      to contact us to extend your limits.
+    </>
+  );
+}
+
 /**
  * Show a limit-exceeded error toast with an inline "Contact us" link.
  */
 export function showLimitToast(message: string) {
   toast.error(
     <span>
-      {message}{" "}
-      <a href={CONTACT_LINK} target="_blank" rel="noopener noreferrer" className="font-bold">
-        Click here
-      </a>{" "}
-      to contact us to extend your limits.
+      {message} <ExtendLimitsLink />
     </span>,
   );
-}
-
-/**
- * The one check every bulk run funnels through.
- *
- * `count` is the amount of work the run creates. Where one row is repeated,
- * the caller multiplies it out first: tests times models in a model
- * comparison, items times evaluators in a labelling run. Shows the limit toast
- * and returns true when the run is too big to start. A null `max` means the
- * workspace has no limit.
- */
-export function exceedsEvalLimit(
-  count: number,
-  max: number | null,
-  noun: string,
-): boolean {
-  if (max === null || count <= max) return false;
-  showLimitToast(
-    `You can only run up to ${max} ${noun} at a time. This run needs ${count}.`,
-  );
-  return true;
 }

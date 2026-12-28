@@ -121,10 +121,15 @@ describe("ExportZipButton", () => {
   it("builds a zip with the csv and successfully fetched files, shows exporting state, then downloads", async () => {
     const user = setupUser();
     const { createObjectURL, clickSpy } = mockAnchor();
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      blob: async () => new Blob(["audio-bytes"]),
-    });
+    // Held open until the exporting state has been seen, or the export can
+    // finish before the test looks.
+    let finishFetch = () => {};
+    global.fetch = jest.fn().mockReturnValue(
+      new Promise((resolve) => {
+        finishFetch = () =>
+          resolve({ ok: true, blob: async () => new Blob(["audio-bytes"]) });
+      }),
+    );
 
     const getContents = jest.fn().mockReturnValue({
       csv: {
@@ -141,6 +146,7 @@ describe("ExportZipButton", () => {
 
     await user.click(screen.getByRole("button"));
     expect(await screen.findByText("Exporting…")).toBeInTheDocument();
+    finishFetch();
 
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
     expect(clickSpy).toHaveBeenCalledTimes(1);

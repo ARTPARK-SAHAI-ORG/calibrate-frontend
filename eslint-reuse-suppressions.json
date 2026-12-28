@@ -213,6 +213,26 @@
       "count": 7
     }
   },
+  "src/components/auth/AuthCard.tsx": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/components/auth/ForgotPasswordForm.tsx": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/components/auth/ResetPasswordForm.tsx": {
+    "no-restricted-globals": {
+      "count": 2
+    }
+  },
+  "src/components/auth/VerifyEmail.tsx": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
   "src/components/evaluations/SpeechToTextEvaluation.tsx": {
     "no-restricted-globals": {
       "count": 2
@@ -243,18 +263,8 @@
       "count": 1
     }
   },
-  "src/components/human-labelling/AnnotationJobView.tsx": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
   "src/components/simulation-tabs/SimulationRunsTab.tsx": {
     "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "src/components/traces/ConversationsTable.tsx": {
-    "no-restricted-syntax": {
       "count": 1
     }
   },
@@ -285,7 +295,12 @@
   },
   "src/hooks/useOpenRouterModels.ts": {
     "no-restricted-globals": {
-      "count": 2
+      "count": 3
+    }
+  },
+  "src/hooks/useOrganizations.ts": {
+    "no-restricted-globals": {
+      "count": 1
     }
   },
   "src/hooks/useVerifyConnection.ts": {
@@ -310,7 +325,7 @@
   },
   "src/lib/evaluatorApi.ts": {
     "no-restricted-globals": {
-      "count": 7
+      "count": 8
     }
   },
   "src/lib/fetchInterceptor.ts": {
@@ -323,12 +338,22 @@
       "count": 1
     }
   },
+  "src/lib/itemFiles.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
   "src/lib/onboarding/tours/firstEval.ts": {
     "no-restricted-globals": {
       "count": 3
     }
   },
   "src/lib/publicEvaluators.ts": {
+    "no-restricted-globals": {
+      "count": 1
+    }
+  },
+  "src/lib/publicFetch.ts": {
     "no-restricted-globals": {
       "count": 1
     }

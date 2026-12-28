@@ -13,7 +13,6 @@ import {
 // ---------------------------------------------------------------------------
 
 const useAccessTokenMock = jest.fn();
-const getMaxRowsPerEvalMock = jest.fn(async () => 100);
 
 // Capture the deep-link hook's args (esp. onOpen) and expose a spy setParam so
 // we can assert URL writes/clears and drive the "open from URL" path directly.
@@ -42,13 +41,6 @@ jest.mock("../../../hooks", () => ({
     dialogUrlParamArgs = args;
     return { setParam: setTestIdParamMock };
   },
-}));
-
-// The run size limit lives in startTestRunOrNotify, which reads it from here.
-jest.mock("../../../hooks/useMaxRowsPerEval", () => ({
-  __esModule: true,
-  useMaxRowsPerEval: () => 100,
-  getMaxRowsPerEval: (...args: unknown[]) => getMaxRowsPerEvalMock(...args),
 }));
 
 jest.mock("../../../lib/reportError", () => ({
@@ -468,7 +460,6 @@ function renderComponent(
 beforeEach(() => {
   process.env.NEXT_PUBLIC_BACKEND_URL = "https://api.example.com";
   useAccessTokenMock.mockReturnValue("token-123");
-  getMaxRowsPerEvalMock.mockResolvedValue(100);
   deleteDialogProps = null;
   addTestDialogProps = null;
   dialogUrlParamArgs = null;
@@ -742,11 +733,11 @@ describe("TestsTabContent — paging", () => {
     await screen.findAllByText("Paged test 1");
 
     await user.click(screen.getByLabelText("Select all"));
-    expect(screen.getByText(/tests selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 10 tests")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("Next page"));
     await screen.findAllByText("Paged test 11");
-    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
+    expect(screen.getByText("Run all tests")).toBeInTheDocument();
   });
 
   it("does not mention a connection check when there is nothing to verify", async () => {
@@ -828,62 +819,12 @@ describe("TestsTabContent — paging", () => {
     await screen.findAllByText("Paged test 1");
 
     // Every paged test is a response test, so this finds nothing.
-    await user.click(screen.getByRole("button", { name: "Tool Call" }));
+    await user.click(screen.getByRole("button", { name: "Tool call" }));
 
     await screen.findByText("No tests match your search");
     // The reader has to be able to get back to All.
     expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
     expect(screen.getByText("Run all tests")).toBeInTheDocument();
-  });
-
-  it("counts every linked test against the run limit, not the filtered ones", async () => {
-    getMaxRowsPerEvalMock.mockResolvedValue(5);
-    const user = setupUser();
-    state.agentTests = [...manyTests, toolCallTest];
-    renderComponent();
-    await screen.findAllByText("Paged test 1");
-
-    await user.click(screen.getByRole("button", { name: "Tool Call" }));
-    await screen.findAllByText("Weather tool test");
-
-    // One test matches the filter, but Run all runs all 13 — blocked before
-    // the confirm dialog even opens.
-    await user.click(screen.getByText("Run all tests"));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(
-      screen.queryByText("Run every test on this agent"),
-    ).not.toBeInTheDocument();
-    expect(runPostCall()).toBeFalsy();
-  });
-
-  it("blocks Run N tests before resolving the selection when it exceeds the limit", async () => {
-    getMaxRowsPerEvalMock.mockResolvedValue(1);
-    const user = setupUser();
-    renderComponent();
-    await screen.findAllByText("Paged test 1");
-
-    // Select-all-matching-under-a-filter resolves the selection with a real
-    // fetch — asserting that fetch never fires proves the count was checked
-    // before the selection was resolved, not just before the run POST.
-    await user.click(screen.getByRole("button", { name: "Agent Response" }));
-    await screen.findByText("1–10 of 12 tests");
-    await user.click(screen.getByLabelText("Select all"));
-    await user.click(screen.getByText("Select all 12 tests"));
-    const callsBefore = (global.fetch as jest.Mock).mock.calls.length;
-
-    await user.click(
-      screen.getByRole("button", { name: /^Run [0-9]+ tests?/ }),
-    );
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(screen.queryByTestId("test-runner-dialog")).not.toBeInTheDocument();
-    // The only request after the click is the record of the limit being hit.
-    await waitFor(() =>
-      expect(
-        (global.fetch as jest.Mock).mock.calls
-          .slice(callsBefore)
-          .map(([url]) => String(url)),
-      ).toEqual([expect.stringMatching(/\/org-limits\/hits$/)]),
-    );
   });
 
   it("offers every test once the whole page is ticked, and counts them all", async () => {
@@ -966,7 +907,7 @@ describe("TestsTabContent — paging", () => {
     await screen.findAllByText("Paged test 1");
 
     // 13 tests, 12 of them reply tests: the reply filter spans two pages.
-    await user.click(screen.getByRole("button", { name: "Agent Response" }));
+    await user.click(screen.getByRole("button", { name: "Conversation reply" }));
     await screen.findByText("1–10 of 12 tests");
     await user.click(screen.getByLabelText("Select all"));
     await user.click(screen.getByText("Select all 12 tests"));
@@ -1000,7 +941,7 @@ describe("TestsTabContent — paging", () => {
     renderComponent();
     await screen.findAllByText("Paged test 1");
 
-    await user.click(screen.getByRole("button", { name: "Agent Response" }));
+    await user.click(screen.getByRole("button", { name: "Conversation reply" }));
     await screen.findByText("1–10 of 12 tests");
     await user.click(screen.getByLabelText("Select all"));
     await user.click(screen.getByText("Select all 12 tests"));
@@ -1019,10 +960,8 @@ describe("TestsTabContent — paging", () => {
     await user.click(screen.getByText("Select all 12 tests"));
     await user.click(screen.getAllByLabelText("Select test")[0]);
 
-    expect(screen.getByText(/tests selected/)).toHaveTextContent(
-      "9 tests selected",
-    );
-    expect(screen.queryByText("Select all 12 tests")).not.toBeInTheDocument();
+    expect(screen.getByText("Run 9 tests")).toBeInTheDocument();
+    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
   });
 
   it("asks the backend for the chosen type and keeps the count honest", async () => {
@@ -1031,7 +970,7 @@ describe("TestsTabContent — paging", () => {
     renderComponent();
     await screen.findAllByText("Paged test 1");
 
-    await user.click(screen.getByRole("button", { name: "Tool Call" }));
+    await user.click(screen.getByRole("button", { name: "Tool call" }));
 
     await screen.findAllByText("Weather tool test");
     expect(screen.queryAllByText("Paged test 1")).toHaveLength(0);
@@ -1049,7 +988,7 @@ describe("TestsTabContent — populated table", () => {
     await screen.findAllByText("Greeting test");
     expect(screen.getAllByText("Weather tool test")[0]).toBeInTheDocument();
     expect(screen.getByText("2 tests")).toBeInTheDocument();
-    expect(screen.getAllByText("Agent Response").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Conversation reply").length).toBeGreaterThan(0);
   });
 
   it("asks the backend for the tests matching what was typed", async () => {
@@ -1129,7 +1068,7 @@ describe("TestsTabContent — populated table", () => {
     renderComponent();
     await screen.findAllByText("Greeting test");
 
-    await user.click(screen.getByRole("button", { name: "Tool Call" }));
+    await user.click(screen.getByRole("button", { name: "Tool call" }));
     await screen.findAllByText("Weather tool test");
 
     state.agentTestsInit = { ok: false, status: 500 };
@@ -1165,14 +1104,15 @@ describe("TestsTabContent — populated table", () => {
   });
 
   it("selects all rows: the header Run button names the count, Delete selected appears, then clears", async () => {
+    // Every test fits on one page, so there is nothing more to offer and the
+    // strip above the table stays hidden.
     const user = setupUser();
     renderComponent();
     await screen.findAllByText("Greeting test");
     expect(screen.getByText("Run all tests")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("Select all"));
-    expect(screen.getByText("2")).toBeInTheDocument();
-    expect(screen.getByText(/tests selected/)).toBeInTheDocument();
+    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
     expect(screen.getByText("Run 2 tests")).toBeInTheDocument();
     expect(screen.queryByText("Run all tests")).not.toBeInTheDocument();
     expect(
@@ -1181,8 +1121,7 @@ describe("TestsTabContent — populated table", () => {
     // One removal action only: it deletes, it does not just detach.
     expect(screen.queryByText("Remove")).not.toBeInTheDocument();
 
-    await user.click(screen.getByText("Clear"));
-    expect(screen.queryByText(/tests selected/)).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Select all"));
     expect(screen.getByText("Run all tests")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /^Delete selected/ }),
@@ -1196,7 +1135,7 @@ describe("TestsTabContent — populated table", () => {
 
     const rowCheckboxes = screen.getAllByLabelText("Select test");
     await user.click(rowCheckboxes[0]);
-    expect(screen.getByText(/test selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 1 test")).toBeInTheDocument();
   });
 
   it("names each selection checkbox in the app's own hover text, not the browser's", async () => {
@@ -1223,7 +1162,7 @@ describe("TestsTabContent — populated table", () => {
     const checkboxes = screen.getAllByLabelText("Select test");
     expect(checkboxes.length).toBeGreaterThan(1);
     await user.click(checkboxes[checkboxes.length - 1]);
-    expect(screen.getByText(/test selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 1 test")).toBeInTheDocument();
   });
 
   it("opens the edit dialog when a row is clicked (fetches detail)", async () => {
@@ -1505,25 +1444,6 @@ describe("TestsTabContent — populated table", () => {
     await waitFor(() => expect(signOut).toHaveBeenCalled());
     expect(screen.queryByTestId("test-runner-dialog")).not.toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it("shows a limit toast and starts nothing when running more tests than allowed", async () => {
-    getMaxRowsPerEvalMock.mockResolvedValue(1);
-    const user = setupUser();
-    renderComponent();
-    await screen.findAllByText("Greeting test");
-
-    await user.click(screen.getByText("Run all tests"));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(
-      screen.queryByText("Run every test on this agent"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByTestId("test-runner-dialog")).not.toBeInTheDocument();
-    expect(
-      (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
-        String(url).endsWith("/agent-tests/agent/agent-1/run"),
-      ),
-    ).toHaveLength(0);
   });
 });
 
@@ -2268,40 +2188,13 @@ describe("TestsTabContent — benchmark & past runs", () => {
     expect(screen.getByTestId("benchmark-test-count")).toHaveTextContent("1");
     // Closing the model picker without starting keeps the ticks.
     await user.click(screen.getByText("CloseBenchmark"));
-    expect(screen.getByText(/test selected/)).toBeInTheDocument();
+    expect(screen.getByText("Run 1 test")).toBeInTheDocument();
 
     // Starting a comparison clears them.
     await user.click(screen.getByTestId("compare-header"));
     await screen.findByTestId("benchmark-dialog");
     await user.click(screen.getByText("TriggerBenchmarkCreated"));
-    expect(screen.queryByText(/test selected/)).not.toBeInTheDocument();
-  });
-
-  it("blocks header Compare models before opening the picker when linked tests exceed the limit", async () => {
-    getMaxRowsPerEvalMock.mockResolvedValue(1);
-    state.agentTests = [responseTest, toolCallTest];
-    const user = setupUser();
-    renderComponent();
-    await screen.findAllByText("Greeting test");
-
-    await user.click(screen.getByTestId("compare-header"));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(screen.queryByTestId("benchmark-dialog")).not.toBeInTheDocument();
-  });
-
-  it("blocks bulk Compare models before resolving the selection when it exceeds the limit", async () => {
-    getMaxRowsPerEvalMock.mockResolvedValue(1);
-    state.agentTests = [responseTest, toolCallTest];
-    const user = setupUser();
-    renderComponent();
-    await screen.findAllByText("Greeting test");
-
-    const rowCheckboxes = screen.getAllByLabelText("Select test");
-    await user.click(rowCheckboxes[0]);
-    await user.click(rowCheckboxes[1]);
-    await user.click(screen.getByTestId("compare-header"));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(screen.queryByTestId("benchmark-dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Run all tests")).toBeInTheDocument();
   });
 
   it("tells the parent when the run window is closed", async () => {

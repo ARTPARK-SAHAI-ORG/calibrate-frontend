@@ -52,7 +52,7 @@ describe("LlmGeneralItemPane", () => {
           actual_tool_calls: [
             { tool: "book_flight", arguments: { destination: "Delhi" } },
           ],
-          expected_tool_calls: [{ tool: "should_not_render", arguments: {} }],
+          expected_tool_calls: [{ tool: "book_train", arguments: {} }],
         }}
       />,
     );
@@ -61,7 +61,8 @@ describe("LlmGeneralItemPane", () => {
     expect(screen.getByText("destination")).toBeInTheDocument();
     expect(screen.getByText("Delhi")).toBeInTheDocument();
     expect(screen.queryByText("Item payload")).not.toBeInTheDocument();
-    expect(screen.queryByText("should_not_render")).not.toBeInTheDocument();
+    expect(screen.getByText("Expected answer")).toBeInTheDocument();
+    expect(screen.getByText("book_train")).toBeInTheDocument();
   });
 
   it("shows the text reply above the tool calls when there is both", () => {
@@ -77,6 +78,26 @@ describe("LlmGeneralItemPane", () => {
     expect(screen.getByText("Let me look that up")).toBeInTheDocument();
     expect(screen.getByText("book_flight")).toBeInTheDocument();
     expect(screen.queryByText("—")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("The reply and the tool calls are judged together"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no judged-together note when the output is only text", () => {
+    render(<LlmGeneralItemPane payload={{ input: "Hi", output: "Hello" }} />);
+    expect(
+      screen.queryByText("The reply and the tool calls are judged together"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says the agent made no tool call on a tool-call item with no output", () => {
+    render(
+      <LlmGeneralItemPane
+        payload={{ input: "Book a flight", output: "", actual_tool_calls: [] }}
+      />,
+    );
+    expect(screen.getByText("The agent made no tool call")).toBeInTheDocument();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
   });
 
   it("ignores an empty actual_tool_calls list", () => {
@@ -86,6 +107,19 @@ describe("LlmGeneralItemPane", () => {
       />,
     );
     expect(screen.getByText("Item payload")).toBeInTheDocument();
+  });
+
+  it("shows tool_calls when the item has no actual_tool_calls", () => {
+    render(
+      <LlmGeneralItemPane
+        payload={{
+          input: "Book it",
+          output: "",
+          tool_calls: [{ tool: "book_train", arguments: {} }],
+        }}
+      />,
+    );
+    expect(screen.getByText("book_train")).toBeInTheDocument();
   });
 
   const versioned = {
@@ -112,13 +146,6 @@ describe("LlmGeneralItemPane", () => {
     expect(screen.getAllByText("Hindi")).toHaveLength(2);
     expect(screen.getByText("Input")).toBeInTheDocument();
     expect(screen.getByText("Output")).toBeInTheDocument();
-  });
-
-  it("hides versions when showVersions is false", () => {
-    render(<LlmGeneralItemPane payload={versioned} showVersions={false} />);
-    expect(screen.getByText("Summarise this")).toBeInTheDocument();
-    expect(screen.queryByText("Hindi")).not.toBeInTheDocument();
-    expect(screen.queryByText("इसका सार दो")).not.toBeInTheDocument();
   });
 
   it("falls back to Input and Output titles for object fields without a label", () => {
@@ -158,4 +185,24 @@ describe("LlmGeneralItemPane name pills", () => {
       expect(screen.getByText(name).className).toContain("bg-purple-500/10");
     }
   });
+
+  it("still draws the expected answer when input and output are empty", () => {
+    render(
+      <LlmGeneralItemPane
+        payload={{ expected_tool_calls: [{ tool: "book_train", arguments: {} }] }}
+      />,
+    );
+    expect(screen.getByText("Expected answer")).toBeInTheDocument();
+  });
+});
+
+it("shows an input and an output that are only a file", () => {
+  const file = { type: "image", path: "p", url: "https://x/1" };
+  render(
+    <LlmGeneralItemPane
+      payload={{ input: { content: "", file }, output: { content: "", file } }}
+    />,
+  );
+  expect(screen.getAllByAltText("Image sent in the chat")).toHaveLength(2);
+  expect(screen.queryByText("—")).not.toBeInTheDocument();
 });

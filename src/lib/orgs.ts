@@ -14,6 +14,7 @@
  */
 
 import { orgFromPath } from "@/lib/routes";
+import { LIMITS } from "@/constants/limits";
 
 export const ACTIVE_ORG_UUID_KEY = "activeOrgUuid";
 export const ACTIVE_ORG_CHANGED_EVENT = "calibrate:active-org-changed";
@@ -77,6 +78,36 @@ export type OrganizationSettings = {
      *  agents you connect, whose own server answers each call. */
     run_models_in_parallel?: boolean;
   };
+  talk_to_agent?: {
+    /** Messages a day an agent's chat link answers, for every agent in this
+     *  workspace that has no number of its own. */
+    default_messages_per_day?: number;
+  };
+  /** The workspace's own colour, used on the main buttons of its labelling
+   *  jobs. Empty means the app's usual black. */
+  branding?: { primary_colour?: string | null };
+  /** What a new labelling job starts with, and the welcome window every
+   *  labelling job of the workspace opens on. */
+  labelling_jobs?: Partial<LabellingDefaults & WelcomeSettings>;
+};
+
+/** The welcome window a labeller sees first. An empty heading or
+ *  description means the standard one; on a task, it means "the same as the
+ *  workspace". */
+export type WelcomeSettings = {
+  welcome_heading: string | null;
+  /** Formatted text, as the description editor writes it. */
+  welcome_description: string | null;
+  show_example_image: boolean;
+};
+
+export type ReasoningMode = "optional" | "required" | "hidden";
+
+export type LabellingDefaults = {
+  comments_enabled: boolean;
+  show_rating_scores: boolean;
+  /** One choice, used for every label. */
+  reasoning_mode: ReasoningMode;
 };
 
 export type Organization = {
@@ -84,6 +115,8 @@ export type Organization = {
   name: string;
   is_personal: boolean;
   settings?: OrganizationSettings;
+  /** Where the workspace's logo can be read from, or null when it has none. */
+  logo_url?: string | null;
   created_by_user_id: string;
   member_role: OrganizationRole;
   created_at: string;
@@ -99,6 +132,46 @@ export function workspaceRunModelsInParallel(
   org: Organization | undefined,
 ): boolean | undefined {
   return org?.settings?.model_benchmarking?.run_models_in_parallel;
+}
+
+/** Messages a day an agent's chat link answers when the agent has no number
+ *  of its own. Unknown reads as the backend's default. */
+export function workspaceDefaultMessagesPerDay(
+  org: Organization | undefined,
+): number {
+  return (
+    org?.settings?.talk_to_agent?.default_messages_per_day ??
+    LIMITS.DEFAULT_MAX_CHAT_REPLIES_PER_DAY
+  );
+}
+
+/** What a new labelling job starts with in this workspace. */
+export function workspaceLabellingDefaults(
+  org: Organization | undefined,
+): LabellingDefaults {
+  const jobs = org?.settings?.labelling_jobs;
+  return {
+    comments_enabled: jobs?.comments_enabled ?? true,
+    show_rating_scores: jobs?.show_rating_scores ?? true,
+    reasoning_mode: jobs?.reasoning_mode ?? "optional",
+  };
+}
+
+/** The welcome window this workspace's labelling jobs open on. */
+export function workspaceWelcome(org: Organization | undefined): WelcomeSettings {
+  const jobs = org?.settings?.labelling_jobs;
+  return {
+    welcome_heading: jobs?.welcome_heading ?? null,
+    welcome_description: jobs?.welcome_description ?? null,
+    show_example_image: jobs?.show_example_image ?? true,
+  };
+}
+
+/** The workspace's own colour, or null for the app's usual black. */
+export function workspacePrimaryColour(
+  org: Organization | undefined,
+): string | null {
+  return org?.settings?.branding?.primary_colour ?? null;
 }
 
 export type OrganizationMember = {

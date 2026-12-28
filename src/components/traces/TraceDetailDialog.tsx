@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { StoppedEarlyNote } from "@/components/chat/StoppedEarlyNote";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useHideFloatingButton } from "@/components/AppLayout";
 import { Link } from "@/lib/nav";
 import {
@@ -20,23 +22,40 @@ import {
   normalizeToolCall,
   type TestCaseHistory,
   type TestCaseOutput,
+  MIDDLE_COLUMN_MIN_CLASS,
+  MIDDLE_COLUMN_MIN_WIDTH,
 } from "@/components/test-results/shared";
 import { Section } from "@/components/human-labelling/item-panes/shared";
 import {
   fetchTrace,
+  fetchTraces,
   fetchTraceScores,
+  scoreTrace,
+  MAX_TRACES_PAGE_SIZE,
   traceInputTurns,
   TraceDetail,
   TraceOutput,
   TraceConversation,
+  TraceFeedback,
+  TraceScoringIneligibleEvaluator,
   TraceScoringRun,
+  TraceSource,
   TraceTurn,
 } from "@/lib/tracesApi";
 import { isTraceScoringInProgress } from "@/lib/traceScoring";
 import { POLLING_INTERVAL_MS } from "@/constants/polling";
 import { reportError } from "@/lib/reportError";
-import { formatTraceDate } from "./TracesTable";
-import { TraceScorePanel } from "./TraceScorePanel";
+import { parseBackendErrorMessage } from "@/lib/parseBackendError";
+import {
+  formatTraceDate,
+  TraceFeedbackThumb,
+  TraceSourceLabel,
+} from "./TracesTable";
+import {
+  evaluatorsSetUpSince,
+  TraceScorePanel,
+  type TraceScorePanelProps,
+} from "./TraceScorePanel";
 
 type TraceDetailDialogProps = {
   isOpen: boolean;
@@ -52,6 +71,23 @@ type TraceDetailDialogProps = {
    *  name the evaluator but not what it judges, so the words come from the
    *  agent's own evaluator list. */
   evaluatorDescriptions?: Record<string, string>;
+  /** The agent's evaluators that cannot score traces, and why. */
+  ineligibleEvaluators?: TraceScoringIneligibleEvaluator[];
+  /** The agent's evaluators that can score this trace now. With any, a trace
+   *  skipped for lacking one can be scored again. */
+  scoringEvaluatorNames?: string[];
+  /** The same evaluators by id. */
+  scoringEvaluatorUuids?: string[];
+  /** Told once a new scoring run was started, so the list can show it. */
+  onScored?: () => void;
+  /** The button that adds a tool call evaluator, for a trace skipped because
+   *  the agent has none. */
+  addToolCallEvaluator?: React.ReactNode;
+  /** Opens the agent's Evaluators tab, for a trace no evaluator fits. */
+  onGoToEvaluators?: () => void;
+  /** A window opened from inside this one is on screen, so Escape and the
+   *  arrow keys belong to it. */
+  keysPaused?: boolean;
   /** Whether this trace is ticked in the list behind the dialog. */
   isSelected?: boolean;
   /** Tick or untick this trace without closing the dialog and going back to
@@ -64,6 +100,12 @@ type TraceDetailDialogProps = {
   /** Show this conversation instead of a single trace. Its newest trace's
    *  stored history plus its reply is the whole conversation. */
   conversation?: TraceConversation | null;
+  /** Passed to the scores panel to name the trace's input the agent's way. */
+  agentNature?: TraceScorePanelProps["agentNature"];
+  /** Passed to the scores panel, which offers Configure on each. */
+  unconfiguredEvaluators?: TraceScorePanelProps["unconfigured"];
+  onConfigureEvaluator?: (evaluatorUuid: string) => void;
+  configuringEvaluatorUuid?: string | null;
 };
 
 /** Last user turn, else a generic heading when the history has no user text. */
@@ -98,6 +140,33 @@ function historyToolCalls(turn: TraceTurn): TestCaseHistory["tool_calls"] {
       },
     };
   });
+}
+
+/**
+ * Which feedback goes under which agent reply in a conversation read back
+ * whole. A chat trace is one user message and the agent's answer to it, so the
+ * Nth trace (oldest first) is the last agent text reply after the Nth user
+ * message. The newest trace's reply is the conversation's output, so its
+ * feedback comes back as `last` rather than by position.
+ */
+export function feedbackByReply(
+  history: TestCaseHistory[],
+  feedbacks: (TraceFeedback | null | undefined)[],
+): { byIndex: Map<number, TraceFeedback>; last: TraceFeedback | null } {
+  const byIndex = new Map<number, TraceFeedback>();
+  let users = 0;
+  let reply = -1;
+  history.forEach((message, index) => {
+    if (message.role === "user") {
+      const feedback = users > 0 && reply >= 0 ? feedbacks[users - 1] : null;
+      if (feedback) byIndex.set(reply, feedback);
+      users += 1;
+      reply = -1;
+    } else if (message.role === "assistant" && !message.tool_calls?.length) {
+      reply = index;
+    }
+  });
+  return { byIndex, last: (users > 0 && feedbacks[users - 1]) || null };
 }
 
 /** Map stored OpenAI-ish turns into the shared conversation renderer. */
@@ -166,12 +235,31 @@ export function toTestCaseOutput(
  * uses. Tool calls sit under the output, or stand in for it when the agent
  * called a tool instead of replying.
  */
+/** The feedback a person left on the chat link, drawn under the reply it is
+ *  about: the thumb, then their comment. */
+function TraceFeedbackLine({ feedback }: { feedback: TraceFeedback }) {
+  return (
+    <div className="mt-2 flex items-start gap-2 text-sm text-foreground">
+      <span className="mt-0.5 flex">
+        <TraceFeedbackThumb feedback={feedback} />
+      </span>
+      {feedback.comment && (
+        <span className="whitespace-pre-wrap break-words">
+          {feedback.comment}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function PlainTraceView({
   input,
   output,
+  afterOutput,
 }: {
   input: string;
   output: TraceOutput;
+  afterOutput?: React.ReactNode;
 }) {
   const response = output.response?.trim() ?? "";
   const toolCalls = (output.tool_calls ?? []).filter((call) => call.tool);
@@ -202,6 +290,7 @@ function PlainTraceView({
         {!response && toolCalls.length === 0 && (
           <p className="text-sm text-muted-foreground">—</p>
         )}
+        {afterOutput}
       </Section>
     </div>
   );
@@ -246,12 +335,14 @@ function TraceMetaPanel({
   createdAt,
   labels,
   metadata,
+  source,
 }: {
   messageId: string | null;
   conversationId: string | null;
   createdAt: string;
   labels: string[] | null;
   metadata: MetadataEntry[] | null;
+  source?: TraceSource;
 }) {
   const tags = labels ?? [];
 
@@ -262,6 +353,14 @@ function TraceMetaPanel({
         <MetaBlock label="Conversation" value={conversationId} />
       )}
       <MetaBlock label="Created" value={formatTraceDate(createdAt)} />
+      {source && (
+        <div>
+          <span className="block text-sm font-semibold text-foreground mb-1">
+            Source
+          </span>
+          <TraceSourceLabel source={source} tag />
+        </div>
+      )}
       {tags.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-foreground">Labels</h3>
@@ -303,6 +402,17 @@ export function TraceDetailDialog({
   onToggleSelected,
   selectedCount = 0,
   conversation = null,
+  ineligibleEvaluators,
+  scoringEvaluatorNames = [],
+  scoringEvaluatorUuids = [],
+  onScored,
+  unconfiguredEvaluators,
+  onConfigureEvaluator,
+  configuringEvaluatorUuid,
+  agentNature,
+  addToolCallEvaluator,
+  onGoToEvaluators,
+  keysPaused = false,
 }: TraceDetailDialogProps) {
   useHideFloatingButton(isOpen);
   // Scores belong to one turn, not the conversation, so none are loaded for it.
@@ -321,6 +431,10 @@ export function TraceDetailDialog({
   // Only the newest run is drawn, so only that one is kept.
   const [latestRun, setLatestRun] = useState<TraceScoringRun | null>(null);
   const [scoresError, setScoresError] = useState<string | null>(null);
+  // A conversation's feedback, one entry per trace, oldest first.
+  const [turnFeedback, setTurnFeedback] = useState<
+    (TraceFeedback | null | undefined)[]
+  >([]);
   const trace = isOpen && loaded?.uuid === traceUuid ? loaded.trace : null;
   const visibleRun = loaded?.uuid === traceUuid ? latestRun : null;
   const hasOpenScoreRun = isTraceScoringInProgress(visibleRun?.status);
@@ -337,8 +451,9 @@ export function TraceDetailDialog({
       setLoaded(null);
       setLatestRun(null);
       setScoresError(null);
+      setTurnFeedback([]);
       try {
-        const [data, scores] = await Promise.all([
+        const [data, scores, turns] = await Promise.all([
           fetchTrace(accessToken, traceUuid),
           isConversation
             ? { runs: [] as TraceScoringRun[] }
@@ -349,10 +464,27 @@ export function TraceDetailDialog({
                 }
                 return { runs: [] as TraceScoringRun[] };
               }),
+          // ponytail: one page of 200 turns; a longer conversation shows no
+          // feedback on its oldest replies. Page through if that happens.
+          conversation
+            ? fetchTraces(accessToken, {
+                agentId: conversation.agent_id,
+                conversationId: conversation.conversation_id,
+                limit: MAX_TRACES_PAGE_SIZE,
+                offset: 0,
+              }).catch((err) => {
+                reportError("Error fetching conversation feedback:", err);
+                return null;
+              })
+            : null,
         ]);
         if (!cancelled) {
           setLoaded({ uuid: traceUuid, trace: data });
           setLatestRun(scores.runs?.[0] ?? null);
+          // The list comes newest first.
+          setTurnFeedback(
+            (turns?.items ?? []).map((t) => t.feedback).reverse(),
+          );
         }
       } catch (err) {
         reportError("Error fetching trace:", err);
@@ -370,6 +502,9 @@ export function TraceDetailDialog({
     return () => {
       cancelled = true;
     };
+    // The conversation object changes with every list read; its id is what
+    // decides what to fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, traceUuid, accessToken, isConversation]);
 
   useEffect(() => {
@@ -390,9 +525,76 @@ export function TraceDetailDialog({
     };
   }, [isOpen, traceUuid, accessToken, hasOpenScoreRun]);
 
-  useDialogNavKeys({ isOpen, onClose, hasPrev, onPrev, hasNext, onNext });
+  // The trace being sent, so moving to another trace leaves its button on.
+  const [scoringUuid, setScoringUuid] = useState<string | null>(null);
+  const shownTraceRef = useRef(traceUuid);
+  shownTraceRef.current = traceUuid;
+  const startScoring = async () => {
+    if (!accessToken || !traceUuid || scoringUuid === traceUuid) return;
+    const scored = traceUuid;
+    setScoringUuid(scored);
+    try {
+      const run = await scoreTrace(accessToken, scored);
+      onScored?.();
+      // The reader may have moved to another trace while this was sent.
+      if (shownTraceRef.current !== scored) return;
+      // A pending run shows the spinner, and the poll above takes it from there.
+      // Scoring a completed trace again keeps its scores and judges only the
+      // evaluators set up since, as the backend's new run does.
+      setLatestRun((previous) => {
+        const newlyScored = evaluatorsSetUpSince(
+          previous,
+          scoringEvaluatorUuids,
+        );
+        return {
+          run_uuid: run.run_uuid,
+          status: run.status,
+          created_at: new Date().toISOString(),
+          error: null,
+          results: newlyScored.length > 0 ? (previous?.results ?? []) : [],
+          newly_scored_evaluators: newlyScored,
+        };
+      });
+    } catch (err) {
+      toast.error(
+        parseBackendErrorMessage(
+          err,
+          "Could not score this trace. Please try again.",
+        ),
+      );
+    } finally {
+      setScoringUuid((current) => (current === scored ? null : current));
+    }
+  };
+  const canScore = scoringEvaluatorNames.length > 0;
+  const scoreButton = (label: string) =>
+    canScore ? (
+      <Button
+        size="sm"
+        onClick={() => void startScoring()}
+        isLoading={scoringUuid === traceUuid}
+      >
+        {label}
+      </Button>
+    ) : undefined;
+  const tryAgain = canScore ? () => void startScoring() : undefined;
+
+  useDialogNavKeys({
+    isOpen: isOpen && !keysPaused,
+    onClose,
+    hasPrev,
+    onPrev,
+    hasNext,
+    onNext,
+  });
   // Same width and limits as the evaluators column of the test results window.
-  const scoresPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const scoresPanel = useResizableWidth(
+    440,
+    320,
+    720,
+    "grow-left",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
 
   const history = useMemo(
     () => (trace ? turnsToHistory(trace.input) : []),
@@ -402,6 +604,26 @@ export function TraceDetailDialog({
     () => (trace ? toTestCaseOutput(trace.output) : undefined),
     [trace],
   );
+  // In a conversation each reply carries the feedback of its own trace.
+  const conversationFeedback = useMemo(
+    () => (isConversation ? feedbackByReply(history, turnFeedback) : null),
+    [isConversation, history, turnFeedback],
+  );
+  const lastFeedback = conversationFeedback
+    ? conversationFeedback.last
+    : trace?.feedback;
+  const feedbackLine = (
+    <>
+      {trace?.output?.stopped_early && <StoppedEarlyNote />}
+      {lastFeedback && <TraceFeedbackLine feedback={lastFeedback} />}
+    </>
+  );
+  const afterTurn = conversationFeedback
+    ? (index: number) => {
+        const feedback = conversationFeedback.byIndex.get(index);
+        return feedback ? <TraceFeedbackLine feedback={feedback} /> : null;
+      }
+    : undefined;
   // The heading shortens a long trace id with an ellipsis, so the whole id goes
   // in hover text only when it has been cut short.
   const headingText = conversation
@@ -426,7 +648,11 @@ export function TraceDetailDialog({
       <div className="bg-background rounded-xl w-full max-w-[95vw] h-[92vh] flex flex-col shadow-2xl">
         <div className="relative flex items-start justify-between gap-3 p-5 md:p-6 border-b border-border">
           {headingClipped ? (
-            <Tooltip content={headingText} className="min-w-0">
+            <Tooltip
+              content={headingText}
+              className="min-w-0"
+              onPhoneTap="openRow"
+            >
               {heading}
             </Tooltip>
           ) : (
@@ -457,10 +683,10 @@ export function TraceDetailDialog({
                 "what did that press do", so it goes away with the trace it
                 was counting. */}
             {onToggleSelected && isSelected && selectedCount > 0 && (
-                <span className="inline-flex items-center h-8 px-2.5 rounded-md border border-border bg-muted/40 text-xs font-medium text-foreground whitespace-nowrap">
-                  {selectedCount} selected
-                </span>
-              )}
+              <span className="inline-flex items-center h-8 px-2.5 rounded-md border border-border bg-muted/40 text-xs font-medium text-foreground whitespace-nowrap">
+                {selectedCount} selected
+              </span>
+            )}
             {onToggleSelected && (
               // Both states are filled so neither reads as switched off, and
               // they are different colours so a glance says which one it is.
@@ -510,11 +736,14 @@ export function TraceDetailDialog({
                   createdAt={trace.created_at}
                   labels={trace.labels ?? null}
                   metadata={trace.metadata}
+                  source={trace.source}
                 />
               )}
             </div>
           )}
-          <div className="flex-1 overflow-y-auto min-w-0">
+          <div
+            className={`flex-1 overflow-y-auto min-w-0 ${MIDDLE_COLUMN_MIN_CLASS}`}
+          >
             {isLoading && (
               <div className="p-5 md:p-6">
                 <LoadingState />
@@ -527,7 +756,11 @@ export function TraceDetailDialog({
             )}
             {trace &&
               (typeof trace.input === "string" ? (
-                <PlainTraceView input={trace.input} output={trace.output} />
+                <PlainTraceView
+                  input={trace.input}
+                  output={trace.output}
+                  afterOutput={feedbackLine}
+                />
               ) : (
                 <TestDetailView
                   history={history}
@@ -535,6 +768,8 @@ export function TraceDetailDialog({
                   passed={true}
                   showVerdict={false}
                   markOutput={!isConversation}
+                  afterOutput={feedbackLine}
+                  afterTurn={afterTurn}
                 />
               ))}
             {/* Scores under the conversation on mobile only; on desktop
@@ -545,6 +780,18 @@ export function TraceDetailDialog({
                   run={visibleRun}
                   error={scoresError}
                   descriptions={evaluatorDescriptions}
+                  ineligible={ineligibleEvaluators}
+                  addToolCallEvaluator={addToolCallEvaluator}
+                  onGoToEvaluators={onGoToEvaluators}
+                  scoreTrace={scoreButton("Score this trace")}
+                  scoreAgain={scoreButton("Score this trace again")}
+                  scoringEvaluatorNames={scoringEvaluatorNames}
+                  scoringEvaluatorUuids={canScore ? scoringEvaluatorUuids : []}
+                  onTryAgain={tryAgain}
+                  agentNature={agentNature}
+                  unconfigured={unconfiguredEvaluators}
+                  onConfigure={onConfigureEvaluator}
+                  configuringUuid={configuringEvaluatorUuid}
                 />
               </div>
             )}
@@ -568,6 +815,20 @@ export function TraceDetailDialog({
                     run={visibleRun}
                     error={scoresError}
                     descriptions={evaluatorDescriptions}
+                    ineligible={ineligibleEvaluators}
+                    addToolCallEvaluator={addToolCallEvaluator}
+                    onGoToEvaluators={onGoToEvaluators}
+                    scoreTrace={scoreButton("Score this trace")}
+                    scoreAgain={scoreButton("Score this trace again")}
+                    scoringEvaluatorNames={scoringEvaluatorNames}
+                    scoringEvaluatorUuids={
+                      canScore ? scoringEvaluatorUuids : []
+                    }
+                    onTryAgain={tryAgain}
+                    agentNature={agentNature}
+                    unconfigured={unconfiguredEvaluators}
+                    onConfigure={onConfigureEvaluator}
+                    configuringUuid={configuringEvaluatorUuid}
                   />
                 </div>
               </div>

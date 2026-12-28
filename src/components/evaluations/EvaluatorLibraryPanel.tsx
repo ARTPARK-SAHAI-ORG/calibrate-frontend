@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useAccessToken } from "@/hooks";
+import { useAccessToken, useBulkDeletion } from "@/hooks";
 import { reportError } from "@/lib/reportError";
 import { DeleteConfirmationDialog } from "@/components/DeleteConfirmationDialog";
 import { CreateEvaluatorFlow } from "@/components/evaluators/CreateEvaluatorFlow";
-import { EvaluatorCard } from "@/components/evaluators/EvaluatorCard";
+import { CreateEvaluatorButton } from "@/components/evaluators/EvaluatorListButtons";
+import { EvaluatorsTable } from "@/components/evaluators/EvaluatorsTable";
 import {
   DuplicateEvaluatorButton,
   EVALUATOR_CARD_BUTTON_CLASS,
@@ -21,40 +22,46 @@ import {
 } from "@/lib/evaluatorApi";
 import type { EvaluatorType } from "@/components/EvaluatorPills";
 
-// Same emerald tint the create action carries on the agent Evaluators tab and
-// inside a new run, so the button reads the same everywhere.
-const CREATE_BUTTON_CLASS =
-  "h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base font-medium border cursor-pointer transition-colors bg-emerald-500/12 border-emerald-500/45 text-emerald-950 dark:text-emerald-100 hover:bg-emerald-500/22 dark:hover:bg-emerald-500/18";
-
 type EvaluatorLibraryPanelProps = {
   /** Only evaluators of these kinds are listed and created here. */
   evaluatorTypes: EvaluatorType[];
-  /**
-   * Set when the panel is the whole page rather than one tab of it: the panel
-   * then draws the page header (title, description under it, action on the
-   * right) the same way every other list page does.
-   */
-  title?: string;
-  /** One line under the tab saying what these evaluators are for. */
+  /** One line saying what these evaluators are for. */
   description: string;
-};
+} & (
+  | {
+      /** The panel is the whole page, so it draws the page header too. */
+      title: string;
+      createOpen?: undefined;
+      onCreateOpenChange?: undefined;
+    }
+  | {
+      /** The panel is one tab of a page whose own header holds the Create
+       *  evaluator button, so that page says when the form is open. */
+      title?: undefined;
+      createOpen: boolean;
+      onCreateOpenChange: (open: boolean) => void;
+    }
+);
 
 /**
- * Every evaluator of one kind, with view, delete and create, drawn with the
- * same `EvaluatorCard` the agent Evaluators tab uses. Used by the Evaluators tab
- * on the Speech-to-Text and Text-to-Speech pages, so evaluators can be managed
- * without starting a run.
+ * Every evaluator of the given kinds, with view, duplicate, delete and create.
+ * Used by the two Evaluators pages in the sidebar and by the Evaluators tab on
+ * the Speech-to-Text and Text-to-Speech pages.
  */
 export function EvaluatorLibraryPanel({
   evaluatorTypes,
   title,
   description,
+  createOpen,
+  onCreateOpenChange,
 }: EvaluatorLibraryPanelProps) {
   const backendAccessToken = useAccessToken();
   const [evaluators, setEvaluators] = useState<EvaluatorData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [createFlowOpen, setCreateFlowOpen] = useState(false);
+  const [ownCreateOpen, setOwnCreateOpen] = useState(false);
+  const createFlowOpen = createOpen ?? ownCreateOpen;
+  const setCreateFlowOpen = onCreateOpenChange ?? setOwnCreateOpen;
   const [deleteTarget, setDeleteTarget] = useState<EvaluatorData | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -118,19 +125,37 @@ export function EvaluatorLibraryPanel({
       )
     : evaluators;
 
-  const createButton = (
-    <button
-      type="button"
-      onClick={() => setCreateFlowOpen(true)}
-      className={CREATE_BUTTON_CLASS}
-    >
-      Create evaluator
-    </button>
-  );
+  // Deletes every ticked evaluator in one call: all of them or none.
+  const bulkDeletion = useBulkDeletion<EvaluatorData>({
+    items: shown,
+    onDeleted: (uuids) =>
+      setEvaluators((prev) => prev.filter((e) => !uuids.includes(e.uuid))),
+    accessToken: backendAccessToken,
+    // Replaced by each row's own "Select <name>".
+    selectLabel: "Select evaluator",
+    isEligible: canDeleteEvaluator,
+    ineligibleTooltip: () => "This evaluator cannot be deleted",
+    buildBulkRequest: (backendUrl, uuids) => ({
+      url: `${backendUrl}/evaluators/bulk-delete`,
+      method: "POST",
+      body: JSON.stringify({ evaluator_ids: uuids }),
+    }),
+    // Required by the hook; deleting one evaluator keeps its own dialog below.
+    buildSingleRequest: (backendUrl, uuid) => ({
+      url: `${backendUrl}/evaluators/${uuid}`,
+      method: "DELETE",
+    }),
+    bulkRejectionStatus: 404,
+    formatBulkRejection: () =>
+      "One of these evaluators no longer exists, so nothing was deleted. Reload the page and try again.",
+    failureMessage:
+      "Could not delete these evaluators. Nothing was deleted. Please try again.",
+  });
+  const bulkUuids = bulkDeletion.itemsToDeleteBulk;
 
   return (
     <div className="flex flex-col">
-      {title ? (
+      {title && (
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4 md:mb-6">
           <div>
             <h1 className="text-xl md:text-2xl font-semibold">{title}</h1>
@@ -138,14 +163,7 @@ export function EvaluatorLibraryPanel({
               {description}
             </p>
           </div>
-          {createButton}
-        </div>
-      ) : (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <p className="text-sm md:text-base text-muted-foreground">
-            {description}
-          </p>
-          {createButton}
+          <CreateEvaluatorButton onClick={() => setCreateFlowOpen(true)} />
         </div>
       )}
 
@@ -197,36 +215,58 @@ export function EvaluatorLibraryPanel({
           </p>
         </div>
       ) : (
-        <div className="space-y-3 md:space-y-4">
-          {shown.map((evaluator) => (
-            <EvaluatorCard
-              key={evaluator.uuid}
-              evaluator={evaluator}
-              actions={
-                <>
-                  <DuplicateEvaluatorButton
-                    evaluator={evaluator}
-                    onCreated={() => load()}
-                  />
-                  {canDeleteEvaluator(evaluator) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteError(null);
-                        setDeleteTarget(evaluator);
-                      }}
-                      className={EVALUATOR_CARD_BUTTON_CLASS}
-                    >
-                      <TrashIcon className="w-4 h-4" />
-                      Delete
-                    </button>
-                  )}
-                </>
-              }
-            />
-          ))}
-        </div>
+        <EvaluatorsTable
+          evaluators={shown}
+          bulk={{
+            selection: bulkDeletion,
+            verb: "Delete",
+            onClick: bulkDeletion.openBulkDeleteDialog,
+          }}
+          renderActions={(evaluator) => (
+            <>
+              <DuplicateEvaluatorButton
+                evaluator={evaluator}
+                onCreated={() => load()}
+              />
+              {canDeleteEvaluator(evaluator) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteTarget(evaluator);
+                  }}
+                  className={EVALUATOR_CARD_BUTTON_CLASS}
+                >
+                  <TrashIcon className="w-4 h-4" />
+                  Delete
+                </button>
+              )}
+            </>
+          )}
+        />
       )}
+
+      {/* Delete the ticked evaluators for good */}
+      <DeleteConfirmationDialog
+        isOpen={bulkDeletion.deleteDialogOpen}
+        onClose={bulkDeletion.closeDeleteDialog}
+        onConfirm={bulkDeletion.deleteItems}
+        title={
+          bulkUuids.length === 1
+            ? "Delete evaluator"
+            : `Delete ${bulkUuids.length} evaluators`
+        }
+        message={
+          bulkUuids.length === 1
+            ? deleteEvaluatorWarning(
+                evaluators.find((e) => e.uuid === bulkUuids[0])?.name ?? "",
+              )
+            : `Permanently deleting these ${bulkUuids.length} evaluators will remove them from everywhere they are used and cannot be undone.`
+        }
+        confirmText="Delete"
+        isDeleting={bulkDeletion.isDeleting}
+        error={bulkDeletion.deleteError}
+      />
 
       <DeleteConfirmationDialog
         isOpen={!!deleteTarget}
@@ -240,11 +280,7 @@ export function EvaluatorLibraryPanel({
         message={deleteEvaluatorWarning(deleteTarget?.name ?? "")}
         confirmText="Delete"
         isDeleting={isDeleting}
-        extraContent={
-          deleteError ? (
-            <p className="text-sm text-red-500">{deleteError}</p>
-          ) : undefined
-        }
+        error={deleteError}
       />
 
       <CreateEvaluatorFlow

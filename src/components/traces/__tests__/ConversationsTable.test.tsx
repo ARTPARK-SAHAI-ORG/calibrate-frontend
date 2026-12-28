@@ -1,4 +1,4 @@
-import { render, screen, setupUser } from "@/test-utils";
+import { render, screen, setupUser, waitFor } from "@/test-utils";
 import { ConversationsTable } from "../ConversationsTable";
 import type { TraceConversation, TraceSummary } from "@/lib/tracesApi";
 
@@ -43,6 +43,27 @@ function renderTable(conversations: TraceConversation[]) {
 }
 
 describe("ConversationsTable", () => {
+  it("shows the whole of a cut-off conversation id on hover", async () => {
+    const widths = [
+      jest
+        .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+        .mockReturnValue(300),
+      jest
+        .spyOn(HTMLElement.prototype, "clientWidth", "get")
+        .mockReturnValue(80),
+    ];
+    const user = setupUser();
+    renderTable([conversation("conv-a")]);
+    const shown = screen.getAllByText("conv-a");
+    expect(document.querySelector("[title]")).toBeNull();
+
+    await user.hover(shown[0]);
+    await waitFor(() =>
+      expect(screen.getAllByText("conv-a")).toHaveLength(shown.length + 1),
+    );
+    widths.forEach((w) => w.mockRestore());
+  });
+
   it("renders a row per conversation with its id and previews, and no count", () => {
     renderTable([
       conversation("conv-a"),

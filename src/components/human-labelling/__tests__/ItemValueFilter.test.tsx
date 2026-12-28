@@ -1,6 +1,7 @@
 import { render, screen, setupUser } from "@/test-utils";
 import {
   ItemValueFilter,
+  RATED_FILTER,
   activeValueFilters,
   describeValueFilter,
   isValueFilterActive,
@@ -39,6 +40,7 @@ const rating: ValueFilterEvaluator = {
   output_config: {
     scale: [
       { value: 1, name: "Poor" },
+      { value: 2, name: "" },
       { value: 3, name: "Great" },
     ],
   },
@@ -59,12 +61,54 @@ describe("valueFilterOptions", () => {
     ]);
   });
 
+  it("lists both kinds of options in the order set on the evaluator", () => {
+    const labels = (
+      output_type: "binary" | "rating",
+      scale: { value: boolean | number; name: string }[],
+    ) =>
+      valueFilterOptions({
+        uuid: "e",
+        name: "E",
+        output_type,
+        scale_min: 1,
+        scale_max: 2,
+        output_config: { scale },
+      }).map((o) => o.shortLabel);
+    expect(
+      labels("binary", [
+        { value: false, name: "No" },
+        { value: true, name: "Yes" },
+      ]),
+    ).toEqual(["No", "Yes"]);
+    expect(
+      labels("rating", [
+        { value: 2, name: "Good" },
+        { value: 1, name: "Bad" },
+      ]),
+    ).toEqual(["Good", "Bad"]);
+  });
+
   it("offers one option per rating level, naming the levels that have names", () => {
     expect(valueFilterOptions(rating)).toEqual([
       { value: 1, label: "1 — Poor", shortLabel: "Poor" },
       { value: 2, label: "2", shortLabel: "2" },
       { value: 3, label: "3 — Great", shortLabel: "Great" },
     ]);
+  });
+
+  it("leaves out the numbers a rating scale skips", () => {
+    const options = valueFilterOptions({
+      ...rating,
+      scale_max: 5,
+      output_config: {
+        scale: [
+          { value: 1, name: "Bad" },
+          { value: 3, name: "Okay" },
+          { value: 5, name: "Good" },
+        ],
+      },
+    });
+    expect(options.map((o) => o.value)).toEqual([1, 3, 5]);
   });
 
   it("offers nothing for a rating evaluator with no scale bounds", () => {
@@ -436,6 +480,45 @@ describe("ItemValueFilter", () => {
     );
     await user.click(screen.getByRole("button", { name: "Clear all" }));
     expect(onChange).toHaveBeenCalledWith([]);
+  });
+
+  it("offers rated and cannot be rated in the list itself, each applied by one click", async () => {
+    const user = setupUser();
+    const onChange = jest.fn();
+    const evaluators = [binary, RATED_FILTER];
+    const { rerender } = render(
+      <ItemValueFilter
+        evaluators={evaluators}
+        filters={[]}
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "+ Add filter" }));
+    expect(
+      screen.getByRole("button", { name: "Has been rated" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cannot be rated" }));
+    const picked = [{ evaluatorId: "rated", values: [false] }];
+    expect(onChange).toHaveBeenLastCalledWith(picked);
+
+    rerender(
+      <ItemValueFilter
+        evaluators={evaluators}
+        filters={picked}
+        onChange={onChange}
+      />,
+    );
+    // The tag says only the words, and the list no longer offers either.
+    expect(screen.getByText("Cannot be rated")).toBeInTheDocument();
+    expect(screen.queryByText("is")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ Add filter" }));
+    expect(
+      screen.queryByRole("button", { name: "Has been rated" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Remove Cannot be rated" }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
   it("closes the panel on Escape", async () => {

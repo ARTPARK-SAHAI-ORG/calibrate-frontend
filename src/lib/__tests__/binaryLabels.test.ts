@@ -6,6 +6,7 @@ import {
   binaryScaleFor,
   getBinaryDescription,
   getBinaryLabel,
+  ratingScores,
   toRatingScale,
 } from "../binaryLabels";
 
@@ -92,8 +93,8 @@ describe("toRatingScale", () => {
       { value: 2, name: null },
     ]);
     expect(result).toEqual([
-      { value: 1, name: "One", description: null },
-      { value: 2, name: null, description: null },
+      { value: 1, name: "One", description: null, color: null },
+      { value: 2, name: null, description: null, color: null },
     ]);
   });
 
@@ -108,8 +109,13 @@ describe("toRatingScale", () => {
         { value: 2, name: "Two", description: "   " },
       ]),
     ).toEqual([
-      { value: 1, name: "One", description: "Ignores the question." },
-      { value: 2, name: "Two", description: null },
+      {
+        value: 1,
+        name: "One",
+        description: "Ignores the question.",
+        color: null,
+      },
+      { value: 2, name: "Two", description: null, color: null },
     ]);
   });
 });
@@ -162,5 +168,14 @@ describe("getBinaryDescription", () => {
     expect(getBinaryDescription([{ value: "yes", description: "Right." }], true)).toBe(
       "Right.",
     );
+  });
+});
+
+describe("ratingScores", () => {
+  it("lists the scores a rating offers, lowest first", () => {
+    expect(ratingScores([{ value: 5 }, { value: 1 }, { value: 3 }])).toEqual([
+      1, 3, 5,
+    ]);
+    expect(ratingScores(null)).toEqual([]);
   });
 });

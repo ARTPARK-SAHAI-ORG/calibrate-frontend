@@ -22,6 +22,7 @@ import {
   JobDeleteDialog,
 } from "@/components/eval-jobs/JobDeleteControls";
 import { useDatasetManagement, useJobDeletion } from "@/hooks";
+import { CreateEvaluatorButton } from "@/components/evaluators/EvaluatorListButtons";
 import { EvaluatorLibraryPanel } from "@/components/evaluations/EvaluatorLibraryPanel";
 import { parseBackendTime } from "@/lib/relativeTime";
 
@@ -57,6 +58,8 @@ function STTPageInner() {
     const tab = searchParams.get("tab");
     return tab === "datasets" || tab === "evaluators" ? tab : "evaluations";
   });
+
+  const [showCreateEvaluator, setShowCreateEvaluator] = useState(false);
 
   // Evaluations state
   const [jobs, setJobs] = useState<STTJob[]>([]);
@@ -251,7 +254,11 @@ function STTPageInner() {
             >
               New dataset
             </button>
-          ) : null}
+          ) : (
+            <CreateEvaluatorButton
+              onClick={() => setShowCreateEvaluator(true)}
+            />
+          )}
         </div>
 
         {/* Tab Bar */}
@@ -878,6 +885,8 @@ function STTPageInner() {
           <EvaluatorLibraryPanel
             evaluatorTypes={["stt"]}
             description="These evaluators score the transcripts each model produces"
+            createOpen={showCreateEvaluator}
+            onCreateOpenChange={setShowCreateEvaluator}
           />
         )}
       </div>

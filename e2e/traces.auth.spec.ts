@@ -257,7 +257,9 @@ test.describe("Agent Traces tab (authenticated, real backend)", () => {
     });
 
     // One row per conversation; the trace without an ID is not one.
-    await page.getByRole("button", { name: "Conversations", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Conversations", exact: true })
+      .click();
     await expect(page).toHaveURL(/view=conversations/);
     await expect(page.getByText(convA).first()).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(convB).first()).toBeVisible();
@@ -295,6 +297,70 @@ test.describe("Agent Traces tab (authenticated, real backend)", () => {
     await deleteAgent(page, name);
   });
 
+  test("shows the score cards once the first trace is scored, without a reload", async ({
+    page,
+  }) => {
+    test.skip(!process.env.E2E_FAKE_AI, "needs the FAKE_AI_PROVIDERS backend");
+    // The backend waits about 15 seconds before it scores a new trace.
+    test.setTimeout(150_000);
+    const stamp = Date.now();
+    const name = `E2E Traces Scores ${stamp}`;
+    const agentUuid = await createAgent(page, name);
+    const headers = await ingestHeaders(page);
+
+    // A plain yes-or-no evaluator with no variables, so it can score a trace
+    // with nothing to set up.
+    const evaluatorName = `E2E Polite ${stamp}`;
+    const created = await page.request.post(`${BACKEND}/evaluators`, {
+      headers,
+      data: {
+        name: evaluatorName,
+        evaluator_type: "llm",
+        output_type: "binary",
+        version: {
+          judge_model: "openai/gpt-5.4-mini",
+          system_prompt: "Is the reply polite?",
+        },
+      },
+    });
+    expect(created.ok()).toBeTruthy();
+    const evaluatorUuid = (await created.json()).uuid as string;
+    const linked = await page.request.post(
+      `${BACKEND}/agents/${agentUuid}/evaluators`,
+      { headers, data: { evaluator_ids: [evaluatorUuid] } },
+    );
+    expect(linked.ok()).toBeTruthy();
+
+    const msgId = `e2e-scores-${stamp}`;
+    const ingested = await page.request.post(`${BACKEND}/traces`, {
+      headers,
+      data: {
+        agent_id: agentUuid,
+        message_id: msgId,
+        input: [{ role: "user", content: `Hello there ${msgId}` }],
+        output: { response: "Hello, how can I help?" },
+      },
+    });
+    expect(ingested.ok()).toBeTruthy();
+
+    // The backend waits a while before scoring a new trace, so the tab opens
+    // while it is still waiting and there are no scores yet.
+    await openTracesTab(page);
+    await expect(page.getByText(msgId).first()).toBeVisible({ timeout: 15000 });
+    const heading = page.getByText("Production quality", { exact: true });
+    await expect(heading).toHaveCount(0);
+
+    // Once the trace is scored the card appears on its own.
+    await expect(heading).toBeVisible({ timeout: 90000 });
+    await expect(page.getByText(evaluatorName).first()).toBeVisible();
+
+    await deleteAllTracesOfAgent(page, headers, agentUuid);
+    await deleteAgent(page, name);
+    await page.request.delete(`${BACKEND}/evaluators/${evaluatorUuid}`, {
+      headers,
+    });
+  });
+
   test("adds a selected trace to tests on the same agent", async ({ page }) => {
     const name = `E2E Traces Convert ${Date.now()}`;
     const agentUuid = await createAgent(page, name);
@@ -321,35 +387,44 @@ test.describe("Agent Traces tab (authenticated, real backend)", () => {
     await page.getByRole("button", { name: "Select trace" }).first().click();
 
     // Open the add-to-tests dialog and submit. The agent is new so it has no
-    // evaluators of its own, and the built-in reply evaluator asks for a
-    // criteria value, which puts it out of reach here. So nothing starts
-    // ticked and the first evaluator on offer has to be picked by hand.
+    // evaluators of its own, so nothing starts ticked. Helpfulness is picked
+    // by hand because it has no variables to fill from the trace.
     await page.getByRole("button", { name: /^Add to tests \(/ }).click();
     const dialog = page.locator(".fixed.inset-0.z-50");
     await expect(
       dialog.getByRole("heading", { name: /Add 1 trace to your tests/ }),
     ).toBeVisible();
+    // One trace is named first, filled in from the user's message.
+    const nameBox = dialog.getByLabel("Name of the test");
+    await expect(nameBox).toHaveValue(/^A question worth testing\./);
+    await nameBox.fill(msgId);
+    await dialog.getByRole("button", { name: "Next" }).click();
     const submit = dialog.getByRole("button", {
       name: "Add to tests",
       exact: true,
     });
     // Wait for the evaluators to arrive before reading the button, otherwise
     // it is only disabled because the list is still loading.
-    const firstEvaluator = dialog.getByRole("checkbox").first();
-    await expect(firstEvaluator).toBeVisible({ timeout: 15000 });
-    if (!(await submit.isEnabled())) await firstEvaluator.check();
+    const helpfulness = dialog.getByRole("checkbox", { name: /Helpfulness/ });
+    await expect(helpfulness).toBeVisible({ timeout: 15000 });
+    if (!(await helpfulness.isChecked())) await helpfulness.check();
     // The dialog no longer asks which agents to link: the created tests always
     // belong to the agent whose tab this is.
     await expect(dialog.getByText("Link to agents")).toHaveCount(0);
     await submit.click();
 
-    // Success toast with a link to the tests page.
-    await expect(page.getByText(/Created \d+ test/)).toBeVisible({
-      timeout: 15000,
-    });
+    // A window says it was added, with a link that opens the one test.
+    await expect(
+      page.getByText("This trace was added to the agent's tests"),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("link", { name: /View test/ })).toHaveAttribute(
+      "href",
+      new RegExp(`/agents/${agentUuid}\\?tab=tests&testId=`),
+    );
+    await page.getByRole("button", { name: "Close" }).click();
 
     // The converted test is linked to this agent, so it shows on its Tests tab
-    // under the trace's message id.
+    // under the name typed in the dialog.
     await page.goto(`/agents/${agentUuid}?tab=tests`);
     await waitForOrgReady(page);
     await page.getByPlaceholder("Search tests").first().fill(msgId);

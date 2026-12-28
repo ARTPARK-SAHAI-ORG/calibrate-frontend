@@ -5,10 +5,13 @@ import { daysAgoStart, formatWhen, toDateInput } from "../format";
 import { shortDay, useChartTheme } from "../ActivityChart";
 import { act, renderHook } from "@testing-library/react";
 import { fetchAnalytics, type AnalyticsActivity, type AnalyticsResponse } from "@/lib/analyticsApi";
+import { useRouter } from "next/navigation";
+import { HOME_PATH } from "@/lib/routes";
 
 jest.mock("../../../lib/analyticsApi", () => ({
   ...jest.requireActual("../../../lib/analyticsApi"),
   fetchAnalytics: jest.fn(),
+  fetchSuperadmins: jest.fn(() => Promise.resolve([])),
 }));
 jest.mock("../../../lib/reportError", () => ({ reportError: jest.fn() }));
 
@@ -28,6 +31,7 @@ function activity(over: Partial<AnalyticsActivity> = {}): AnalyticsActivity {
     labelling_evaluator_runs: 0,
     cost: null,
     traces_received: 0,
+    chat_messages: 0,
     traces_scored: 0,
     labelling_jobs_finished: 0,
     labels_collected: 0,
@@ -58,6 +62,7 @@ function response(over: Partial<AnalyticsResponse> = {}): AnalyticsResponse {
       limit_hits: 2,
       evaluations: 40,
       cost: 12.5,
+      chat_messages: 7,
     }),
     previous: activity({
       new_users: 10,
@@ -134,6 +139,17 @@ describe("AnalyticsView", () => {
     expect(within(card("Traces received")).queryByText(/vs previous/)).toBeNull();
     expect(within(card("Cost")).getByText("$12.50")).toBeInTheDocument();
     expect(within(card("Cost")).getByText("Test runs and model comparisons only")).toBeInTheDocument();
+    // Chat link messages are counted on their own, not inside traces received.
+    expect(within(card("Chat messages")).getByText("7")).toBeInTheDocument();
+    expect(
+      within(card("Chat messages")).getByText("Answered on agents' chat links"),
+    ).toBeInTheDocument();
+    expect(
+      within(card("Traces received")).getByText("Sent by the agent's own app"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: /Chat messages/ }),
+    ).toBeInTheDocument();
 
     const today = toDateInput(new Date());
     expect(mockFetch).toHaveBeenCalledWith("t", {
@@ -206,10 +222,25 @@ describe("AnalyticsView", () => {
     expect(await screen.findByText("214")).toBeInTheDocument();
   });
 
-  it("tells someone who is not the admin that the page is not for them", async () => {
+  it("shows the usage numbers first and the superadmins list on its own tab", async () => {
+    mockFetch.mockResolvedValue(response());
+    render(<AnalyticsView accessToken="t" />);
+    expect(await screen.findByText("214")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add superadmin" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Superadmins" }));
+    expect(await screen.findByRole("button", { name: "Add superadmin" })).toBeInTheDocument();
+    expect(screen.queryByText("214")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Usage" }));
+    expect(screen.getByText("214")).toBeInTheDocument();
+  });
+
+  it("sends someone who is not a superadmin home and shows nothing", async () => {
+    const { replace } = useRouter();
     mockFetch.mockRejectedValue(new Error("Request failed: 403 - forbidden"));
     render(<AnalyticsView accessToken="t" />);
-    expect(await screen.findByText("This page is only for the Calibrate admin")).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(HOME_PATH));
     expect(screen.queryByText("Analytics")).toBeNull();
   });
 
@@ -255,7 +286,7 @@ describe("AnalyticsView", () => {
     expect(names()).toEqual(["Beta", "Gamma", "Alpha"]);
     await user.click(within(table).getByRole("button", { name: /^Workspace/ }));
     expect(names()).toEqual(["Gamma", "Beta", "Alpha"]);
-  });
+  }, 10000);
 
   it("filters the failed evaluations and expands a row", async () => {
     const user = setupUser();

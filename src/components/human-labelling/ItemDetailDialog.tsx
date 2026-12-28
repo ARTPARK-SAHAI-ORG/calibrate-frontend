@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient } from "@/lib/api";
+import { evaluatorFitsItem } from "@/lib/labellingItem";
 import { Tooltip } from "@/components/Tooltip";
 import { DialogNavHeader } from "@/components/ui";
 import { useDialogNavKeys } from "@/hooks";
@@ -79,6 +80,11 @@ type TaskSummaryResponse = {
    * annotation slot. Sparse: only `(item, annotator)` pairs with a
    * non-empty comment appear. */
   item_comments?: { [item_id: string]: { [annotator_uuid: string]: string } };
+  /** Why an annotator said they cannot rate an item. Their labels on that item
+   * are left out of `rows`. Absent on an older backend. */
+  cannot_rate_items?: {
+    [item_id: string]: { [annotator_uuid: string]: string };
+  };
 };
 
 export type ItemCommentEntry = {
@@ -209,7 +215,8 @@ export function ItemDetailDialog({
   );
 
   // Annotators who left any signal on this item — either an evaluator
-  // annotation in any row, OR a comment in `item_comments`. Comment-only
+  // annotation in any row, OR a comment in `item_comments`, OR a mark that
+  // the item cannot be rated. Comment-only
   // annotators (no evaluator labels) need to be filterable too, otherwise
   // the picker can't isolate their Comments block entry.
   const availableAnnotators = useMemo<PickerItem[]>(() => {
@@ -226,6 +233,11 @@ export function ItemDetailDialog({
       const byAnn = summary.item_comments?.[item.uuid] ?? {};
       for (const [annUuid, c] of Object.entries(byAnn)) {
         if (typeof c === "string" && c.trim()) seen.add(annUuid);
+      }
+      for (const annUuid of Object.keys(
+        summary.cannot_rate_items?.[item.uuid] ?? {},
+      )) {
+        seen.add(annUuid);
       }
     }
     return (summary.annotators ?? [])
@@ -279,8 +291,19 @@ export function ItemDetailDialog({
     return entries;
   }, [summary, item, annotatorFilter]);
 
+  const cannotRateEntries = useMemo(() => {
+    const byAnn = (item && summary?.cannot_rate_items?.[item.uuid]) || {};
+    return (summary?.annotators ?? [])
+      .filter(
+        (a) =>
+          a.uuid in byAnn && (!annotatorFilter || annotatorFilter.has(a.uuid)),
+      )
+      .map((a) => ({ name: a.name, reason: byAnn[a.uuid] }));
+  }, [summary, item, annotatorFilter]);
+
   const hasAnyLabel = useMemo(() => {
     if (!summary) return false;
+    if (item && summary.cannot_rate_items?.[item.uuid]) return true;
     for (const row of summary.rows) {
       if (row.evaluator_value !== null) return true;
       for (const ann of Object.values(row.annotations ?? {})) {
@@ -288,7 +311,7 @@ export function ItemDetailDialog({
       }
     }
     return false;
-  }, [summary]);
+  }, [summary, item]);
 
   const adapted = useMemo(() => {
     if (!summary || !task || !item) return null;
@@ -322,15 +345,13 @@ export function ItemDetailDialog({
     // so different versions of the same evaluator render their own labels.
     const jobEvaluators: JobEvaluator[] = [];
 
-    // The same rule the labelling form uses: a tool-call item is answered by
-    // the tool call evaluator alone, every other item by everything else.
-    // Without this the item view showed columns for evaluators the annotator
-    // was never asked about, always empty.
+    // Only the evaluators the annotator was asked about on this item.
     const isToolCallItem = item.is_tool_call === true;
     const evaluatorApplies = (evaluatorId: string) =>
-      (summaryEvaluatorByUuid.get(evaluatorId)?.evaluator_type ===
-        "tool-call") ===
-      isToolCallItem;
+      evaluatorFitsItem(
+        summaryEvaluatorByUuid.get(evaluatorId)?.evaluator_type,
+        isToolCallItem,
+      );
 
     for (const row of summary.rows) {
       if (!evaluatorApplies(row.evaluator_id)) continue;
@@ -426,6 +447,8 @@ export function ItemDetailDialog({
             : {
                 value: effectiveValue,
                 reasoning: effectiveReasoning ?? null,
+                // A reason with no score is why the evaluator could not run.
+                ...(effectiveValue === null ? { skipped: true } : {}),
               },
         status: effectiveValue !== null ? "completed" : "pending",
         created_at: "",
@@ -553,7 +576,11 @@ export function ItemDetailDialog({
         <div className="relative flex items-center justify-between gap-3 px-4 md:px-6 py-4 md:py-5 border-b border-border">
           <div className="flex-1 min-w-0 flex items-center gap-2 md:max-w-[calc(50%-6rem)]">
             {headingClipped ? (
-              <Tooltip content={heading} className="min-w-0">
+              <Tooltip
+                content={heading}
+                className="min-w-0"
+                onPhoneTap="openRow"
+              >
                 {headingNode}
               </Tooltip>
             ) : (
@@ -745,6 +772,7 @@ export function ItemDetailDialog({
               annotatorFilterActive={annotatorFilter !== null}
               singleAnnotatorFiltered={effectiveSelectedAnnotators.length === 1}
               itemComments={itemCommentEntries}
+              cannotRate={cannotRateEntries}
             />
           )}
         </div>

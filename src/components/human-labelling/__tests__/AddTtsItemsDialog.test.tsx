@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, setupUser, waitFor, act } from "@/test-utils";
+import { render, screen, setupUser, waitFor, act, waitOutTooltipDelay } from "@/test-utils";
 import { AddTtsItemsDialog } from "../AddTtsItemsDialog";
 
 jest.mock("../../../lib/reportError", () => ({ reportError: jest.fn() }));
@@ -207,7 +207,7 @@ describe("AddTtsItemsDialog", () => {
     );
 
     await user.hover(screen.getByRole("button", { name: "Add another item" }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitOutTooltipDelay();
     expect(
       screen.queryByText("Fill in all items before adding another"),
     ).not.toBeInTheDocument();
@@ -234,7 +234,7 @@ describe("AddTtsItemsDialog", () => {
     expect(screen.getByText("clip.wav")).not.toHaveAttribute("title");
 
     await user.hover(screen.getByText("clip.wav"));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitOutTooltipDelay();
     // Still only the name beside the button, no popup repeating it.
     expect(screen.getAllByText("clip.wav")).toHaveLength(1);
   });

@@ -24,7 +24,7 @@ import {
   fetchOrganizationsDedup,
 } from "@/hooks/useOrganizations";
 import { apiClient, apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
-import { clearOrgLimitsCache } from "@/hooks/useMaxRowsPerEval";
+import { clearOrgLimitsCache } from "@/hooks/useOrgLimits";
 import { clearEnabledProvidersCache } from "@/hooks/useEnabledProviders";
 import {
   ACTIVE_ORG_CHANGED_EVENT,
@@ -51,9 +51,11 @@ jest.mock("../../lib/api", () => ({
   apiGet: jest.fn(),
   apiPost: jest.fn(),
   apiPut: jest.fn(),
+  getBackendUrl: () => "http://backend",
+  getDefaultHeaders: () => ({ Authorization: "Bearer tok", "X-Org-UUID": "x" }),
 }));
 
-jest.mock("../useMaxRowsPerEval", () => ({
+jest.mock("../useOrgLimits", () => ({
   clearOrgLimitsCache: jest.fn(),
 }));
 
@@ -168,13 +170,21 @@ describe("useOrganizations hooks", () => {
       expect(result.current.isLoading).toBe(true);
       expect(result.current.organizations).toEqual([]);
 
-      const created = await act(async () => result.current.createOrganization("x"));
+      const created = await act(async () =>
+        result.current.createOrganization("x"),
+      );
       expect(created).toBeNull();
 
       const renamed = await act(async () =>
-        result.current.renameOrganization("u", "x"),
+        result.current.updateOrganization("u", { name: "x" }),
       );
       expect(renamed).toBeNull();
+      expect(
+        await act(async () =>
+          result.current.uploadLogo("u", new File([], "a")),
+        ),
+      ).toBeNull();
+      expect(await act(async () => result.current.removeLogo("u"))).toBeNull();
 
       const refetched = await act(async () => result.current.refetch());
       expect(refetched).toBeNull();
@@ -270,7 +280,7 @@ describe("useOrganizations hooks", () => {
       );
     });
 
-    it("renameOrganization patches, updates matching entry, and notifies", async () => {
+    it("updateOrganization patches, updates matching entry, and notifies", async () => {
       mockApiGet.mockResolvedValueOnce([org1, org2]);
       const { result } = renderHook(() => useOrganizations("tok"));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -279,17 +289,23 @@ describe("useOrganizations hooks", () => {
       mockApiClient.mockResolvedValueOnce(renamedOrg);
       let updated: Organization | null = null;
       await act(async () => {
-        updated = await result.current.renameOrganization("org-1", "Renamed");
+        updated = await result.current.updateOrganization("org-1", {
+          name: "Renamed",
+        });
       });
       expect(updated).toEqual(renamedOrg);
-      expect(mockApiClient).toHaveBeenCalledWith("/organizations/org-1", "tok", {
-        method: "PATCH",
-        body: { name: "Renamed" },
-      });
+      expect(mockApiClient).toHaveBeenCalledWith(
+        "/organizations/org-1",
+        "tok",
+        {
+          method: "PATCH",
+          body: { name: "Renamed" },
+        },
+      );
       expect(result.current.organizations).toEqual([renamedOrg, org2]);
     });
 
-    it("renameOrganization reports and rethrows on failure", async () => {
+    it("updateOrganization reports and rethrows on failure", async () => {
       mockApiGet.mockResolvedValueOnce([org1]);
       const { result } = renderHook(() => useOrganizations("tok"));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -298,7 +314,7 @@ describe("useOrganizations hooks", () => {
       mockApiClient.mockRejectedValueOnce(err);
       await expect(
         act(async () => {
-          await result.current.renameOrganization("org-1", "bad");
+          await result.current.updateOrganization("org-1", { name: "bad" });
         }),
       ).rejects.toThrow("rename failed");
       expect(reportError).toHaveBeenCalledWith(
@@ -312,7 +328,9 @@ describe("useOrganizations hooks", () => {
       const { result } = renderHook(() => useOrganizations("tok"));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-      const settings = { model_benchmarking: { run_models_in_parallel: false } };
+      const settings = {
+        model_benchmarking: { run_models_in_parallel: false },
+      };
       const changed = { ...org1, settings };
       mockApiClient.mockResolvedValueOnce(changed);
       await act(async () => {
@@ -321,26 +339,105 @@ describe("useOrganizations hooks", () => {
 
       // The name must not travel with it: sending one thing cannot overwrite
       // another.
-      expect(mockApiClient).toHaveBeenCalledWith("/organizations/org-1", "tok", {
-        method: "PATCH",
-        body: { settings },
-      });
+      expect(mockApiClient).toHaveBeenCalledWith(
+        "/organizations/org-1",
+        "tok",
+        {
+          method: "PATCH",
+          body: { settings },
+        },
+      );
       expect(result.current.organizations).toEqual([changed, org2]);
     });
 
-    it("renameOrganization still sends only the name", async () => {
-      mockApiGet.mockResolvedValueOnce([org1]);
-      const { result } = renderHook(() => useOrganizations("tok"));
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-      mockApiClient.mockResolvedValueOnce({ ...org1, name: "Renamed" });
-      await act(async () => {
-        await result.current.renameOrganization("org-1", "Renamed");
+    describe("the logo", () => {
+      const fetchMock = jest.fn();
+      beforeEach(() => {
+        global.fetch = fetchMock as unknown as typeof fetch;
+        fetchMock.mockReset();
       });
 
-      expect(mockApiClient).toHaveBeenCalledWith("/organizations/org-1", "tok", {
-        method: "PATCH",
-        body: { name: "Renamed" },
+      it("uploadLogo sends the file without the workspace header and stores the answer", async () => {
+        mockApiGet.mockResolvedValueOnce([org1, org2]);
+        const { result } = renderHook(() => useOrganizations("tok"));
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        const withLogo = { ...org1, logo_url: "https://x/logo.png" };
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          json: async () => withLogo,
+        });
+        const file = new File(["png"], "logo.png", { type: "image/png" });
+        let updated: Organization | null = null;
+        await act(async () => {
+          updated = await result.current.uploadLogo("org-1", file);
+        });
+
+        expect(updated).toEqual(withLogo);
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(url).toBe("http://backend/organizations/org-1/logo");
+        expect(init.method).toBe("POST");
+        expect(init.headers).toEqual({ Authorization: "Bearer tok" });
+        expect((init.body as FormData).get("file")).toBe(file);
+        expect(result.current.organizations).toEqual([withLogo, org2]);
+      });
+
+      it("uploadLogo rethrows the backend's reason", async () => {
+        mockApiGet.mockResolvedValueOnce([org1]);
+        const { result } = renderHook(() => useOrganizations("tok"));
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        fetchMock.mockResolvedValueOnce({
+          ok: false,
+          status: 413,
+          json: async () => ({ detail: "The logo is larger than 5 MB" }),
+        });
+        await expect(
+          act(async () => {
+            await result.current.uploadLogo("org-1", new File([], "a.png"));
+          }),
+        ).rejects.toThrow("The logo is larger than 5 MB");
+        await waitFor(() =>
+          expect(reportError).toHaveBeenCalledWith(
+            "Error uploading workspace logo:",
+            expect.any(Error),
+          ),
+        );
+      });
+
+      it("removeLogo deletes it and stores the answer", async () => {
+        mockApiGet.mockResolvedValueOnce([{ ...org1, logo_url: "u" }]);
+        const { result } = renderHook(() => useOrganizations("tok"));
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        const without = { ...org1, logo_url: null };
+        mockApiClient.mockResolvedValueOnce(without);
+        await act(async () => {
+          await result.current.removeLogo("org-1");
+        });
+        expect(mockApiClient).toHaveBeenCalledWith(
+          "/organizations/org-1/logo",
+          "tok",
+          { method: "DELETE" },
+        );
+        expect(result.current.organizations).toEqual([without]);
+      });
+
+      it("removeLogo reports and rethrows on failure", async () => {
+        mockApiGet.mockResolvedValueOnce([org1]);
+        const { result } = renderHook(() => useOrganizations("tok"));
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        mockApiClient.mockRejectedValueOnce(new Error("nope"));
+        await expect(
+          act(async () => {
+            await result.current.removeLogo("org-1");
+          }),
+        ).rejects.toThrow("nope");
+        expect(reportError).toHaveBeenCalledWith(
+          "Error removing workspace logo:",
+          expect.any(Error),
+        );
       });
     });
 
@@ -519,7 +616,12 @@ describe("useOrganizations hooks", () => {
     it("clears members and skips fetch when accessToken or orgUuid is missing", async () => {
       const { result, rerender } = renderHook(
         ({ token, uuid }) => useOrgMembers(token, uuid),
-        { initialProps: { token: null as string | null, uuid: null as string | null } },
+        {
+          initialProps: {
+            token: null as string | null,
+            uuid: null as string | null,
+          },
+        },
       );
       expect(result.current.isLoading).toBe(false);
       expect(result.current.members).toEqual([]);
@@ -643,7 +745,11 @@ describe("useOrganizations hooks", () => {
       const { result } = renderHook(() => useOrgMembers("tok", "org-1"));
       await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-      const newMember: OrganizationMember = { ...member, user_id: "u2", email: "c@d.com" };
+      const newMember: OrganizationMember = {
+        ...member,
+        user_id: "u2",
+        email: "c@d.com",
+      };
       mockApiPost.mockResolvedValueOnce(newMember);
       await act(async () => {
         await result.current.addMember("c@d.com");
@@ -885,11 +991,9 @@ describe("useOrganizations hooks", () => {
       await act(async () => {
         await result.current.saveProviderKey("openrouter", "sk-or-secret");
       });
-      expect(apiPut).toHaveBeenCalledWith(
-        "/provider-keys/openrouter",
-        "tok",
-        { value: "sk-or-secret" },
-      );
+      expect(apiPut).toHaveBeenCalledWith("/provider-keys/openrouter", "tok", {
+        value: "sk-or-secret",
+      });
       expect(result.current.keys).toEqual([openrouter]);
       expect(result.current.usesOwnKeys).toBe(true);
       expect(clearOrgLimitsCache).toHaveBeenCalled();
@@ -938,9 +1042,9 @@ describe("useOrganizations hooks", () => {
       await expect(
         result.current.saveProviderKey("openai", "x"),
       ).rejects.toThrow("Not signed in");
-      await expect(
-        result.current.removeProviderKey("openai"),
-      ).rejects.toThrow("Not signed in");
+      await expect(result.current.removeProviderKey("openai")).rejects.toThrow(
+        "Not signed in",
+      );
     });
   });
 });

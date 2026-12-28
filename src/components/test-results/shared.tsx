@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { EVAL_TARGET_CHIP_CLASS } from "./evalTargetChip";
+import React, { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   EvaluatorVerdictCard,
   ReasoningExpandedContent,
@@ -24,7 +25,8 @@ import {
   toRatingScale,
 } from "@/lib/binaryLabels";
 import { copyToClipboard } from "@/lib/clipboard";
-import { readTurnExtras } from "@/lib/messageVersions";
+import { MessageContent } from "@/components/MessageFile";
+import { readTurnExtras, type TurnFile } from "@/lib/messageVersions";
 
 // Re-export icons for backwards compatibility
 export { CheckIcon, XIcon, SpinnerIcon, ToolIcon, CloseIcon, DocumentIcon };
@@ -70,6 +72,8 @@ export type TestCaseHistory = {
   label?: string;
   /** Other forms of the same text, keyed by the name shown above each. */
   versions?: Record<string, string>;
+  /** The image, video or voice note sent with this turn. */
+  file?: TurnFile;
 };
 
 export type TestCaseEvaluation = {
@@ -136,7 +140,7 @@ export type TestCaseData = {
   history?: TestCaseHistory[];
   /** The single input a test written for a basic agent
    * carries instead of a conversation. Present on both its Agent Response
-   * (`evaluation.type: "general"`) and its Tool Call tests — for the latter
+   * (`evaluation.type: "general"`) and its Tool call tests — for the latter
    * the backend also widens it into a one-turn `history` for the run, so
    * this field is the only thing that says the test was written as one
    * input. Absent on tests written as a conversation. */
@@ -291,44 +295,6 @@ export function StatusIcon({
     <div className="w-5 h-5 flex items-center justify-center flex-shrink-0">
       <SpinnerIcon className="w-4 h-4 animate-spin text-yellow-500" />
     </div>
-  );
-}
-
-/** Square check indicator for labelling selection in test/benchmark output lists. */
-export function LabellingRowCheckbox({
-  checked,
-  disabled = false,
-  className = "",
-}: {
-  checked: boolean;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const stateClass = disabled
-    ? "border-border opacity-40"
-    : checked
-      ? "bg-foreground border-foreground"
-      : "border-muted-foreground/60 hover:border-muted-foreground";
-  return (
-    <span
-      className={`w-5 h-5 rounded border-2 flex-shrink-0 flex items-center justify-center transition-colors ${stateClass} ${className}`}
-    >
-      {checked && !disabled && (
-        <svg
-          className="w-3 h-3 text-background"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={3}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M4.5 12.75l6 6 9-13.5"
-          />
-        </svg>
-      )}
-    </span>
   );
 }
 
@@ -531,6 +497,7 @@ export function ToolCallCard({
   args,
   output,
   expected = false,
+  alwaysOpen = false,
 }: {
   toolName: string;
   args: Record<string, any>;
@@ -541,6 +508,8 @@ export function ToolCallCard({
    * value / criteria) instead of a plain value. Used for "Expected Tool
    * Calls"; actual agent tool calls leave this false. */
   expected?: boolean;
+  /** Leaves out the toggle that collapses an expected call's parameters. */
+  alwaysOpen?: boolean;
 }) {
   const hasOutput = output !== undefined && output !== null;
   const outputValue = hasOutput ? formatParamValue(output) : "";
@@ -550,7 +519,7 @@ export function ToolCallCard({
   );
   const hasParams = paramEntries.length > 0;
   // Expected tool calls collapse the whole parameter block behind one toggle.
-  const collapsible = expected && hasParams;
+  const collapsible = expected && hasParams && !alwaysOpen;
   const [open, setOpen] = useState(true);
   const showParams = hasParams && (!collapsible || open);
   return (
@@ -558,8 +527,21 @@ export function ToolCallCard({
       <div
         className={`flex items-center gap-2 ${showParams || hasOutput ? "mb-2" : ""}`}
       >
-        <ToolIcon className="w-4 h-4 text-muted-foreground" />
-        <span className="text-sm font-medium text-foreground">{toolName}</span>
+        <ToolIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
+        <span className="min-w-0 break-words text-sm font-medium text-foreground">
+          {/* A tool name is one long word, so let it break after each
+              underscore rather than run out of the box. */}
+          {toolName.split("_").map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && (
+                <>
+                  _<wbr />
+                </>
+              )}
+              {part}
+            </Fragment>
+          ))}
+        </span>
         {collapsible && (
           <button
             type="button"
@@ -749,6 +731,7 @@ function JudgeResultCard({
           ? valueName
           : getBinaryLabel(binaryScale, false)
       }
+      binaryScale={binaryScale}
       ratingScale={toRatingScale(scale)}
       ratingLabel={valueName}
     />
@@ -894,7 +877,7 @@ export const TEXT_FIELD_COLOR_CLASS = {
 export const PILL_CLASS =
   "inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-medium";
 
-const TURN_BUBBLE_CLASS =
+export const TURN_BUBBLE_CLASS =
   "px-3 md:px-4 py-2.5 md:py-3 rounded-xl border border-border";
 
 export function TurnVersionBubbles({
@@ -950,10 +933,14 @@ export function TestDetailView({
   legacyDefaultEvaluator,
   enableEvaluatorLinks = true,
   highlightEvalTarget = false,
+  afterHistory,
   showVerdict = true,
-  showVersions = true,
   markOutput = true,
+  afterOutput,
+  afterTurn,
 }: {
+  /** Drawn right under the conversation, lined up with it. */
+  afterHistory?: React.ReactNode;
   history: TestCaseHistory[];
   /** `test_case.input` — set only for a test written as one input rather
    * than a conversation. Switches this view to the Input/Output boxes. */
@@ -977,18 +964,23 @@ export function TestDetailView({
   /** When true, the trailing assistant message (text reply or tool call)
    * in `history` is rendered with a blue left border + "Evaluation
    * target" pill. Used by the LLM labelling pane to indicate which
-   * message annotators are scoring. */
-  highlightEvalTarget?: boolean;
+   * message annotators are scoring. A number marks that many turns ending
+   * at the last assistant turn, for a reply followed by tool calls that the
+   * judge reads together. */
+  highlightEvalTarget?: boolean | number;
   /** When false, the agent's final output is still the emphasised last
    * turn (left border) but pass/fail chrome is omitted. Used by traces,
    * which are not scored. */
   showVerdict?: boolean;
-  /** When false, a turn's other forms (`versions`) are not drawn under its
-   * bubble. Labels still show. */
-  showVersions?: boolean;
   /** When false, the final reply gets no left border: nothing on screen is
    * being judged, as in a whole conversation read back. */
   markOutput?: boolean;
+  /** Drawn just under the agent's final reply, such as the feedback a
+   *  person left on it. */
+  afterOutput?: React.ReactNode;
+  /** Drawn just under an agent reply inside `history`, by its place in
+   *  `history`, such as the feedback a person left on that reply. */
+  afterTurn?: (index: number) => React.ReactNode;
 }) {
   // Precompute tool_call_id → response content map so the inline tool-call
   // card lookup is O(1) instead of scanning the entire history once per
@@ -1007,14 +999,14 @@ export function TestDetailView({
     return m;
   }, [history]);
 
-  const evalTargetIndex = highlightEvalTarget
+  const evalTarget = highlightEvalTarget
     ? (() => {
-        for (let i = history.length - 1; i >= 0; i--) {
-          if (history[i].role === "assistant") return i;
-        }
-        return -1;
+        let last = history.length - 1;
+        while (last >= 0 && history[last].role !== "assistant") last--;
+        const count = highlightEvalTarget === true ? 1 : highlightEvalTarget;
+        return { start: Math.max(0, last - count + 1), last };
       })()
-    : -1;
+    : { start: -1, last: -1 };
 
   // Auto-scroll to the most recent message whenever the list grows or
   // changes. The sentinel sits after the output section so the last
@@ -1037,17 +1029,17 @@ export function TestDetailView({
   const outputAccent = !markOutput
     ? ""
     : showVerdict
-    ? passed
-      ? "border-l-4 border-l-green-500 pl-2 md:pl-3"
-      : "border-l-4 border-l-red-500 pl-2 md:pl-3"
-    : "border-l-4 border-l-foreground pl-2 md:pl-3";
+      ? passed
+        ? "border-l-4 border-l-green-500 pl-2 md:pl-3"
+        : "border-l-4 border-l-red-500 pl-2 md:pl-3"
+      : "border-l-4 border-l-foreground pl-2 md:pl-3";
   // A basic agent test has no conversation — its "history" is
   // just one user turn standing in for the input. Rendered through the
   // chat-bubble view below it reads as a two-message conversation, so it
   // gets the same plain Input/Output box layout used for these agents
   // everywhere else (the labelling item pane, a trace's detail view).
   // Both of its test types qualify: an Agent Response test says so with
-  // `evaluation.type`, a Tool Call test only by carrying `input`.
+  // `evaluation.type`, a Tool call test only by carrying `input`.
   const isGeneralType =
     evaluation?.type === "general" || typeof input === "string";
   const generalInput = isGeneralType
@@ -1057,13 +1049,7 @@ export function TestDetailView({
     // Mirror what the UI shows: the prior turns (`history`) followed by the
     // agent's evaluated response (`output`) appended as the final turn(s),
     // so the JSON is the full conversation, not just the prefix.
-    const turns: Array<Record<string, unknown>> = showVersions
-      ? [...history]
-      : history.map((turn) =>
-          Object.fromEntries(
-            Object.entries(turn).filter(([key]) => key !== "versions"),
-          ),
-        );
+    const turns: Array<Record<string, unknown>> = [...history];
     if (output?.response) {
       turns.push({ role: "assistant", content: output.response });
     }
@@ -1071,7 +1057,7 @@ export function TestDetailView({
       turns.push(...outputToolCallsToHistory(output.tool_calls));
     }
     return JSON.stringify(turns, null, 2);
-  }, [history, output, showVersions]);
+  }, [history, output]);
   return (
     <div className="p-4 md:p-6 space-y-4 md:space-y-6">
       {/* Basic agent tests: one Input/Output box pair, no chat
@@ -1114,6 +1100,7 @@ export function TestDetailView({
               !(output?.tool_calls && output.tool_calls.length > 0) && (
                 <p className="text-sm text-muted-foreground">—</p>
               )}
+            {afterOutput}
           </div>
         </div>
       )}
@@ -1121,7 +1108,10 @@ export function TestDetailView({
       {/* Chat History from test_case.history */}
       {!isGeneralType && history.length > 0 && (
         <div className="space-y-4">
-          <div className="sticky top-0 z-20 -mx-8 md:-mx-12 -mt-4 md:-mt-6 px-8 md:px-12 py-2 flex items-center justify-end bg-background">
+          <div
+            data-view-toggle
+            className="sticky top-0 z-20 -mx-8 md:-mx-12 -mt-4 md:-mt-6 px-8 md:px-12 py-2 flex items-center justify-end bg-background"
+          >
             <ConversationViewToggle
               view={historyView}
               onChange={setHistoryView}
@@ -1139,8 +1129,9 @@ export function TestDetailView({
           ) : (
             <div className="space-y-4">
               {history.map((message, index) => {
-                const isEvalTarget = index === evalTargetIndex;
-                const turnLabel = readTurnExtras(message).label;
+                const isEvalTarget =
+                  index >= evalTarget.start && index <= evalTarget.last;
+                const { label: turnLabel, file } = readTurnExtras(message);
                 const timestamp = formatTurnTimestamp(message.created_at);
                 // Tool-response entries are surfaced inline on their parent
                 // tool_call card via the `output` prop — skip them here so
@@ -1167,9 +1158,10 @@ export function TestDetailView({
                         )}
                         <div className="max-w-[88%] md:max-w-3/4 w-fit flex flex-col">
                           <div className={`${TURN_BUBBLE_CLASS} bg-muted`}>
-                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                              {message.content}
-                            </p>
+                            <MessageContent
+                              file={file}
+                              text={message.content}
+                            />
                           </div>
                           {timestamp && (
                             <span className="self-start text-[11px] text-muted-foreground tabular-nums mt-1">
@@ -1177,12 +1169,10 @@ export function TestDetailView({
                             </span>
                           )}
                         </div>
-                        {showVersions && (
-                          <TurnVersionBubbles
-                            versions={message.versions}
-                            side="user"
-                          />
-                        )}
+                        <TurnVersionBubbles
+                          versions={message.versions}
+                          side="user"
+                        />
                       </>
                     )}
 
@@ -1194,16 +1184,17 @@ export function TestDetailView({
                             {turnLabel || "Agent"}
                           </span>
                           {isEvalTarget && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium uppercase tracking-wide bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                            <span className={EVAL_TARGET_CHIP_CLASS}>
                               Evaluation target
                             </span>
                           )}
                         </div>
                         <div className="max-w-[88%] md:max-w-3/4 w-fit flex flex-col">
                           <div className={`${TURN_BUBBLE_CLASS} bg-background`}>
-                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                              {message.content}
-                            </p>
+                            <MessageContent
+                              file={file}
+                              text={message.content}
+                            />
                           </div>
                           {timestamp && (
                             <span className="self-end text-[11px] text-muted-foreground tabular-nums mt-1">
@@ -1211,12 +1202,11 @@ export function TestDetailView({
                             </span>
                           )}
                         </div>
-                        {showVersions && (
-                          <TurnVersionBubbles
-                            versions={message.versions}
-                            side="assistant"
-                          />
-                        )}
+                        <TurnVersionBubbles
+                          versions={message.versions}
+                          side="assistant"
+                        />
+                        {afterTurn?.(index)}
                       </>
                     )}
 
@@ -1231,17 +1221,17 @@ export function TestDetailView({
                         <>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-sm font-medium text-foreground">
-                              Agent Tool Call
+                              {turnLabel || "Agent Tool Call"}
                             </span>
                             {isEvalTarget && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium uppercase tracking-wide bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                              <span className={EVAL_TARGET_CHIP_CLASS}>
                                 Evaluation target
                               </span>
                             )}
                           </div>
                           <div className="w-[88%] md:w-3/4 flex flex-col">
                             {message.tool_calls.map((toolCall, tcIndex) => {
-                              const { toolName, args } =
+                              const { toolName, args, output } =
                                 normalizeToolCall(toolCall);
                               const toolResponse = toolResponseByCallId.get(
                                 toolCall.id,
@@ -1251,7 +1241,7 @@ export function TestDetailView({
                                   key={tcIndex}
                                   toolName={toolName}
                                   args={args}
-                                  output={toolResponse}
+                                  output={toolResponse ?? output}
                                 />
                               );
                             })}
@@ -1268,6 +1258,7 @@ export function TestDetailView({
               })}
             </div>
           )}
+          {afterHistory}
         </div>
       )}
 
@@ -1327,6 +1318,7 @@ export function TestDetailView({
               </div>
             </div>
           )}
+          {afterOutput}
         </div>
       )}
 
@@ -1370,9 +1362,15 @@ export function TestDetailView({
   );
 }
 
-// A draggable divider between two columns, wired to a useResizableWidth
-// hook's startDrag. Desktop-only — the side columns it sits between are
-// full-width and stacked on mobile, so there's nothing to resize there.
+/** The narrowest a window's middle column may be, so its Input and Output
+ *  boxes always fit side by side. The class says the same number: Tailwind
+ *  only builds classes it finds written out whole, so change both together. */
+export const MIDDLE_COLUMN_MIN_WIDTH = 560;
+export const MIDDLE_COLUMN_MIN_CLASS = "md:min-w-[560px]";
+
+// A draggable divider between two columns, wired to the startDrag of a
+// useResizableWidth or useSavedColumnWidth hook. Desktop-only — the side
+// columns it sits between are full-width and stacked on mobile, so there's nothing to resize there.
 export function ResizeHandle({
   onMouseDown,
   label,
@@ -1478,6 +1476,7 @@ function EvaluatorPanelCard({
           ? valueName
           : getBinaryLabel(binaryScale, false)
       }
+      binaryScale={binaryScale}
       ratingScale={toRatingScale(scale)}
       ratingLabel={valueName}
     />

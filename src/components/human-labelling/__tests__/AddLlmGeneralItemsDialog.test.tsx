@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, setupUser, waitFor, within } from "@/test-utils";
+import { act, fireEvent, render, screen, setupUser, waitFor, within } from "@/test-utils";
 import {
   AddLlmGeneralItemsDialog,
   LlmGeneralEvaluatorDef,
@@ -32,6 +32,12 @@ jest.mock("../bulk-upload-shared", () => ({
 }));
 
 const accessTokenMock = jest.fn<string | null, []>(() => null);
+
+// Tests that watch scrolling swap this out; put it back even if one fails.
+const realScrollIntoView = Element.prototype.scrollIntoView;
+afterEach(() => {
+  Element.prototype.scrollIntoView = realScrollIntoView;
+});
 jest.mock("../../../hooks/useAccessToken", () => ({
   useAccessToken: () => accessTokenMock(),
 }));
@@ -172,20 +178,25 @@ jest.mock("../../tools/CreateToolFlow", () => ({
   CreateToolFlow: (props: CreateToolFlowStubProps) => {
     createToolFlowProps = props;
     return props.isOpen ? (
-      <button
-        type="button"
-        onClick={() =>
-          props.onCreated(
-            { uuid: "tool-new", name: "book_flight", config: {} },
-            [
-              ...props.knownTools,
+      <>
+        <button type="button" onClick={props.onClose}>
+          Back out of creating a tool
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onCreated(
               { uuid: "tool-new", name: "book_flight", config: {} },
-            ],
-          )
-        }
-      >
-        Finish creating tool
-      </button>
+              [
+                ...props.knownTools,
+                { uuid: "tool-new", name: "book_flight", config: {} },
+              ],
+            )
+          }
+        >
+          Finish creating tool
+        </button>
+      </>
     ) : null;
   },
 }));
@@ -223,7 +234,7 @@ function renderDialog(
 }
 
 describe("AddLlmGeneralItemsDialog tool-call output", () => {
-  it("shows the tool call under Output instead of an empty box", () => {
+  it("shows the tool call under Output beside the output box", () => {
     renderDialog({
       mode: "edit",
       initialRows: [
@@ -238,8 +249,94 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     });
     expect(screen.getByText("dummy")).toBeInTheDocument();
     expect(screen.getByText("success")).toBeInTheDocument();
+    // Saved with no text reply, so it opens without the text box.
     expect(
       screen.queryByPlaceholderText("The output the LLM produced"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add text reply" }),
+    ).toBeInTheDocument();
+  });
+
+  it("removes the text reply from a tool call item and adds it back", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Booked",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove text reply" }));
+    expect(
+      screen.queryByPlaceholderText("The output the LLM produced"),
+    ).not.toBeInTheDocument();
+    // The Output heading stays, with Add text reply on its row.
+    const heading = screen.getByLabelText("Heading for the output");
+    expect(heading.parentElement).toContainElement(
+      screen.getByRole("button", { name: "Add text reply" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add text reply" }));
+    expect(
+      screen.getByPlaceholderText("The output the LLM produced"),
+    ).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Remove text reply" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].output).toBe("");
+  });
+
+  it("brings the text box back once the last tool call is removed", async () => {
+    const user = setupUser();
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove dummy" }));
+    expect(
+      screen.getByPlaceholderText("The output the LLM produced"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove text reply" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("halves the text box once the item has a tool call", async () => {
+    const user = setupUser();
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Booked",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    expect(screen.getByTestId("output-text-box")).toHaveClass("h-1/2");
+    await user.click(screen.getByRole("button", { name: "Remove dummy" }));
+    expect(screen.getByTestId("output-text-box")).not.toHaveClass("h-1/2");
+  });
+
+  it("offers no way to remove the text reply on a text item", () => {
+    renderDialog();
+    expect(
+      screen.queryByRole("button", { name: "Remove text reply" }),
     ).not.toBeInTheDocument();
   });
 
@@ -264,6 +361,34 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
       { tool: "dummy", arguments: { success: false } },
+    ]);
+  });
+
+  it("keeps what a stored tool call returned when the item is saved", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [
+            {
+              tool: "dummy",
+              arguments: { success: true },
+              output: { status: "ok" },
+            },
+          ],
+        },
+      ],
+    });
+    await user.type(screen.getByDisplayValue("Item one"), " renamed");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
+      { tool: "dummy", arguments: { success: true }, output: { status: "ok" } },
     ]);
   });
 
@@ -325,6 +450,185 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     expect(screen.getByRole("button", { name: "Save item" })).toBeEnabled();
   });
 
+  const replyEvaluator: LlmGeneralEvaluatorDef = {
+    uuid: "ev-reply",
+    name: "Correctness",
+    evaluator_type: "llm-general",
+    variables: [
+      { name: "criteria", description: "The criteria" },
+      { name: "extra", description: "The extra" },
+    ],
+  };
+  const toolCallEvaluator: LlmGeneralEvaluatorDef = {
+    uuid: "ev-tool",
+    name: "Tool call correctness",
+    evaluator_type: "tool-call",
+    variables: [{ name: "rule", description: "The rule" }],
+  };
+
+  it("says Tool call correctness joins the task on save when the task has no tool call evaluator", () => {
+    renderDialog({
+      mode: "edit",
+      evaluators: [replyEvaluator],
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    expect(
+      screen.getByText("Added to this task when you save this item"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Correctness")).not.toBeInTheDocument();
+  });
+
+  it("saves a tool-call item without asking for, or dropping, the values of evaluators that skip it", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      onSubmit,
+      evaluators: [replyEvaluator, toolCallEvaluator],
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+          varValues: {
+            "ev-reply": { criteria: "Old rule" },
+            "ev-tool": { rule: "Right tool" },
+          },
+        },
+      ],
+    });
+    expect(screen.queryByText("Correctness")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("The criteria")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0][0].evaluator_variables).toEqual({
+      "ev-reply": { criteria: "Old rule" },
+      "ev-tool": { rule: "Right tool" },
+    });
+  });
+
+  it("saves nothing for an evaluator that skips the item and has no stored values", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      onSubmit,
+      evaluators: [replyEvaluator, toolCallEvaluator],
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+          varValues: { "ev-tool": { rule: "Right tool" } },
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0][0].evaluator_variables).toEqual({
+      "ev-tool": { rule: "Right tool" },
+    });
+  });
+
+  it("treats an item that stores an empty tool call list as a tool-call item", () => {
+    renderDialog({
+      mode: "edit",
+      storesEmptyToolCallList: true,
+      evaluators: [replyEvaluator, toolCallEvaluator],
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Sunny",
+          varValues: { "ev-tool": { rule: "Right tool" } },
+        },
+      ],
+    });
+    expect(screen.queryByText("Correctness")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save item" })).toBeEnabled();
+  });
+
+  it("saves an item that stores an empty tool call list and has no answer", () => {
+    renderDialog({
+      mode: "edit",
+      storesEmptyToolCallList: true,
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "", toolCalls: [] },
+      ],
+    });
+    expect(screen.getByRole("button", { name: "Save item" })).toBeEnabled();
+  });
+
+  it("saves an item with only expected tool calls and no answer", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          expectedToolCalls: [{ tool: "book_flight", arguments: { city: "Pune" } }],
+        },
+      ],
+    });
+    const save = screen.getByRole("button", { name: "Save item" });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+  });
+
+  it("saves an edited number argument as a number", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { months: 7, note: null } }],
+        },
+      ],
+    });
+    expect(screen.getByLabelText("note")).toHaveValue("null");
+    await user.clear(screen.getByLabelText("months"));
+    await user.type(screen.getByLabelText("months"), "8");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
+      { tool: "dummy", arguments: { months: 8, note: null } },
+    ]);
+  });
+
+  it("still asks for a reply item's values and skips the tool call evaluator", () => {
+    renderDialog({
+      mode: "edit",
+      evaluators: [replyEvaluator, toolCallEvaluator],
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "Sunny" },
+      ],
+    });
+    expect(screen.queryByText("Tool call correctness")).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("The criteria")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled();
+  });
+
   it("adds a second tool call from the picker and sends both", async () => {
     const user = setupUser();
     const { onSubmit } = renderDialog({
@@ -348,6 +652,521 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
       { tool: "dummy", arguments: { success: true } },
       { tool: "book_flight", arguments: { city: "Bengaluru" } },
     ]);
+  });
+
+  const BOOK_FLIGHT = {
+    uuid: "t-bf",
+    name: "book_flight",
+    config: {
+      parameters: {
+        properties: { city: { type: "string" } },
+        required: ["city"],
+      },
+    },
+  };
+  const withTools = () => {
+    accessTokenMock.mockReturnValue("tok-123");
+    process.env.NEXT_PUBLIC_BACKEND_URL = "http://backend.test";
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [BOOK_FLIGHT],
+    }) as unknown as typeof fetch;
+  };
+  const expectedSection = () =>
+    screen.getByText("Expected tool calls").closest(".relative") as HTMLElement;
+
+  it("keeps digits typed into a tool call's text input as text", async () => {
+    withTools();
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "", toolCalls: [] },
+      ],
+    });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "Add tool call" }));
+    await user.click(screen.getByRole("button", { name: "Pick book_flight" }));
+    await user.type(screen.getByLabelText("city"), "560001");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
+      { tool: "book_flight", arguments: { city: "560001" } },
+    ]);
+  });
+
+  it("saves expected tool calls apart from the agent's own", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "Hello" },
+      ],
+    });
+    await user.click(
+      within(expectedSection()).getByRole("button", { name: "Add tool" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Pick book_flight" }),
+    );
+    await user.click(
+      within(expectedSection()).getByRole("button", { name: "+ Add parameter" }),
+    );
+    await user.type(screen.getByPlaceholderText("Parameter name"), "city");
+    await user.type(screen.getByPlaceholderText("Expected value"), "Pune");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const row = onSubmit.mock.calls[0][0][0];
+    expect(row.output).toBe("Hello");
+    expect(row.toolCalls).toEqual([]);
+    expect(row.expectedToolCalls).toEqual([
+      {
+        tool: "book_flight",
+        arguments: { city: { match_type: "exact", value: "Pune" } },
+        accept_any_arguments: false,
+      },
+    ]);
+  });
+
+  it("saves an expected tool call that accepts any values", async () => {
+    withTools();
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: [
+            {
+              tool: "book_flight",
+              arguments: { city: { match_type: "exact", value: "Pune" } },
+              accept_any_arguments: false,
+            },
+          ],
+        },
+      ],
+    });
+    const label = await screen.findByText(
+      "Accept any values for the parameters",
+    );
+    expect(screen.getByDisplayValue("Pune")).toBeInTheDocument();
+    await user.click(label.previousElementSibling as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].expectedToolCalls).toEqual([
+      { tool: "book_flight", arguments: {}, accept_any_arguments: true },
+    ]);
+    accessTokenMock.mockReturnValue(null);
+  });
+
+  it("loads expected tool calls back on edit and saves them unchanged", async () => {
+    withTools();
+    const user = setupUser();
+    const saved = [
+      {
+        tool: "book_flight",
+        arguments: { city: { match_type: "llm_judge", criteria: "A city in India" } },
+        accept_any_arguments: false,
+      },
+    ];
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+          expectedToolCalls: saved,
+        },
+      ],
+    });
+    expect(await screen.findByDisplayValue("A city in India")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].expectedToolCalls).toEqual(saved);
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
+      { tool: "dummy", arguments: { success: true } },
+    ]);
+    accessTokenMock.mockReturnValue(null);
+  });
+
+  it("does not save while an edited expected parameter is left empty", async () => {
+    withTools();
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: [
+            { tool: "book_flight", arguments: { city: "Pune" }, accept_any_arguments: false },
+          ],
+        },
+      ],
+    });
+    await screen.findByText("Accept any values for the parameters");
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    const scroll = jest.fn();
+    Element.prototype.scrollIntoView = scroll;
+    await user.clear(screen.getByDisplayValue("Pune"));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    // The first bad field is scrolled to and focused; the message is under it.
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute("data-param-error"),
+    );
+    expect(scroll).toHaveBeenCalledWith({
+      block: "center",
+      behavior: "smooth",
+    });
+    expect(
+      screen.queryByText(
+        "Complete every highlighted parameter in Expected tool calls.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Switch to Form/)).not.toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+    accessTokenMock.mockReturnValue(null);
+  });
+
+  it("switches a tool shown as JSON back to Form and goes to the bad field", async () => {
+    withTools();
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: [
+            {
+              tool: "book_flight",
+              arguments: { city: "Pune" },
+              accept_any_arguments: false,
+            },
+          ],
+        },
+      ],
+    });
+    await screen.findByText("Accept any values for the parameters");
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await user.clear(screen.getByDisplayValue("Pune"));
+    await user.click(screen.getByRole("button", { name: "JSON" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute("data-param-error"),
+    );
+    expect(screen.queryByText(/Switch to Form/)).not.toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+    accessTokenMock.mockReturnValue(null);
+  });
+
+
+  it("saves an expected call that leaves out a required input as it was", async () => {
+    withTools();
+    const user = setupUser();
+    const stored = [
+      { tool: "book_flight", arguments: {}, accept_any_arguments: false },
+    ];
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: stored,
+        },
+      ],
+    });
+    await screen.findByText("Accept any values for the parameters");
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].expectedToolCalls).toEqual(stored);
+    accessTokenMock.mockReturnValue(null);
+  });
+
+  it("adds a newly created tool to the expected tool calls when made from there", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "Hello" },
+      ],
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Create tool for expected tool calls" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Finish creating tool" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const row = onSubmit.mock.calls[0][0][0];
+    expect(row.toolCalls).toEqual([]);
+    expect(row.expectedToolCalls).toEqual([
+      { tool: "book_flight", arguments: {}, accept_any_arguments: false },
+    ]);
+  });
+
+  it("saves the agent's stored tool call exactly when it was not changed", async () => {
+    const user = setupUser();
+    const stored = [
+      {
+        tool: "dummy",
+        arguments: { seats: 3, ok: false, route: { from: "BLR" }, note: null, city: "Pune" },
+      },
+    ];
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "", toolCalls: stored },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual(stored);
+  });
+
+  it("matches a kept tool call to its own stored call after an earlier one is removed", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [
+            { tool: "dummy", arguments: { n: "7" } },
+            { tool: "dummy", arguments: { n: 7 } },
+          ],
+        },
+      ],
+    });
+    await user.click(screen.getAllByRole("button", { name: "Remove dummy" })[0]);
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
+      { tool: "dummy", arguments: { n: 7 } },
+    ]);
+  });
+
+  it("opens again with the expected tool calls' JSON view closed", async () => {
+    const user = setupUser();
+    const props = {
+      onClose: jest.fn(),
+      onSubmit: jest.fn(),
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: [{ tool: "book_flight", arguments: { city: "Pune" } }],
+        },
+      ],
+    };
+    const { rerender } = render(<AddLlmGeneralItemsDialog isOpen {...props} />);
+    await user.click(
+      within(expectedSection()).getByRole("button", { name: "JSON" }),
+    );
+    expect(screen.getByDisplayValue(/"city"/)).toBeInTheDocument();
+    rerender(<AddLlmGeneralItemsDialog isOpen={false} {...props} />);
+    rerender(<AddLlmGeneralItemsDialog isOpen {...props} />);
+    expect(screen.queryByDisplayValue(/"city"/)).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("Pune")).toBeInTheDocument();
+  });
+
+  it("stays open when the Create tool window is backed out of", async () => {
+    const user = setupUser();
+    const { onClose } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "Hello" },
+      ],
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Create tool for expected tool calls" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Back out of creating a tool" }),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save item" })).toBeInTheDocument();
+  });
+
+  it("keeps a tool's JSON that does not read when a save is refused", async () => {
+    withTools();
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: [
+            { tool: "book_flight", arguments: { city: "Pune" }, accept_any_arguments: false },
+          ],
+        },
+      ],
+    });
+    await screen.findByText("Accept any values for the parameters");
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await user.clear(screen.getByDisplayValue("Pune"));
+    await user.click(screen.getByRole("button", { name: "JSON" }));
+    const json = screen.getByDisplayValue(/city/);
+    await user.clear(json);
+    await user.type(json, "{{ broken");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    // Still JSON, text kept, and the box itself is where the form goes.
+    await waitFor(() =>
+      expect(document.activeElement).toHaveValue("{ broken"),
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+    accessTokenMock.mockReturnValue(null);
+  });
+
+  it("does not save while a tool's JSON does not read, even with every value filled", async () => {
+    withTools();
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          expectedToolCalls: [
+            { tool: "book_flight", arguments: { city: "Pune" }, accept_any_arguments: false },
+          ],
+        },
+      ],
+    });
+    await screen.findByText("Accept any values for the parameters");
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "JSON" }));
+    const json = screen.getByDisplayValue(/Pune/);
+    await user.clear(json);
+    await user.type(json, "{{ broken");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() =>
+      expect(document.activeElement).toHaveValue("{ broken"),
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+    accessTokenMock.mockReturnValue(null);
+  });
+
+  it("keeps a text reply typed after the box came back, once a tool call is added", async () => {
+    const user = setupUser();
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove dummy" }));
+    await user.type(
+      screen.getByPlaceholderText("The output the LLM produced"),
+      "Booked",
+    );
+    await user.click(screen.getByRole("button", { name: "Add tool call" }));
+    await user.click(screen.getByRole("button", { name: "Pick End conversation" }));
+    expect(
+      screen.getByPlaceholderText("The output the LLM produced"),
+    ).toHaveValue("Booked");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].output).toBe("Booked");
+  });
+
+  it("closes on the dark area only when the click started there", () => {
+    const { onClose, container } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "Hello" },
+      ],
+    });
+    const backdrop = container.querySelector(".fixed.inset-0") as HTMLElement;
+    // A column divider dragged and let go over the dark area.
+    fireEvent.mouseDown(screen.getByRole("separator", { name: "Resize the right column" }));
+    fireEvent.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("scrolls to an expected tool just added", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const user = setupUser();
+    renderDialog();
+    await user.click(screen.getByRole("button", { name: "Add tool" }));
+    await user.click(screen.getByRole("button", { name: "Pick End conversation" }));
+    expect(scrolled.some((el) => el.hasAttribute("data-card-id"))).toBe(true);
+  });
+
+  it("opens the expected tool list over the form, not inside its column", async () => {
+    const user = setupUser();
+    renderDialog();
+    await user.click(screen.getByRole("button", { name: "Add tool" }));
+    const list = screen
+      .getByRole("button", { name: "Pick book_flight" })
+      .closest(".w-72") as HTMLElement;
+    expect(list).toHaveClass("fixed");
+    // On the page itself, outside the dialog, so the dialog's own animation
+    // cannot move it.
+    expect(list.parentElement).toBe(document.body);
+    expect(list.style.right).not.toBe("");
+  });
+
+  it("scrolls to a tool call just added, and not to one already there", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const user = setupUser();
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item one",
+          input: "Hi",
+          output: "Hello",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    expect(scrolled).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Add tool call" }));
+    await user.click(screen.getByRole("button", { name: "Pick End conversation" }));
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0]).toHaveTextContent("end_call");
   });
 
   it("keeps the tool list open on Escape pressed inside the tool side panel", async () => {
@@ -414,7 +1233,7 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     ]);
   });
 
-  it("keeps a phone number as text and only converts true, false and null", async () => {
+  it("keeps text typed into a stored text value as text", async () => {
     const user = setupUser();
     const { onSubmit } = renderDialog({
       mode: "edit",
@@ -427,7 +1246,7 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
           toolCalls: [
             {
               tool: "dummy",
-              arguments: { phone: "", success: true, note: "" },
+              arguments: { phone: "", success: true, note: "", flag: "true" },
             },
           ],
         },
@@ -440,7 +1259,12 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
       {
         tool: "dummy",
-        arguments: { phone: "9876543210", success: true, note: null },
+        arguments: {
+          phone: "9876543210",
+          success: true,
+          note: "null",
+          flag: "true",
+        },
       },
     ]);
   });
@@ -621,6 +1445,26 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     ]);
   });
 
+  it("shows only the body of a call that also carries headers, and saves the headers", async () => {
+    const user = setupUser();
+    const stored = [
+      { tool: "dummy", arguments: { body: { note: "hi" }, headers: { k: "v" } } },
+    ];
+    const { onSubmit } = renderDialog({
+      mode: "edit",
+      initialRows: [
+        { uuid: "i1", name: "Item one", input: "Hi", output: "", toolCalls: stored },
+      ],
+    });
+    expect(screen.getByText("Body")).toBeInTheDocument();
+    expect(screen.getByLabelText("note")).toHaveValue("hi");
+    expect(screen.queryByLabelText("headers")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual(stored);
+  });
+
   it("gives a webhook tool call the tool's new inputs when the tool is saved", async () => {
     const user = setupUser();
     const { onSubmit } = renderDialog({
@@ -679,7 +1523,7 @@ describe("AddLlmGeneralItemsDialog tool-call output", () => {
     await user.click(screen.getByRole("button", { name: "Save item" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0][0].toolCalls).toEqual([
-      { tool: "send_email", arguments: { body: '{"to":"a"}' } },
+      { tool: "send_email", arguments: { body: { to: "a" } } },
     ]);
   });
 
@@ -708,12 +1552,12 @@ describe("AddLlmGeneralItemsDialog", () => {
     expect(screen.queryByText("Add item")).not.toBeInTheDocument();
   });
 
-  it("renders the add-mode header with no evaluators section when none provided", () => {
+  it("renders the add-mode header with no evaluator cards when none provided", () => {
     renderDialog();
     expect(
       screen.getByRole("heading", { name: "Add item" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Evaluators")).not.toBeInTheDocument();
+    expect(screen.queryByText("Relevance")).not.toBeInTheDocument();
   });
 
   it("keeps Add disabled until name/input/output are filled", async () => {
@@ -823,10 +1667,101 @@ describe("AddLlmGeneralItemsDialog", () => {
         inputExtras: {},
         outputExtras: {},
         toolCalls: [],
+        expectedToolCalls: [],
         evaluator_variables: { "ev-1": { topic: "sports", tone: "neutral" } },
         metadata: [],
       },
     ]);
+  });
+
+  describe("column widths", () => {
+    const LEFT = "calibrate:one-shot-item-form-left-width";
+    const RIGHT = "calibrate:one-shot-item-form-right-width";
+    beforeEach(() => window.localStorage.clear());
+    afterAll(() => window.localStorage.clear());
+
+    const leftColumn = () =>
+      screen
+        .getByPlaceholderText("Your item name")
+        .closest("[style]") as HTMLElement;
+    const rightColumn = () =>
+      screen.getByTestId("label-item-evaluators-column");
+    const drag = (name: string, clientX: number) => {
+      const handle = screen.getByRole("separator", { name });
+      handle.parentElement!.getBoundingClientRect = () =>
+        ({ left: 0, right: 1000, width: 1000 }) as DOMRect;
+      fireEvent.mouseDown(handle);
+      fireEvent.mouseMove(document, { clientX });
+      fireEvent.mouseUp(document);
+    };
+
+    it("opens with the form column at 32% when nothing is saved", () => {
+      renderDialog();
+      expect(leftColumn().style.getPropertyValue("--form-column-width")).toBe(
+        "32%",
+      );
+    });
+
+    it("opens at the widths saved in this browser", () => {
+      window.localStorage.setItem(LEFT, "30");
+      window.localStorage.setItem(RIGHT, "35");
+      renderDialog({ evaluators: [evaluatorWithVars] });
+      expect(leftColumn().style.getPropertyValue("--form-column-width")).toBe(
+        "30%",
+      );
+      expect(rightColumn().style.getPropertyValue("--side-column-width")).toBe(
+        "35%",
+      );
+    });
+
+    it("saves each column's width when its divider is dragged", () => {
+      renderDialog({ evaluators: [evaluatorWithVars] });
+      drag("Resize the form column", 300);
+      drag("Resize the right column", 700);
+      expect(leftColumn().style.getPropertyValue("--form-column-width")).toBe(
+        "30%",
+      );
+      expect(rightColumn().style.getPropertyValue("--side-column-width")).toBe(
+        "30%",
+      );
+      expect(window.localStorage.getItem(LEFT)).toBe("30");
+      expect(window.localStorage.getItem(RIGHT)).toBe("30");
+    });
+
+    it("keeps at least a quarter of the row for the input and output", () => {
+      window.localStorage.setItem(LEFT, "50");
+      window.localStorage.setItem(RIGHT, "40");
+      renderDialog({ evaluators: [evaluatorWithVars] });
+      expect(rightColumn().style.getPropertyValue("--side-column-width")).toBe(
+        "25%",
+      );
+    });
+
+    it("names the input and output only in their heading boxes", () => {
+      renderDialog();
+      expect(screen.queryByText("Input")).not.toBeInTheDocument();
+      expect(screen.queryByText("Output")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Heading for the input")).toHaveAttribute(
+        "placeholder",
+        "Input",
+      );
+    });
+
+    it("puts Expected tool calls in the left column, under metadata", () => {
+      renderDialog();
+      expect(leftColumn()).toContainElement(
+        screen.getByText("Expected tool calls"),
+      );
+    });
+
+    it("keeps the evaluators column when no evaluator scores the item", () => {
+      renderDialog({ evaluators: [] });
+      expect(
+        within(rightColumn()).getByText(
+          "No evaluator on this task scores this item",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   it("puts the evaluators in their own right column", () => {
@@ -1327,7 +2262,7 @@ describe("AddLlmGeneralItemsDialog headings and versions", () => {
     expect(save).toBeDisabled();
   });
 
-  it("sends no output versions when the answer is a tool call", async () => {
+  it("sends no output versions when the output is empty", async () => {
     const user = setupUser();
     const onSubmit = jest.fn().mockResolvedValue(undefined);
     renderDialog({
@@ -1341,10 +2276,39 @@ describe("AddLlmGeneralItemsDialog headings and versions", () => {
       ],
       onSubmit,
     });
-    expect(screen.queryByLabelText("Heading for the output")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save item" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0][0].outputExtras).toEqual({});
+  });
+
+  it("keeps the output's versions when the item also has a tool call", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          ...versioned,
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+      onSubmit,
+    });
+    expect(screen.getByDisplayValue("A summary")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0][0].outputExtras).toEqual(
+      versioned.outputExtras,
+    );
+  });
+
+  it("turns off the output heading while the output is blank", async () => {
+    const user = setupUser();
+    renderDialog({ mode: "add" });
+    const heading = screen.getByRole("textbox", { name: "Heading for the output" });
+    expect(heading).toBeDisabled();
+    await user.type(screen.getByPlaceholderText("The output the LLM produced"), "Booked");
+    expect(heading).toBeEnabled();
   });
 
   it("does not step to another item while the remove question is up", async () => {
@@ -1371,5 +2335,284 @@ describe("AddLlmGeneralItemsDialog headings and versions", () => {
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+  });
+});
+
+describe("AddLlmGeneralItemsDialog items with a file", () => {
+  const file = { type: "image" as const, path: "p/1.png", url: "https://x/1" };
+  const row = {
+    uuid: "i1",
+    name: "Item one",
+    input: "",
+    output: "",
+    inputExtras: { file },
+    outputExtras: { file: { ...file, type: "video" as const } },
+  };
+
+  it("shows each file and saves it back with no text", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({ mode: "edit", initialRows: [row], onSubmit });
+    expect(screen.getByAltText("Image sent in the chat")).toBeInTheDocument();
+    expect(screen.getByLabelText("Video sent in the chat")).toBeInTheDocument();
+    expect(screen.getAllByPlaceholderText("Add a caption (optional)")).toHaveLength(2);
+    expect(screen.getByTestId("output-text-box")).toHaveClass("h-1/2");
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.inputExtras).toEqual(row.inputExtras);
+    expect(saved.outputExtras).toEqual(row.outputExtras);
+  });
+
+  it("keeps the output's file when its text is removed", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          ...row,
+          output: "A caption",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+      onSubmit,
+    });
+    await user.click(screen.getByRole("button", { name: "Remove text reply" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.output).toBe("");
+    expect(saved.outputExtras).toEqual(row.outputExtras);
+  });
+
+  it("still needs a text beside versions", () => {
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        { ...row, inputExtras: { file, versions: { Hindi: "x" } } },
+      ],
+    });
+    expect(screen.getByRole("button", { name: "Save item" })).toBeDisabled();
+  });
+});
+
+describe("AddLlmGeneralItemsDialog adding a file", () => {
+  const stored = {
+    type: "image" as const,
+    path: "tasks/t1/rash.jpg",
+    url: "blob:rash",
+  };
+  const pick = (index: number, file: File) =>
+    fireEvent.change(screen.getAllByTestId("attach-file-input")[index], {
+      target: { files: [file] },
+    });
+  const rash = () => new File(["x"], "rash.jpg", { type: "image/jpeg" });
+  const fillForm = async (user: ReturnType<typeof setupUser>) => {
+    await user.type(screen.getByPlaceholderText("Your item name"), "Item");
+    await user.type(
+      screen.getByPlaceholderText("The prompt or input given to the LLM"),
+      "Hi",
+    );
+    await user.type(
+      screen.getByPlaceholderText("The output the LLM produced"),
+      "Hello",
+    );
+  };
+
+  it("opens again with no error and no upload left from the last item", async () => {
+    let finish: (f: typeof stored) => void = () => {};
+    const uploadFile = jest.fn(
+      () => new Promise<typeof stored>((r) => (finish = r)),
+    );
+    const props = { onClose: jest.fn(), onSubmit: jest.fn(), uploadFile };
+    const { rerender } = render(
+      <AddLlmGeneralItemsDialog isOpen {...props} />,
+    );
+    pick(0, new File(["x"], "notes.txt"));
+    expect(screen.getByText(/^notes\.txt cannot be added/)).toBeInTheDocument();
+    pick(1, rash());
+    expect(await screen.findByText("Uploading rash.jpg")).toBeInTheDocument();
+    rerender(<AddLlmGeneralItemsDialog isOpen={false} {...props} />);
+    rerender(<AddLlmGeneralItemsDialog isOpen {...props} />);
+    expect(screen.queryByText(/cannot be added/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Uploading rash.jpg")).not.toBeInTheDocument();
+    await act(async () => finish(stored));
+    expect(screen.queryByAltText("Image sent in the chat")).not.toBeInTheDocument();
+  });
+
+  it("offers no way to add a file without an upload", () => {
+    renderDialog();
+    expect(
+      screen.queryByRole("button", { name: "Add a file" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uploads the input's file, holds the save until done, and saves it", async () => {
+    const user = setupUser();
+    let finish: (f: typeof stored) => void = () => {};
+    const uploadFile = jest.fn(
+      () => new Promise<typeof stored>((r) => (finish = r)),
+    );
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({ uploadFile, onSubmit });
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      2,
+    );
+    await fillForm(user);
+    const save = screen.getByRole("button", { name: "Add item" });
+    expect(save).toBeEnabled();
+
+    const file = rash();
+    pick(0, file);
+    expect(await screen.findByText("Uploading rash.jpg")).toBeInTheDocument();
+    expect(uploadFile).toHaveBeenCalledWith(file);
+    expect(save).toBeDisabled();
+
+    finish(stored);
+    expect(
+      await screen.findByAltText("Image sent in the chat"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Uploading rash.jpg")).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+    // The input side now has its file, so only the output offers one.
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      1,
+    );
+
+    await user.click(save);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.inputExtras).toEqual({ file: stored });
+    expect(saved.outputExtras).toEqual({});
+  });
+
+  it("saves a file added to the output of an item being edited", async () => {
+    const user = setupUser();
+    const uploadFile = jest.fn().mockResolvedValue(stored);
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      uploadFile,
+      onSubmit,
+      initialRows: [{ uuid: "i1", name: "Item", input: "Hi", output: "Hello" }],
+    });
+    pick(1, rash());
+    expect(
+      await screen.findByAltText("Image sent in the chat"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.outputExtras).toEqual({ file: stored });
+    expect(saved.inputExtras).toEqual({});
+  });
+
+  it("refuses a file of the wrong kind or too large without uploading it", () => {
+    const uploadFile = jest.fn();
+    renderDialog({ uploadFile });
+    pick(0, new File(["x"], "notes.txt", { type: "text/plain" }));
+    expect(
+      screen.getByText(
+        "notes.txt cannot be added. Choose an image, a video or a voice note.",
+      ),
+    ).toBeInTheDocument();
+    const big = rash();
+    Object.defineProperty(big, "size", { value: 26 * 1024 * 1024 });
+    pick(1, big);
+    expect(
+      screen.getByText("rash.jpg is larger than 25 MB. Choose a smaller file."),
+    ).toBeInTheDocument();
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it("says when the upload fails", async () => {
+    renderDialog({ uploadFile: jest.fn().mockRejectedValue(new Error("x")) });
+    pick(0, rash());
+    expect(
+      await screen.findByText("rash.jpg could not be uploaded. Try again."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByAltText("Image sent in the chat"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      2,
+    );
+  });
+
+  it("removes a file with its X, which counts as a change", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    const { onClose } = renderDialog({
+      mode: "edit",
+      uploadFile: jest.fn(),
+      onSubmit,
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item",
+          input: "Hi",
+          output: "Hello",
+          inputExtras: { file: stored },
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove image" }));
+    expect(
+      screen.queryByAltText("Image sent in the chat"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      2,
+    );
+    // Taking the file off is a change, so closing asks first.
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Discard changes?")).toBeInTheDocument();
+  });
+
+  it("saves an item whose file was removed without the file", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      uploadFile: jest.fn(),
+      onSubmit,
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item",
+          input: "Hi",
+          output: "Hello",
+          outputExtras: { file: stored },
+        },
+      ],
+    });
+    await user.click(screen.getByRole("button", { name: "Remove image" }));
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [saved] = onSubmit.mock.calls[0][0];
+    expect(saved.outputExtras.file).toBeUndefined();
+  });
+
+  it("offers no file on an output that is only a tool call", () => {
+    renderDialog({
+      mode: "edit",
+      uploadFile: jest.fn(),
+      initialRows: [
+        {
+          uuid: "i1",
+          name: "Item",
+          input: "Hi",
+          output: "",
+          toolCalls: [{ tool: "dummy", arguments: { success: true } }],
+        },
+      ],
+    });
+    expect(
+      screen.queryByPlaceholderText("The output the LLM produced"),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add a file" })).toHaveLength(
+      1,
+    );
   });
 });

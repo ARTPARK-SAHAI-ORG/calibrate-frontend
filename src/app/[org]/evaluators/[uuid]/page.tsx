@@ -13,19 +13,27 @@ import { useParams, useRouter, useSearchParams } from "@/lib/nav";
 import { signOut } from "next-auth/react";
 import { loginPathAfterSignOut } from "@/lib/postLoginRedirect";
 import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { useAccessToken, usePageErrorState } from "@/hooks";
+  useAccessToken,
+  useOpenRouterModels,
+  usePageErrorState,
+} from "@/hooks";
+import { useModelAvailability } from "@/hooks/useModelAvailability";
+import { ModelProblemNote } from "@/components/ModelProblemNote";
+import {
+  modelProblem,
+  modelProblemBorder,
+  resolveSavedModel,
+} from "@/lib/modelAvailability";
+import { JUDGE_PROVIDER_SLUGS } from "@/constants/judgeProviders";
 import { AppLayout } from "@/components/AppLayout";
-// The chart on this page already has a `Tooltip` of its own, so the app's
-// hover text comes in under a second name.
-import { Tooltip as HoverText } from "@/components/Tooltip";
+import {
+  AgreementTrendChart,
+  TrendHoverBox,
+} from "@/components/charts/AgreementTrendChart";
+import { MeasureCell } from "@/components/human-labelling/AgreementOverviewTable";
+import { VersionLabel } from "@/components/human-labelling/RunEvaluatorsDialog";
+import { Tooltip } from "@/components/Tooltip";
+import type { KappaFields } from "@/lib/agreementKappa";
 import { NotFoundState, InfoNote } from "@/components/ui";
 import { useSidebarState } from "@/lib/sidebar";
 import type { EvaluatorType } from "@/components/EvaluatorPills";
@@ -38,10 +46,18 @@ import {
   defaultBinaryScale,
   type BinaryScaleRow,
 } from "@/components/evaluators/BinaryScaleEditor";
-import { coerceBinaryValue, defaultBinaryLabel } from "@/lib/binaryLabels";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
+import {
+  binaryRows,
+  binaryScaleWasEdited,
+  ratingRows,
+  scaleToSave,
+  type ScaleRow,
+} from "@/lib/evaluatorScale";
+import { useScaleDisplaySave } from "@/components/evaluators/useScaleDisplaySave";
 import { VersionCard } from "@/components/evaluators/VersionCard";
 import { extractVariableNames } from "@/lib/evaluatorVariables";
+import { VARIABLE_COLORS } from "@/lib/variableChip";
 import {
   isReservedEvaluatorName,
   reservedEvaluatorNameError,
@@ -55,6 +71,7 @@ import {
   deleteEvaluatorVersion,
   supportsEvaluatorVariables,
 } from "@/lib/evaluatorApi";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
 async function getEvaluatorErrorMessage(
   response: Response,
@@ -74,22 +91,11 @@ function isEvaluatorNameConflict(response: Response, message: string): boolean {
   return response.status === 409 && message === "Evaluator name already exists";
 }
 
-const JUDGE_PROVIDER_SLUGS = [
-  "openai",
-  "anthropic",
-  "google",
-  "meta-llama",
-  "mistralai",
-  "x-ai",
-  "qwen",
-  "moonshotai",
-];
-
 type ScaleEntry = {
   value: boolean | number | string;
   name: string;
   description?: string;
-  color?: string;
+  color?: string | null;
 };
 
 type OutputConfig = {
@@ -132,20 +138,12 @@ type EvaluatorDetail = {
   evaluator_type?: EvaluatorType;
 };
 
-type TrendSeriesPoint = {
-  bucket_start: string;
-  bucket_end: string;
-  agreement: number | null;
-  pair_count: number;
-};
-
-type TrendVersion = {
+type TrendVersion = KappaFields & {
   version_id: string;
   version_number: number;
   is_live: boolean;
   current: number | null;
   pair_count: number;
-  series: TrendSeriesPoint[];
 };
 
 type TrendTask = {
@@ -153,20 +151,12 @@ type TrendTask = {
   task_name: string;
   current: number | null;
   pair_count: number;
-  series: TrendSeriesPoint[];
 };
 
 type EvaluatorTrendResponse = {
   evaluator_id: string;
   evaluator_name: string;
-  bucket: string;
-  days: number;
   filters: { task_id: string | null; version_id: string | null };
-  overall: {
-    current: number | null;
-    pair_count: number;
-    series: TrendSeriesPoint[];
-  };
   versions: TrendVersion[];
   tasks: TrendTask[];
 };
@@ -243,19 +233,24 @@ function EvaluatorDetailPageInner() {
   const [editError, setEditError] = useState<string | null>(null);
   const [editNameError, setEditNameError] = useState<string | null>(null);
 
-  // Tool call correctness is answered by Calibrate and by people, never by an
-  // AI judge, so a new version of it has no prompt and no model. Only its
-  // labels, the summary of the change and the live tick apply.
-  const hasNoJudge = evaluator?.evaluator_type === "tool-call";
-
   // New version dialog state
   const [newVersionOpen, setNewVersionOpen] = useState(false);
-  const [newVersionJudgeModel, setNewVersionJudgeModel] =
+  const [savedNewVersionJudgeModel, setNewVersionJudgeModel] =
     useState<LLMModel | null>(null);
+  const { providers: llmProviders } = useOpenRouterModels();
+  const modelAvailability = useModelAvailability();
+  // The name from the model list, once it has loaded.
+  const newVersionJudgeModel =
+    savedNewVersionJudgeModel &&
+    resolveSavedModel(savedNewVersionJudgeModel.id, llmProviders);
+  const newVersionJudgeProblem = modelProblem(
+    newVersionJudgeModel?.id ?? "",
+    modelAvailability,
+  );
   const [newVersionSystemPrompt, setNewVersionSystemPrompt] = useState("");
-  const [newVersionScale, setNewVersionScale] = useState<
-    { value: number | string; name: string; description: string }[]
-  >([]);
+  const [newVersionScale, setNewVersionScale] = useState<ScaleRow<number>[]>(
+    [],
+  );
   const [newVersionBinaryScale, setNewVersionBinaryScale] =
     useState<BinaryScaleRow[]>(defaultBinaryScale());
   const [newVersionLlmModalOpen, setNewVersionLlmModalOpen] = useState(false);
@@ -263,6 +258,10 @@ function EvaluatorDetailPageInner() {
   const [newVersionValidated, setNewVersionValidated] = useState(false);
   const [newVersionChangelog, setNewVersionChangelog] = useState("");
   const [newVersionMarkLive, setNewVersionMarkLive] = useState(true);
+  // The version the form was filled in from.
+  const [newVersionBase, setNewVersionBase] = useState<EvaluatorVersion | null>(
+    null,
+  );
   // Editable per-variable descriptions for the new version (keyed by variable
   // name). Variable names are pinned to the live version's variable set —
   // descriptions can be updated, but new placeholders the user types in the
@@ -540,43 +539,19 @@ function EvaluatorDetailPageInner() {
     );
     setNewVersionSystemPrompt(live?.system_prompt ?? "");
     if (evaluator.output_type === "rating") {
-      const seeded = live?.output_config?.scale?.length
-        ? live.output_config.scale.map((e) => ({
-            value: typeof e.value === "boolean" ? (e.value ? 1 : 0) : e.value,
-            name: e.name ?? "",
-            description: e.description ?? "",
-          }))
-        : [
-            { value: 1, name: "", description: "" },
-            { value: 2, name: "", description: "" },
-            { value: 3, name: "", description: "" },
-          ];
-      setNewVersionScale(seeded);
+      const saved = ratingRows(live?.output_config?.scale);
+      setNewVersionScale(
+        saved.length
+          ? saved
+          : [1, 2, 3].map((value) => ({ value, name: "", description: "" })),
+      );
     } else {
       setNewVersionScale([]);
     }
     if (evaluator.output_type === "binary") {
-      // Coerce so legacy/alternate encodings (1/0, "true"/"false") still
-      // match — otherwise the form would render blank and silently drop
-      // the existing labels on save.
-      const scale = live?.output_config?.scale ?? [];
-      const trueEntry = scale.find((e) => coerceBinaryValue(e.value) === true);
-      const falseEntry = scale.find(
-        (e) => coerceBinaryValue(e.value) === false,
-      );
-      setNewVersionBinaryScale([
-        {
-          value: true,
-          name: trueEntry?.name ?? "",
-          description: trueEntry?.description ?? "",
-        },
-        {
-          value: false,
-          name: falseEntry?.name ?? "",
-          description: falseEntry?.description ?? "",
-        },
-      ]);
+      setNewVersionBinaryScale(binaryRows(live?.output_config?.scale));
     }
+    setNewVersionBase(live);
     setNewVersionValidated(false);
     setNewVersionChangelog("");
     setNewVersionMarkLive(true);
@@ -604,6 +579,30 @@ function EvaluatorDetailPageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evaluator, searchParams, activeTab]);
 
+  const {
+    onlyDisplayChanged: savesToCurrentVersion,
+    save: saveOrderAndColours,
+  } = useScaleDisplaySave({
+    evaluator,
+    base: newVersionBase,
+    form: {
+      judgeModelId: savedNewVersionJudgeModel?.id,
+      systemPrompt: newVersionSystemPrompt,
+      variableDescriptions: newVersionVariableDescriptions,
+      rows:
+        evaluator?.output_type === "rating"
+          ? newVersionScale
+          : newVersionBinaryScale,
+    },
+    accessToken: backendAccessToken,
+    setSaving: setNewVersionSaving,
+    onSaved: (versions) => {
+      setEvaluator((prev) => prev && { ...prev, versions });
+      setSelectedVersionUuid(newVersionBase?.uuid ?? null);
+      setNewVersionOpen(false);
+    },
+  });
+
   const createNewVersion = async () => {
     if (!backendAccessToken || !uuid || !evaluator) return;
     setNewVersionValidated(true);
@@ -620,8 +619,8 @@ function EvaluatorDetailPageInner() {
             .length > 0,
       );
     if (
-      (!hasNoJudge &&
-        (!newVersionJudgeModel || !newVersionSystemPrompt.trim())) ||
+      !newVersionJudgeModel ||
+      !newVersionSystemPrompt.trim() ||
       !scaleValid ||
       !variableDescriptionsValid
     ) {
@@ -633,41 +632,17 @@ function EvaluatorDetailPageInner() {
       if (!backendUrl) throw new Error("BACKEND_URL is not set");
 
       const body: Record<string, unknown> = {
-        // The backend wants both keys on every version. An evaluator no AI
-        // judge runs has neither, so they go as empty strings rather than
-        // being left off, which it refuses.
-        judge_model: hasNoJudge ? "" : newVersionJudgeModel!.id,
-        system_prompt: hasNoJudge ? "" : newVersionSystemPrompt.trim(),
+        judge_model: newVersionJudgeModel.id,
+        system_prompt: newVersionSystemPrompt.trim(),
         make_live: newVersionMarkLive,
       };
       if (newVersionChangelog.trim()) {
         body.changelog = newVersionChangelog.trim();
       }
       if (evaluator.output_type === "rating") {
-        body.output_config = {
-          scale: newVersionScale.map((row) => ({
-            value: row.value,
-            name: row.name.trim(),
-            ...(row.description.trim()
-              ? { description: row.description.trim() }
-              : {}),
-          })),
-        };
-      } else if (evaluator.output_type === "binary") {
-        const hasAnyOverride = newVersionBinaryScale.some(
-          (r) => r.name.trim().length > 0 || r.description.trim().length > 0,
-        );
-        if (hasAnyOverride) {
-          body.output_config = {
-            scale: newVersionBinaryScale.map((r) => ({
-              value: r.value,
-              name: r.name.trim() || defaultBinaryLabel(r.value),
-              ...(r.description.trim()
-                ? { description: r.description.trim() }
-                : {}),
-            })),
-          };
-        }
+        body.output_config = { scale: scaleToSave(newVersionScale) };
+      } else if (binaryScaleWasEdited(newVersionBinaryScale)) {
+        body.output_config = { scale: scaleToSave(newVersionBinaryScale) };
       }
       // Variable name set is pinned to the live version (we don't allow add /
       // rename / remove on a new version — see the amber callout in the UI).
@@ -758,7 +733,7 @@ function EvaluatorDetailPageInner() {
     try {
       const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
       if (!backendUrl) throw new Error("BACKEND_URL is not set");
-      const params = new URLSearchParams({ bucket: "week", days: "90" });
+      const params = new URLSearchParams();
       if (trendTaskId !== "all") params.set("task_id", trendTaskId);
       const res = await fetch(
         `${backendUrl}/annotation-agreement/evaluator/${uuid}/trend?${params}`,
@@ -886,7 +861,7 @@ function EvaluatorDetailPageInner() {
                   <h1 className="text-xl md:text-2xl font-semibold text-foreground">
                     {evaluator.name}
                   </h1>
-                  <HoverText content="Edit name and description" position="top">
+                  <Tooltip content="Edit name and description" position="top">
                     <button
                       onClick={openEditDialog}
                       aria-label="Edit name and description"
@@ -906,7 +881,7 @@ function EvaluatorDetailPageInner() {
                         />
                       </svg>
                     </button>
-                  </HoverText>
+                  </Tooltip>
                 </div>
                 {evaluator.description && (
                   <p className="text-muted-foreground text-sm md:text-base leading-relaxed mt-2">
@@ -947,7 +922,7 @@ function EvaluatorDetailPageInner() {
                   }
                 />
                 {canDeleteEvaluator(evaluator) && (
-                  <HoverText content="Delete evaluator" position="top">
+                  <Tooltip content="Delete evaluator" position="top">
                     <button
                       onClick={() => setDeleteOpen(true)}
                       aria-label="Delete evaluator"
@@ -967,7 +942,7 @@ function EvaluatorDetailPageInner() {
                         />
                       </svg>
                     </button>
-                  </HoverText>
+                  </Tooltip>
                 )}
               </div>
             </div>
@@ -1036,7 +1011,7 @@ function EvaluatorDetailPageInner() {
                           </button>
 
                           <div className="flex items-center gap-1 flex-shrink-0">
-                            <HoverText
+                            <Tooltip
                               content={`Edit, starting from v${v.version_number}`}
                               position="top"
                             >
@@ -1064,12 +1039,9 @@ function EvaluatorDetailPageInner() {
                                   />
                                 </svg>
                               </button>
-                            </HoverText>
+                            </Tooltip>
                             {!isCurrent && (
-                              <HoverText
-                                content="Mark as current"
-                                position="top"
-                              >
+                              <Tooltip content="Mark as current" position="top">
                                 <button
                                   aria-label="Mark as current"
                                   onClick={() => setVersionLive(v.uuid)}
@@ -1090,10 +1062,10 @@ function EvaluatorDetailPageInner() {
                                     />
                                   </svg>
                                 </button>
-                              </HoverText>
+                              </Tooltip>
                             )}
                             {!isCurrent && (
-                              <HoverText
+                              <Tooltip
                                 content={`Delete v${v.version_number}`}
                                 position="top"
                               >
@@ -1116,7 +1088,7 @@ function EvaluatorDetailPageInner() {
                                     />
                                   </svg>
                                 </button>
-                              </HoverText>
+                              </Tooltip>
                             )}
                           </div>
                         </div>
@@ -1138,6 +1110,10 @@ function EvaluatorDetailPageInner() {
                       onSetLive={setVersionLive}
                       formatDateTime={formatDateTime}
                       isSelectedDetail
+                      modelProblem={modelProblem(
+                        selectedVersion.judge_model,
+                        modelAvailability,
+                      )}
                     />
                   </div>
                 </div>
@@ -1288,7 +1264,7 @@ function EvaluatorDetailPageInner() {
             {/* Header */}
             <div className="flex items-center justify-between px-5 md:px-6 py-4 border-b border-border">
               <h2 className="text-base md:text-lg font-semibold text-foreground">
-                New version
+                Edit evaluator
               </h2>
               <button
                 onClick={() => {
@@ -1315,38 +1291,27 @@ function EvaluatorDetailPageInner() {
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-5 md:px-6 py-4 md:py-5 space-y-4 md:space-y-5">
-              <div
-                className={`grid grid-cols-1 gap-4 md:gap-6 ${
-                  hasNoJudge
-                    ? "lg:grid-cols-[minmax(280px,1fr)_minmax(300px,1fr)]"
-                    : "lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)_minmax(300px,0.9fr)]"
-                }`}
-              >
-                {/* Left column — Prompt. Absent on an evaluator no AI judge
-                    runs: there is no prompt to write. */}
-                {!hasNoJudge && (
-                  <div>
-                    <label className="block text-xs md:text-sm font-medium mb-2">
-                      Judge prompt <span className="text-red-500">*</span>
-                    </label>
-                    <textarea
-                      value={newVersionSystemPrompt}
-                      onChange={(e) =>
-                        setNewVersionSystemPrompt(e.target.value)
-                      }
-                      placeholder={
-                        supportsEvaluatorVariables(evaluator.evaluator_type)
-                          ? "Describe how the judge should grade a response. Reference existing variables with {{name}}."
-                          : "Describe how the judge should grade a response"
-                      }
-                      className={`w-full px-4 py-3 rounded-md text-sm md:text-base border bg-background dark:bg-muted text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none h-[360px] lg:h-[560px] ${
-                        newVersionValidated && !newVersionSystemPrompt.trim()
-                          ? "border-red-500"
-                          : "border-border"
-                      }`}
-                    />
-                  </div>
-                )}
+              <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)_minmax(300px,0.9fr)]">
+                {/* Left column — Prompt */}
+                <div>
+                  <label className="block text-xs md:text-sm font-medium mb-2">
+                    Judge prompt <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    value={newVersionSystemPrompt}
+                    onChange={(e) => setNewVersionSystemPrompt(e.target.value)}
+                    placeholder={
+                      supportsEvaluatorVariables(evaluator.evaluator_type)
+                        ? "Describe how the judge should grade a response. Reference existing variables with {{name}}."
+                        : "Describe how the judge should grade a response"
+                    }
+                    className={`w-full px-4 py-3 rounded-md text-sm md:text-base border bg-background dark:bg-muted text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent resize-none h-[360px] lg:h-[560px] ${
+                      newVersionValidated && !newVersionSystemPrompt.trim()
+                        ? "border-red-500"
+                        : "border-border"
+                    }`}
+                  />
+                </div>
 
                 {/* Middle column — Labels (rating scale / binary labels) */}
                 <div className="space-y-4 md:space-y-5">
@@ -1370,85 +1335,96 @@ function EvaluatorDetailPageInner() {
 
                 {/* Right column — Version settings */}
                 <div className="space-y-4 md:space-y-5">
+                  {savesToCurrentVersion ? (
+                    <InfoNote>
+                      Only the order and colours changed, so this saves to the
+                      current version
+                    </InfoNote>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block text-xs md:text-sm font-medium mb-2">
+                          Summary of change{" "}
+                          <span className="font-normal text-muted-foreground">
+                            (optional)
+                          </span>
+                        </label>
+                        <input
+                          type="text"
+                          value={newVersionChangelog}
+                          onChange={(e) =>
+                            setNewVersionChangelog(e.target.value)
+                          }
+                          placeholder="Briefly describe what changed in this version"
+                          className="w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border border-border bg-background dark:bg-muted text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-500/15 px-3 md:px-4 py-3 cursor-pointer">
+                        <CheckboxInput
+                          checked={newVersionMarkLive}
+                          onChange={(e) =>
+                            setNewVersionMarkLive(e.target.checked)
+                          }
+                          disabled={newVersionSaving}
+                        />
+                        <span className="flex flex-col gap-0.5 min-w-0">
+                          <span className="text-sm md:text-base font-medium text-emerald-700 dark:text-emerald-300">
+                            Mark the new version as the live version
+                          </span>
+                          <span className="text-xs md:text-sm text-emerald-700/75 dark:text-emerald-300/75">
+                            New tests will use this prompt version after it is
+                            created
+                          </span>
+                        </span>
+                      </label>
+                    </>
+                  )}
+
                   <div>
                     <label className="block text-xs md:text-sm font-medium mb-2">
-                      Summary of change{" "}
-                      <span className="font-normal text-muted-foreground">
-                        (optional)
-                      </span>
+                      Judge model <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="text"
-                      value={newVersionChangelog}
-                      onChange={(e) => setNewVersionChangelog(e.target.value)}
-                      placeholder="Briefly describe what changed in this version"
-                      className="w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border border-border bg-background dark:bg-muted text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
+                    <button
+                      type="button"
+                      onClick={() => setNewVersionLlmModalOpen(true)}
+                      className={`w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border bg-background dark:bg-muted hover:bg-muted/50 dark:hover:bg-accent flex items-center justify-between cursor-pointer transition-colors ${
+                        newVersionValidated && !newVersionJudgeModel
+                          ? "border-red-500"
+                          : modelProblemBorder(newVersionJudgeProblem)
+                      }`}
+                    >
+                      <span
+                        className={
+                          newVersionJudgeModel
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {newVersionJudgeModel
+                          ? newVersionJudgeModel.name
+                          : "Select judge model"}
+                      </span>
+                      <svg
+                        className="w-4 h-4 text-muted-foreground"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+                        />
+                      </svg>
+                    </button>
+                    <ModelProblemNote
+                      problem={newVersionJudgeProblem}
+                      nextStep="pick"
+                      className="mt-2"
                     />
                   </div>
-
-                  <label className="flex items-center gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-500/15 px-3 md:px-4 py-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newVersionMarkLive}
-                      onChange={(e) => setNewVersionMarkLive(e.target.checked)}
-                      disabled={newVersionSaving}
-                      className="h-4 w-4 shrink-0 rounded border-emerald-500/50 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
-                    />
-                    <span className="flex flex-col gap-0.5 min-w-0">
-                      <span className="text-sm md:text-base font-medium text-emerald-700 dark:text-emerald-300">
-                        Mark the new version as the live version
-                      </span>
-                      <span className="text-xs md:text-sm text-emerald-700/75 dark:text-emerald-300/75">
-                        {hasNoJudge
-                          ? "New tests will use this version after it is created"
-                          : "New tests will use this prompt version after it is created"}
-                      </span>
-                    </span>
-                  </label>
-
-                  {/* No AI judge runs this evaluator, so there is no model
-                      to pick. */}
-                  {!hasNoJudge && (
-                    <div>
-                      <label className="block text-xs md:text-sm font-medium mb-2">
-                        Judge model <span className="text-red-500">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setNewVersionLlmModalOpen(true)}
-                        className={`w-full h-9 md:h-10 px-3 md:px-4 rounded-md text-sm md:text-base border bg-background dark:bg-muted hover:bg-muted/50 dark:hover:bg-accent flex items-center justify-between cursor-pointer transition-colors ${
-                          newVersionValidated && !newVersionJudgeModel
-                            ? "border-red-500"
-                            : "border-border"
-                        }`}
-                      >
-                        <span
-                          className={
-                            newVersionJudgeModel
-                              ? "text-foreground"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {newVersionJudgeModel
-                            ? newVersionJudgeModel.name
-                            : "Select judge model"}
-                        </span>
-                        <svg
-                          className="w-4 h-4 text-muted-foreground"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M19.5 8.25l-7.5 7.5-7.5-7.5"
-                          />
-                        </svg>
-                      </button>
-                    </div>
-                  )}
 
                   {(() => {
                     const existingVariables =
@@ -1495,7 +1471,9 @@ function EvaluatorDetailPageInner() {
                                     i > 0 ? "border-t border-border" : ""
                                   }`}
                                 >
-                                  <code className="self-start inline-flex items-center px-2 py-0.5 rounded-md text-sm font-mono font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 md:flex-shrink-0 md:mt-1.5">
+                                  <code
+                                    className={`self-start inline-flex items-center px-2 py-0.5 rounded-md text-sm font-mono md:flex-shrink-0 md:mt-1.5 ${VARIABLE_COLORS}`}
+                                  >
                                     {`{{${variable.name}}}`}
                                   </code>
                                   <input
@@ -1638,7 +1616,9 @@ function EvaluatorDetailPageInner() {
                 Cancel
               </button>
               <button
-                onClick={createNewVersion}
+                onClick={
+                  savesToCurrentVersion ? saveOrderAndColours : createNewVersion
+                }
                 disabled={newVersionSaving}
                 className="h-9 md:h-10 px-4 rounded-md text-sm md:text-base font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
@@ -1663,13 +1643,17 @@ function EvaluatorDetailPageInner() {
                     ></path>
                   </svg>
                 )}
-                {newVersionSaving
-                  ? newVersionMarkLive
-                    ? "Creating and marking live..."
-                    : "Creating..."
-                  : newVersionMarkLive
-                    ? "Create and mark live"
-                    : "Create version"}
+                {savesToCurrentVersion
+                  ? newVersionSaving
+                    ? "Saving..."
+                    : "Save changes"
+                  : newVersionSaving
+                    ? newVersionMarkLive
+                      ? "Creating and marking live..."
+                      : "Creating..."
+                    : newVersionMarkLive
+                      ? "Create and mark live"
+                      : "Create version"}
               </button>
             </div>
           </div>
@@ -1725,67 +1709,6 @@ function EvaluatorDetailPageInner() {
   );
 }
 
-function averageSeriesAgreement(series: TrendSeriesPoint[]): number | null {
-  const values = series
-    .map((p) => p.agreement)
-    .filter((v): v is number => v != null);
-  if (values.length === 0) return null;
-  return values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-function VersionAxisTick({
-  x,
-  y,
-  payload,
-  liveLabels,
-}: {
-  x?: number;
-  y?: number;
-  payload?: { value: string };
-  liveLabels: Set<string>;
-}) {
-  const cx = x ?? 0;
-  const cy = y ?? 0;
-  const label = payload?.value ?? "";
-  const isLive = liveLabels.has(label);
-  return (
-    <g transform={`translate(${cx},${cy})`}>
-      <text
-        x={0}
-        y={0}
-        dy={12}
-        textAnchor="middle"
-        fontSize={11}
-        fill="currentColor"
-      >
-        {label}
-      </text>
-      {isLive && (
-        <>
-          <rect
-            x={-17}
-            y={18}
-            width={34}
-            height={14}
-            rx={3}
-            className="fill-green-500/10"
-          />
-          <text
-            x={0}
-            y={29}
-            textAnchor="middle"
-            fontSize={9}
-            fontWeight={600}
-            className="fill-green-600 dark:fill-green-400"
-          >
-            Live
-          </text>
-        </>
-      )}
-    </g>
-  );
-}
-
 function AgreementTrendTab({
   trend,
   trendLoading,
@@ -1801,29 +1724,21 @@ function AgreementTrendTab({
   onSelectTask: (id: string) => void;
   allTasks: TrendTask[];
 }) {
-  const { chartData, liveLabels } = useMemo(() => {
-    if (!trend?.versions?.length)
-      return { chartData: [], liveLabels: new Set<string>() };
-    const sorted = [...trend.versions].sort(
-      (a, b) => a.version_number - b.version_number,
-    );
-    const liveSet = new Set(
-      sorted.filter((v) => v.is_live).map((v) => `v${v.version_number}`),
-    );
-    return {
-      chartData: sorted.map((v) => ({
-        version: `v${v.version_number}`,
-        agreement: (() => {
-          const avg = averageSeriesAgreement(v.series);
-          return avg == null ? null : Math.round(avg * 100);
-        })(),
-      })),
-      liveLabels: liveSet,
-    };
-  }, [trend]);
+  const points = useMemo(
+    () =>
+      [...(trend?.versions ?? [])]
+        .sort((a, b) => a.version_number - b.version_number)
+        .map((v) => ({
+          ...v,
+          key: v.version_id,
+          label: `v${v.version_number}`,
+          agreement: v.current,
+          live: v.is_live,
+        })),
+    [trend],
+  );
 
-  const hasData =
-    chartData.length > 0 && chartData.some((p) => p.agreement != null);
+  const hasData = points.some((p) => p.agreement != null);
 
   type TaskOption = { id: string; name: string };
   const ALL_TASKS_OPTION: TaskOption = { id: "all", name: "All tasks" };
@@ -1919,44 +1834,33 @@ function AgreementTrendTab({
           </p>
         </div>
       ) : (
-        <div className="border border-border rounded-xl p-4 md:p-6">
-          <div className="w-full h-64 md:h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="rgba(125,125,125,0.15)"
-                />
-                <XAxis
-                  dataKey="version"
-                  padding={{ left: 40, right: 40 }}
-                  tick={(props) => (
-                    <VersionAxisTick {...props} liveLabels={liveLabels} />
-                  )}
-                  height={44}
-                />
-                <YAxis domain={[0, 100]} fontSize={11} unit="%" />
-                <Tooltip
-                  contentStyle={{
-                    background: "var(--background, #fff)",
-                    border: "1px solid rgba(125,125,125,0.2)",
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                  formatter={(value) => (value == null ? "—" : `${value}%`)}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="agreement"
-                  name="Agreement"
-                  stroke="#3b82f6"
-                  strokeWidth={2}
-                  dot={{ r: 4 }}
-                  connectNulls={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+        <div className="border border-border rounded-xl p-4 md:p-6 space-y-3">
+          <AgreementTrendChart
+            points={points}
+            renderHover={(versionId) => {
+              const version = trend?.versions.find(
+                (v) => v.version_id === versionId,
+              );
+              if (!version) return null;
+              return (
+                <TrendHoverBox
+                  label={
+                    <VersionLabel
+                      version={{
+                        uuid: version.version_id,
+                        version_number: version.version_number,
+                      }}
+                      liveVersionId={
+                        version.is_live ? version.version_id : null
+                      }
+                    />
+                  }
+                >
+                  <MeasureCell group={version} size="detailed" />
+                </TrendHoverBox>
+              );
+            }}
+          />
         </div>
       )}
     </div>

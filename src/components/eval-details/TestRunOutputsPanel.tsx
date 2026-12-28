@@ -5,7 +5,6 @@ import {
   JudgeResult,
   TestRunEvaluator,
   StatusIcon,
-  LabellingRowCheckbox,
   TestDetailView as SharedTestDetailView,
   EmptyStateView,
   EvaluationCriteriaPanel,
@@ -14,6 +13,8 @@ import {
   isTypingTarget,
   scrollRowByPage,
   type PagerNav,
+  MIDDLE_COLUMN_MIN_CLASS,
+  MIDDLE_COLUMN_MIN_WIDTH,
 } from "@/components/test-results/shared";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Tooltip } from "@/components/Tooltip";
@@ -22,6 +23,7 @@ import { isLabellingEligibleRaw } from "@/components/human-labelling/AddRunToLab
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { LIST_PANEL_MIN_WIDTH_FOR_WORDS } from "./SelectedTestsStrip";
 import { isUnanswered } from "@/lib/testTypes";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 export type TestRunResult = {
   id: string;
@@ -111,8 +113,15 @@ export function TestRunOutputsPanel({
     240,
     560,
     "grow-right",
+    MIDDLE_COLUMN_MIN_WIDTH,
   );
-  const verdictPanel = useResizableWidth(512, 320, 720, "grow-left");
+  const verdictPanel = useResizableWidth(
+    440,
+    320,
+    720,
+    "grow-left",
+    MIDDLE_COLUMN_MIN_WIDTH,
+  );
 
   const toggleSection = (key: string) => {
     setCollapsedSections((prev) => {
@@ -319,7 +328,7 @@ export function TestRunOutputsPanel({
                       aria-label={groupSelectAllLabel}
                       className="px-3 py-3 cursor-pointer"
                     >
-                      <LabellingRowCheckbox checked={groupAllSelected} />
+                      <CheckboxMark checked={groupAllSelected} />
                     </button>
                   </Tooltip>
                 )}
@@ -359,9 +368,9 @@ export function TestRunOutputsPanel({
                               }}
                               disabled={!isLabellingSelectable(result)}
                               aria-label="Select for labelling"
-                              className="cursor-pointer disabled:cursor-not-allowed"
+                              className="flex cursor-pointer disabled:cursor-not-allowed"
                             >
-                              <LabellingRowCheckbox
+                              <CheckboxMark
                                 checked={
                                   labellingSelection?.has(result.id) ?? false
                                 }
@@ -406,7 +415,7 @@ export function TestRunOutputsPanel({
       {/* Middle Panel - Test Details */}
       <div
         data-tour="run-result-detail"
-        className={`flex-1 min-w-0 ${selectedId ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
+        className={`flex-1 min-w-0 ${MIDDLE_COLUMN_MIN_CLASS} ${selectedId ? "flex" : "hidden md:flex"} flex-col overflow-hidden`}
       >
         {selectedResult ? (
           <>

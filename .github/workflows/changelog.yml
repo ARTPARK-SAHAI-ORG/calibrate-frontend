@@ -4,13 +4,14 @@ name: Changelog
 # from the standpoint of someone using the app rather than as the pull request
 # title, then commits it back to main.
 #
+# The backend job does the same for calibrate-backend: its production deploy
+# sends a backend-deployed message here (notify-frontend-changelog.yml over
+# there) carrying the release tag, and every backend pull request in that
+# release gets a line too. Both jobs write by .github/changelog-rules.md.
+#
 # Never runs on prod: if a bot wrote the file on both branches they would diverge
 # and every main -> prod merge would conflict on it. prod gets the file the
 # ordinary way, by merging main.
-#
-# CHANGELOG.MD starts straight at a month heading with no title above it. The
-# step below reads its first line to decide whether this month already has a
-# heading, so a title there would give every merge its own duplicate heading.
 
 # pull_request_target, not pull_request, so a merged pull request opened from
 # someone else's fork gets its line too. On pull_request, GitHub runs the copy of
@@ -23,6 +24,8 @@ on:
   pull_request_target:
     types: [closed]
     branches: [main]
+  repository_dispatch:
+    types: [backend-deployed]
 
 # Two merges landing at once would both push to main and one would be rejected.
 # Queue them instead.
@@ -36,7 +39,7 @@ jobs:
     # The merged check matters more here than it looks: closed also fires when
     # someone closes a pull request without merging it, which anyone can do to
     # their own at any time.
-    if: github.event.pull_request.merged && github.repository == 'ARTPARK-SAHAI-ORG/calibrate-frontend'
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged && github.repository == 'ARTPARK-SAHAI-ORG/calibrate-frontend'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -88,36 +91,10 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_args: '--allowed-tools "Read,Write"'
           prompt: |
-            Read pr.md. It describes one pull request that just merged into
-            Calibrate, a web app where nonprofit teams test and evaluate voice AI
-            agents. Write ONE sentence saying what a person using the app can now
-            do, or what stopped going wrong, and put that sentence alone in
-            entry.txt.
-
-            First decide whether there is anything to say at all. Some pull
-            requests change nothing a person using Calibrate can see: a fix to a
-            test, a change to how the code is built or checked, a change to one of
-            these workflow files, notes for developers, or a change to CHANGELOG.MD
-            itself. If this is one of those, write exactly SKIP to entry.txt and
-            nothing else. The changelog then gets no line for it. Only do this when
-            you are sure: when in doubt, write the sentence.
-
-            Rules for the sentence:
-            - Say what changed for the person using the app, not what the code does.
-            - Plain everyday words. No technical vocabulary at all: no hook,
-              endpoint, component, state, cache, poll, payload, refactor, API,
-              backend, frontend, render, route, query, parameter, pagination.
-            - No machine learning or statistics words: no inference, ground truth,
-              precision, recall, aggregation, distribution, threshold.
-            - Use the app's own words: agent, test, test run, evaluator, annotator,
-              labelling task, item, score, benchmark, trace, workspace, persona,
-              scenario, simulation.
-            - One sentence, sentence case, no full stop at the end, no em-dashes,
-              expanded contractions (does not, cannot), no marketing words.
-            - Do not invent anything the pull request does not show.
-
-            Write nothing but that sentence to entry.txt. No heading, no dash, no
-            pull request number, no quotes.
+            Read .github/changelog-rules.md, then read pr.md. It describes one
+            pull request that just merged into Calibrate's web app. Following the
+            rules, write either the one sentence or exactly SKIP to entry.txt,
+            and nothing else.
 
       - name: Add it to the changelog
         id: append
@@ -141,17 +118,7 @@ jobs:
             rm -f pr.md entry.txt
             exit 0
           fi
-          ENTRY="- ${LINE} ([#${NUMBER}](${URL}))"
-          MONTH=$(date -u +'%B %Y')
-
-          # Newest first, under a heading for the month. Written with cat rather
-          # than sed so it also works on an empty file.
-          if head -1 CHANGELOG.MD | grep -qxF "## $MONTH"; then
-            { head -2 CHANGELOG.MD; printf '%s\n' "$ENTRY"; tail -n +3 CHANGELOG.MD; } > CHANGELOG.new
-          else
-            { printf '## %s\n\n%s\n\n' "$MONTH" "$ENTRY"; cat CHANGELOG.MD; } > CHANGELOG.new
-          fi
-          mv CHANGELOG.new CHANGELOG.MD
+          .github/scripts/append-changelog.sh "- ${LINE} ([#${NUMBER}](${URL}))"
           rm -f pr.md entry.txt
 
       - name: Commit to main
@@ -184,4 +151,119 @@ jobs:
         if: steps.entry.outcome == 'failure'
         run: |
           echo "::error::Claude could not write the changelog line, so the pull request title was used instead. The entry landed; the wording did not."
+          exit 1
+
+  backend:
+    # Fired by calibrate-backend once a production deploy succeeds. The
+    # repository check keeps a fork's copy of this file from writing to its own
+    # changelog.
+    if: github.event_name == 'repository_dispatch' && github.repository == 'ARTPARK-SAHAI-ORG/calibrate-frontend'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          # Same admin token as the job above, for the same reason: main is
+          # protected and the default token cannot push to it.
+          token: ${{ secrets.CHANGELOG_TOKEN }}
+
+      - name: Collect the backend pull requests in this deploy
+        id: prs
+        env:
+          # Read through the environment: the tag arrives from another
+          # repository and is checked below before anything uses it.
+          TAG: ${{ github.event.client_payload.tag }}
+          REPO: ARTPARK-SAHAI-ORG/calibrate-backend
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "::error::Not a release tag: $TAG"; exit 1; }
+
+          # Compare against the last tag that reached production, not the last
+          # release: a release whose deploy failed ships with the next one that
+          # succeeds, so its pull requests belong to that deploy.
+          PREV=$(gh run list -R "$REPO" -w "Deploy to Production" --status success -L 100 \
+                   --json headBranch --jq '.[].headBranch' \
+                 | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -uV \
+                 | awk -v t="$TAG" '$0 == t { print p; exit } { p = $0 }')
+          [ -n "$PREV" ] || { echo "::error::No successful production deploy before $TAG"; exit 1; }
+          echo "Backend pull requests from $PREV to $TAG"
+
+          : > prs.md
+          : > titles.tsv
+          for SHA in $(gh api "repos/$REPO/compare/$PREV...$TAG" --paginate --jq '.commits[].sha'); do
+            gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[].number'
+          done | sort -un | while read -r N; do
+            # Already in the changelog: this deploy was run again.
+            grep -qF "calibrate-backend/pull/$N)" CHANGELOG.MD && continue
+            PR=$(gh pr view "$N" -R "$REPO" --json title,body,files)
+            jq -r --arg n "$N" '"\($n)\t\(.title)"' <<< "$PR" >> titles.tsv
+            jq -r --arg n "$N" '"## Pull request \($n)\n\nTitle: \(.title)\n\nDescription:\n\(.body // "")\n\nFiles changed:\n\([.files[].path] | join("\n"))\n"' <<< "$PR" >> prs.md
+          done
+          echo "count=$(wc -l < titles.tsv | tr -d ' ')" >> "$GITHUB_OUTPUT"
+          cat titles.tsv
+
+      - name: Write the entries
+        if: steps.prs.outputs.count != '0'
+        # Kept going for the same reason as in the job above: a failure here
+        # falls back to the titles, and the last step fails the run.
+        continue-on-error: true
+        id: entry
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: '--allowed-tools "Read,Write"'
+          prompt: |
+            Read .github/changelog-rules.md, then read prs.md. It describes
+            pull requests to the server behind Calibrate's web app that have
+            just gone live. People only ever see them through the web app, so
+            say what changed for a person using the app.
+
+            Then read the first 60 lines of CHANGELOG.MD. Most server changes
+            ship with a change to the web app that already has a line there.
+            When a line there already says what this pull request changed,
+            write SKIP for it.
+
+            Write entries.txt with one line per pull request in prs.md: its
+            number, a space, then either the one sentence or SKIP. Nothing else
+            in the file.
+
+      - name: Add them to the changelog
+        id: append
+        if: steps.prs.outputs.count != '0'
+        env:
+          REPO_URL: https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend
+        run: |
+          ADDED=0
+          # Oldest first, so the newest pull request ends up on top.
+          while IFS=$'\t' read -r N TITLE; do
+            LINE=$(awk -v n="$N" '$1 == n { $1 = ""; print; exit }' entries.txt 2>/dev/null | sed -E 's/^ *//; s/^[-*] *//; s/ *$//')
+            # Fall back to the title, as the job above does.
+            [ -n "$LINE" ] || LINE=$(printf '%s' "$TITLE" | sed -E 's/ *\(#[0-9]+\) *$//')
+            [ "$LINE" = "SKIP" ] && { echo "#$N: no changelog line"; continue; }
+            .github/scripts/append-changelog.sh "- ${LINE} ([#${N}](${REPO_URL}/pull/${N}))"
+            ADDED=$((ADDED + 1))
+          done < titles.tsv
+          echo "added=$ADDED" >> "$GITHUB_OUTPUT"
+          rm -f prs.md titles.tsv entries.txt
+
+      - name: Commit to main
+        if: steps.append.outputs.added != '' && steps.append.outputs.added != '0'
+        env:
+          TAG: ${{ github.event.client_payload.tag }}
+          CHANGELOG_TOKEN: ${{ secrets.CHANGELOG_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "changelog: backend ${TAG} [skip ci]" -- CHANGELOG.MD
+          git push "https://x-access-token:${CHANGELOG_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+
+      - name: Fail if the entries could not be written
+        if: steps.entry.outcome == 'failure'
+        run: |
+          echo "::error::Claude could not write the changelog lines, so the pull request titles were used instead. The entries landed; the wording did not."
           exit 1

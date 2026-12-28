@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, setupUser, waitFor } from "@/test-utils";
+import { render, screen, setupUser, waitFor, waitOutTooltipDelay } from "@/test-utils";
 import {
   EvaluatorVerdictCard,
   ReasoningToggleButton,
@@ -322,6 +322,34 @@ describe("EvaluatorVerdictCard - header extras", () => {
     expect(screen.queryByText("Optional")?.tagName).toBe("SPAN");
   });
 
+  it("shows a Not answered pill in read mode when asked to", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Script Fidelity"
+        outputType="rating"
+        isOptional
+        notAnswered
+        score={null}
+      />,
+    );
+    expect(screen.getByText("Not answered")).toBeInTheDocument();
+    expect(screen.getByText("Optional")).toBeInTheDocument();
+  });
+
+  it("shows no Not answered pill unless asked to", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Script Fidelity"
+        outputType="binary"
+        isOptional
+        match={null}
+      />,
+    );
+    expect(screen.queryByText("Not answered")).not.toBeInTheDocument();
+  });
+
   it("hides the Optional pill when the evaluator is required", () => {
     render(
       <EvaluatorVerdictCard
@@ -611,7 +639,7 @@ describe("EvaluatorVerdictCard - write mode binary", () => {
 });
 
 describe("EvaluatorVerdictCard - write mode removing an answer", () => {
-  const CLEAR_HINT = "Click again to remove this answer";
+  const CLEAR_HINT = "Click again to unselect";
 
   it("clears a binary answer when the picked option is clicked again", async () => {
     const user = setupUser();
@@ -662,6 +690,7 @@ describe("EvaluatorVerdictCard - write mode removing an answer", () => {
       />,
     );
     await user.hover(screen.getByRole("button", { name: "Correct" }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(CLEAR_HINT)).not.toBeInTheDocument();
     await user.unhover(screen.getByRole("button", { name: "Correct" }));
     await user.hover(screen.getByRole("button", { name: "Wrong" }));
@@ -681,6 +710,7 @@ describe("EvaluatorVerdictCard - write mode removing an answer", () => {
       />,
     );
     await user.hover(screen.getByRole("button", { name: "1" }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(CLEAR_HINT)).not.toBeInTheDocument();
     await user.hover(screen.getByRole("button", { name: "3" }));
     expect(await screen.findByText(CLEAR_HINT)).toBeInTheDocument();
@@ -698,6 +728,7 @@ describe("EvaluatorVerdictCard - write mode removing an answer", () => {
       />,
     );
     await user.hover(screen.getByRole("button", { name: "Correct" }));
+    await waitOutTooltipDelay();
     expect(screen.queryByText(CLEAR_HINT)).not.toBeInTheDocument();
   });
 });
@@ -772,7 +803,164 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
     }
   });
 
-  it("renders per-level labels beneath the numbers when ratingScale has names", () => {
+  it("renders per-level labels beneath the numbers when a level has no name", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Bad" },
+          { value: 2, name: "  " },
+          { value: 3, name: "Good" },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "1 Bad" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3 Good" })).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("Bad")).toHaveClass("text-[10px]");
+    expect(screen.getByText("Good")).toHaveClass("text-[10px]");
+  });
+
+  it("shows only the names when the scores are hidden and every level has one", async () => {
+    const user = setupUser();
+    const onValueChange = jest.fn();
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Unclear" },
+          { value: 3, name: "Emergency" },
+        ]}
+        showRatingScores={false}
+        onValueChange={onValueChange}
+      />,
+    );
+    for (const name of ["Not an emergency", "Unclear", "Emergency"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveTextContent(name);
+      expect(button).toHaveClass("min-h-9", "h-auto", "px-4", "text-sm", "font-medium");
+      expect(button.querySelector(".text-\\[10px\\]")).toBeNull();
+    }
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.textContent).not.toMatch(/[123]/);
+    }
+    await user.click(screen.getByRole("button", { name: "Emergency" }));
+    expect(onValueChange).toHaveBeenCalledWith(3);
+  });
+
+  it("keeps the numbers beside named levels unless the scores are hidden", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Not an emergency" },
+          { value: 2, name: "Unclear" },
+          { value: 3, name: "Emergency" },
+        ]}
+        onValueChange={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "1 Not an emergency" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3 Emergency" })).toBeInTheDocument();
+  });
+});
+
+describe("EvaluatorVerdictCard - a rating scale that skips numbers", () => {
+  const buttons = (props: { okay?: string; showRatingScores?: boolean }) => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={5}
+        ratingScale={[
+          { value: 5, name: "Good" },
+          { value: 1, name: "Bad" },
+          { value: 3, name: props.okay ?? "Okay" },
+        ]}
+        showRatingScores={props.showRatingScores}
+      />,
+    );
+    return screen.getAllByRole("button").map((b) => b.textContent);
+  };
+
+  it("draws only the options on the scale, in the order they were listed", () => {
+    expect(buttons({})).toEqual(["5Good", "1Bad", "3Okay"]);
+  });
+
+  it("shows only their names when the scores are hidden", () => {
+    expect(buttons({ showRatingScores: false })).toEqual([
+      "Good",
+      "Bad",
+      "Okay",
+    ]);
+  });
+
+  it("keeps the scores when an option has no name", () => {
+    expect(buttons({ okay: " ", showRatingScores: false })).toEqual([
+      "5Good",
+      "1Bad",
+      "3",
+    ]);
+  });
+});
+
+describe("EvaluatorVerdictCard - picked order and colours", () => {
+  const binaryScale = [
+    { value: false, name: "No", color: "purple" },
+    { value: true, name: "Yes" },
+  ];
+
+  it("draws a Yes/No question's options in their saved order", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        trueLabel="Yes"
+        falseLabel="No"
+        binaryScale={binaryScale}
+        value={false}
+      />,
+    );
+    const [no, yes] = screen.getAllByRole("button");
+    expect(no).toHaveTextContent("No");
+    expect(yes).toHaveTextContent("Yes");
+    expect(no).toHaveClass("bg-purple-600");
+    expect(yes).not.toHaveClass("bg-green-600");
+  });
+
+  it("keeps the usual colour on an option nobody picked one for", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        binaryScale={binaryScale}
+        value
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveClass(
+      "bg-green-600",
+    );
+  });
+
+  it("gives a picked rating option its own colour, whatever its score", () => {
     render(
       <EvaluatorVerdictCard
         mode="write"
@@ -781,13 +969,54 @@ describe("EvaluatorVerdictCard - write mode rating", () => {
         scaleMin={1}
         scaleMax={2}
         ratingScale={[
-          { value: 1, name: "Bad" },
-          { value: 2, name: "Good" },
+          { value: 2, name: "Good", color: "blue" },
+          { value: 1, name: "Bad", color: "#dc2626" },
         ]}
+        value={2}
       />,
     );
-    expect(screen.getByText("Bad")).toBeInTheDocument();
-    expect(screen.getByText("Good")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Good/ })).toHaveClass(
+      "bg-blue-600",
+    );
+  });
+
+  it("shows a finished Yes/No answer in its colour, without a cross", () => {
+    const { container } = render(
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Eval"
+        outputType="binary"
+        falseLabel="No"
+        binaryScale={binaryScale}
+        match={false}
+      />,
+    );
+    const pill = screen.getByText("No");
+    expect(pill).toHaveClass("text-purple-600");
+    expect(pill.querySelector("svg")).toBeNull();
+    expect(container.firstChild).toHaveClass("bg-purple-500/[0.12]");
+  });
+
+  it("shows a finished rating in its colour, and ignores a stored hex code", () => {
+    const scale = [
+      { value: 2, name: "Good", color: "pink" },
+      { value: 1, name: "Bad", color: "#00ff00" },
+    ];
+    const card = (score: number) => (
+      <EvaluatorVerdictCard
+        mode="read"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        ratingScale={scale}
+        score={score}
+      />
+    );
+    const { rerender } = render(card(2));
+    expect(screen.getByText("Good")).toHaveClass("text-pink-600");
+    rerender(card(1));
+    expect(screen.getByText("Bad")).toHaveClass("text-red-600");
   });
 });
 
@@ -866,6 +1095,30 @@ describe("EvaluatorVerdictCard - per-option descriptions", () => {
     expect(onValueChange).toHaveBeenCalledWith(2);
   });
 
+  it("titles each described level by its name alone when the scores are hidden", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        ratingScale={[
+          { value: 1, name: "Wrong" },
+          { value: 2, name: "Partly" },
+          { value: 3, name: "Clear", description: "Answers it fully." },
+        ]}
+        showRatingScores={false}
+      />,
+    );
+    expect(screen.getByText("Clear")).toBeInTheDocument();
+    expect(screen.queryByText("3 · Clear")).not.toBeInTheDocument();
+    expect(screen.getByText("Answers it fully.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Clear/ })).toHaveClass(
+      "text-left",
+    );
+  });
+
   it("never shows a level's rubric in read mode", () => {
     render(
       <EvaluatorVerdictCard
@@ -931,11 +1184,12 @@ describe("EvaluatorVerdictCard - write mode variables + reasoning", () => {
         mode="write"
         name="Eval"
         outputType="binary"
+        value={true}
         comment=""
         onCommentChange={onCommentChange}
       />,
     );
-    const textarea = screen.getByPlaceholderText("Add your reasoning");
+    const textarea = screen.getByPlaceholderText("Why did you pick this answer? This helps reviewers understand your choice and settle disagreements");
     await user.type(textarea, "x");
     expect(onCommentChange).toHaveBeenCalledWith("x");
   });
@@ -957,25 +1211,94 @@ describe("EvaluatorVerdictCard - write mode variables + reasoning", () => {
 });
 
 describe("EvaluatorVerdictCard - reasoningMode", () => {
-  it("shows 'Reasoning (optional)' when reasoningMode is absent", () => {
-    render(
+  it("asks for an optional reason only once an answer is picked", () => {
+    const { rerender } = render(
       <EvaluatorVerdictCard mode="write" name="Eval" outputType="binary" />,
     );
-    expect(screen.getByText("Reasoning (optional)")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    rerender(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        value={false}
+      />,
+    );
+    // The same size as a question's help line, so it is easy to read.
+    expect(screen.getByText("Reasoning (optional)")).toHaveClass("text-sm");
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
-  it("shows 'Reasoning (optional)' when reasoningMode is optional", () => {
+  it("highlights the reason box when it appears after an answer, not when it was already there", () => {
+    const card = (value?: boolean) => (
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        value={value}
+      />
+    );
+    const { rerender, unmount } = render(card());
+    rerender(card(true));
+    expect(screen.getByRole("textbox")).toHaveClass("reason-box-appear");
+    unmount();
+
+    const saved = render(card(true));
+    expect(screen.getByRole("textbox")).not.toHaveClass("reason-box-appear");
+
+    // A saved answer unselected and picked again counts as arriving.
+    saved.rerender(card());
+    saved.rerender(card(true));
+    expect(screen.getByRole("textbox")).toHaveClass("reason-box-appear");
+  });
+
+  it("shows an optional reason that is already written, even with no answer", () => {
     render(
       <EvaluatorVerdictCard
         mode="write"
         name="Eval"
         outputType="binary"
-        reasoningMode="optional"
+        comment="Written earlier"
       />,
     );
-    expect(screen.getByText("Reasoning (optional)")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Written earlier");
   });
+
+  it("numbers a question in a circle that fills in once answered, and draws none for a list of one", () => {
+    const { rerender } = render(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        question={{ number: 3, total: 12, answered: false }}
+      />,
+    );
+    expect(screen.getByLabelText("Question 3 of 12")).not.toHaveClass(
+      "bg-foreground",
+    );
+    rerender(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        value={true}
+        question={{ number: 3, total: 12, answered: true }}
+      />,
+    );
+    expect(screen.getByLabelText("Question 3 of 12")).toHaveClass(
+      "bg-foreground",
+    );
+    rerender(
+      <EvaluatorVerdictCard
+        mode="write"
+        name="Eval"
+        outputType="binary"
+        question={{ number: 1, total: 1, answered: false }}
+      />,
+    );
+    expect(screen.queryByLabelText("Question 1 of 1")).not.toBeInTheDocument();
+  });
+
 
   it("drops the optional wording when reasoning is required, with no star", () => {
     const { container } = render(
@@ -984,6 +1307,7 @@ describe("EvaluatorVerdictCard - reasoningMode", () => {
         name="Eval"
         outputType="binary"
         reasoningMode="required"
+        value={true}
       />,
     );
     expect(screen.queryByText("Reasoning (optional)")).not.toBeInTheDocument();
@@ -999,6 +1323,7 @@ describe("EvaluatorVerdictCard - reasoningMode", () => {
         name="Eval"
         outputType="binary"
         reasoningMode="required"
+        value={true}
         disabled
       />,
     );
@@ -1013,6 +1338,7 @@ describe("EvaluatorVerdictCard - reasoningMode", () => {
         name="Eval"
         outputType="binary"
         reasoningMode="required"
+        value={true}
         reasoningMissing
       />,
     );
@@ -1029,6 +1355,7 @@ describe("EvaluatorVerdictCard - reasoningMode", () => {
         name="Eval"
         outputType="binary"
         reasoningMode="required"
+        value={true}
       />,
     );
     expect(screen.getByRole("textbox").className).not.toContain(
@@ -1247,5 +1574,336 @@ describe("the evaluator name on hover", () => {
     expect(
       await screen.findByRole("heading", { name: "Linked Eval" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("EvaluatorVerdictCard - phone layout", () => {
+  // The row holding the options: the parent of each option's hover wrapper.
+  const optionRow = (name: string | RegExp) =>
+    screen.getByRole("button", { name }).parentElement!.parentElement!;
+
+  it("puts a stacked rating's score before its name, or alone when it has none", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        ratingScale={[
+          { value: 1, name: "Hard", description: "Hard to follow" },
+          { value: 2, description: "Easy to follow" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("1 · Hard")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    // A picked option's description turns light, to read on its colour.
+    expect(screen.getByText("Hard to follow")).toHaveClass(
+      "text-muted-foreground",
+    );
+  });
+
+  it("lightens the description of the picked option", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={2}
+        value={1}
+        ratingScale={[
+          { value: 1, name: "Hard", description: "Hard to follow" },
+          { value: 2, description: "Easy to follow" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Hard to follow")).toHaveClass("text-white/85");
+  });
+
+  it("draws the question as a plain block, not a card", () => {
+    const { container } = render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+      />,
+    );
+    const block = container.firstElementChild!;
+    expect(block.className).not.toMatch(/\bborder\b|\bp-3\b|bg-muted/);
+  });
+
+  it("numbers even a single question, and fills the circle once answered", () => {
+    const { rerender } = render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        question={{ number: 1, total: 1, answered: false }}
+      />,
+    );
+    expect(screen.getByLabelText("Question 1 of 1")).not.toHaveClass(
+      "bg-foreground",
+    );
+    rerender(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        value={true}
+        question={{ number: 1, total: 1, answered: true }}
+      />,
+    );
+    expect(screen.getByLabelText("Question 1 of 1")).toHaveClass(
+      "bg-foreground",
+    );
+  });
+
+  it("lines the description and options up with the name", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        description="Is the advice right?"
+        outputType="binary"
+        question={{ number: 2, total: 3, answered: false }}
+      />,
+    );
+    expect(screen.getByText("Is the advice right?")).toHaveClass("ml-[34px]");
+    expect(
+      optionRow("Correct").closest(".ml-\\[34px\\]"),
+    ).not.toBeNull();
+  });
+
+  it("keeps short options side by side", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+      />,
+    );
+    expect(optionRow("Correct")).not.toHaveClass("flex-col");
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveClass(
+      "min-h-[46px]",
+      "rounded-xl",
+    );
+    // A name too long for a narrow phone wraps inside its button.
+    expect(screen.getByRole("button", { name: "Correct" })).toHaveClass(
+      "whitespace-normal",
+    );
+  });
+
+  it("puts each option on its own line when a label is longer than 14 characters", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        trueLabel="Correct and complete"
+        falseLabel="Wrong"
+      />,
+    );
+    expect(optionRow("Correct and complete")).toHaveClass("flex-col");
+  });
+
+  it("puts each option on its own line when an option has a description", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        showRatingScores={false}
+        ratingScale={[
+          { value: 1, name: "Hard", description: "Would be misled" },
+          { value: 2, name: "Mostly clear" },
+          { value: 3, name: "Clear" },
+        ]}
+      />,
+    );
+    expect(optionRow(/^Hard/)).toHaveClass("flex-col");
+    expect(screen.getByText("Would be misled")).toBeInTheDocument();
+  });
+
+  it("wraps a long rating of numbers five to a row, and keeps five or fewer on one row", () => {
+    const { unmount } = render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={10}
+      />,
+    );
+    const row = optionRow("7");
+    expect(row).toHaveClass("flex-wrap");
+    expect(row.firstElementChild).toHaveClass("basis-[calc(20%-6.4px)]");
+    unmount();
+
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={5}
+      />,
+    );
+    expect(optionRow("3")).not.toHaveClass("flex-wrap");
+    expect(optionRow("3").firstElementChild).toHaveClass("flex-1");
+  });
+
+  it("stacks more than three options shown by name alone, and keeps three in a row", () => {
+    const names = ["Very poor", "Poor", "Okay", "Good", "Great"];
+    const drawRating = (count: number) =>
+      render(
+        <EvaluatorVerdictCard
+          mode="write"
+          layout="phone"
+          name="Eval"
+          outputType="rating"
+          scaleMin={1}
+          scaleMax={count}
+          showRatingScores={false}
+          ratingScale={names
+            .slice(0, count)
+            .map((name, i) => ({ value: i + 1, name }))}
+        />,
+      );
+    const { unmount } = drawRating(5);
+    expect(optionRow("Very poor")).toHaveClass("flex-col");
+    unmount();
+    drawRating(3);
+    expect(optionRow("Very poor")).not.toHaveClass("flex-col");
+  });
+
+  it("wraps a long rating with names under its scores five to a row", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={7}
+        ratingScale={Array.from({ length: 7 }, (_, i) => ({
+          value: i + 1,
+          name: `Level ${i + 1}`,
+        }))}
+      />,
+    );
+    expect(optionRow("1 Level 1")).toHaveClass("flex-wrap");
+  });
+
+  it("shows a rating's score above its name and colours the picked one as on a computer", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="rating"
+        scaleMin={1}
+        scaleMax={3}
+        value={3}
+        ratingScale={[
+          { value: 1, name: "Hard" },
+          { value: 2, name: "Okay" },
+          { value: 3, name: "Clear" },
+        ]}
+      />,
+    );
+    const picked = screen.getByRole("button", { name: "3 Clear" });
+    expect(picked.firstElementChild).toHaveTextContent("3");
+    expect(picked).toHaveClass("bg-green-600");
+    expect(optionRow("3 Clear")).not.toHaveClass("flex-col");
+  });
+
+  it("picks and unpicks an answer", async () => {
+    const user = setupUser();
+    const onValueChange = jest.fn();
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        value={true}
+        onValueChange={onValueChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Wrong" }));
+    expect(onValueChange).toHaveBeenLastCalledWith(false);
+    await user.click(screen.getByRole("button", { name: "Correct" }));
+    expect(onValueChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("outlines a missing answer in red, number included, and never outlines the next question", () => {
+    const { container, rerender } = render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        question={{ number: 2, total: 2, answered: false }}
+        answerMissing
+      />,
+    );
+    expect(container.firstElementChild).toHaveClass(
+      "ring-2",
+      "ring-red-500",
+      "rounded-xl",
+      "p-3",
+    );
+    expect(screen.getByLabelText("Question 2 of 2")).toHaveClass(
+      "border-red-500",
+      "text-red-600",
+    );
+    expect(screen.getByText("This question needs an answer")).toHaveClass(
+      "ml-[34px]",
+    );
+    rerender(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        question={{ number: 2, total: 2, answered: false }}
+        isNextQuestion
+      />,
+    );
+    expect(container.firstElementChild!.className).not.toMatch(/ring/);
+  });
+
+  it("keeps the reason box, its label and its tutorial mark, lined up with the options", () => {
+    render(
+      <EvaluatorVerdictCard
+        mode="write"
+        layout="phone"
+        name="Eval"
+        outputType="binary"
+        value={true}
+        question={{ number: 1, total: 2, answered: true }}
+        variableValues={{ week: "32 weeks" }}
+      />,
+    );
+    const box = screen.getByRole("textbox");
+    expect(screen.getByText("Reasoning (optional)")).toBeInTheDocument();
+    expect(box.closest("[data-tutorial='reason-box']")).not.toBeNull();
+    expect(box.closest(".ml-\\[34px\\]")).not.toBeNull();
+    expect(screen.getByText("32 weeks").closest(".ml-\\[34px\\]")).not.toBeNull();
   });
 });

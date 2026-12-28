@@ -6,10 +6,15 @@ import type { EvaluatorData } from "@/lib/evaluatorApi";
 jest.mock("../EvaluatorPromptPreview", () => ({
   EvaluatorPromptPreview: ({
     evaluatorUuid,
+    variablesPanel,
   }: {
     evaluatorUuid: string | null;
+    variablesPanel?: React.ReactNode;
   }) => (
-    <div data-testid="prompt-preview">preview:{evaluatorUuid ?? "none"}</div>
+    <div data-testid="prompt-preview">
+      preview:{evaluatorUuid ?? "none"}
+      {variablesPanel}
+    </div>
   ),
 }));
 
@@ -76,12 +81,12 @@ describe("EvaluatorPicker", () => {
       ],
     });
 
-    // Both boxes sit centred in a box the height of one line of the name, so
+    // Both boxes are the height of one line of the name, so
     // the description underneath one of them changes nothing.
     const [withText, withoutText] = screen.getAllByRole("checkbox");
     for (const box of [withText, withoutText]) {
-      expect(box.parentElement).toHaveClass("h-5", "items-center");
-      expect(box).not.toHaveClass("mt-0.5");
+      expect(box.parentElement).toHaveClass("h-5");
+      expect(box.parentElement).not.toHaveClass("mt-0.5");
       expect(box.parentElement?.parentElement).toHaveClass("items-start");
     }
   });
@@ -111,6 +116,29 @@ describe("EvaluatorPicker", () => {
 
     expect(screen.getByText("My evaluators")).toBeInTheDocument();
     expect(screen.getByText("Default")).toBeInTheDocument();
+  });
+
+  it("puts the ticked evaluators first in one list, with the count", () => {
+    setup({
+      selectedFirst: true,
+      evaluators: [
+        evaluator({ uuid: "ev-a", name: "Correctness", is_default: true }),
+        evaluator({ uuid: "ev-b", name: "Tone check" }),
+        evaluator({ uuid: "ev-c", name: "Safety", is_default: true }),
+      ],
+      selectedIds: new Set(["ev-c"]),
+    });
+
+    expect(screen.queryByText("My evaluators")).not.toBeInTheDocument();
+    expect(screen.queryByText("Default")).not.toBeInTheDocument();
+    expect(
+      screen.getByText((_, el) => el?.textContent === "1 evaluator selected"),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .map((box) => box.getAttribute("aria-label")),
+    ).toEqual(["Select Safety", "Select Correctness", "Select Tone check"]);
   });
 
   it("hides the section headers when every evaluator is owned", () => {
@@ -330,7 +358,7 @@ describe("EvaluatorPicker hidden types", () => {
     expect(screen.queryByText("Whole chat judge")).not.toBeInTheDocument();
   });
 
-  it("shows the name without type or scoring pills", () => {
+  it("shows the type icon beside the name, but no scoring pill", () => {
     render(
       <EvaluatorPicker
         evaluators={[
@@ -345,7 +373,18 @@ describe("EvaluatorPicker hidden types", () => {
         onToggle={jest.fn()}
       />,
     );
-    expect(screen.queryByText("Agent reply")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Conversation reply" }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Binary")).not.toBeInTheDocument();
+  });
+
+  it("draws what the caller gives for the previewed evaluator under its prompt", () => {
+    setup({
+      evaluators: [evaluator({ uuid: "ev-a" })],
+      previewUuid: "ev-a",
+      renderVariablesPanel: (uuid) => <span>extra for {uuid}</span>,
+    });
+    expect(screen.getByText("extra for ev-a")).toBeInTheDocument();
   });
 });

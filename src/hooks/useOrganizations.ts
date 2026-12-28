@@ -2,9 +2,20 @@
 import { reportError } from "@/lib/reportError";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiClient, apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import {
+  apiClient,
+  apiDelete,
+  apiGet,
+  apiPost,
+  apiPut,
+  getBackendUrl,
+  getDefaultHeaders,
+} from "@/lib/api";
 import { createRequestCache } from "@/lib/requestCache";
-import { parseBackendErrorMessage } from "@/lib/parseBackendError";
+import {
+  parseBackendErrorMessage,
+  parseBackendErrorResponse,
+} from "@/lib/parseBackendError";
 import type { InviteLink } from "@/lib/invites";
 import {
   ACTIVE_ORG_CHANGED_EVENT,
@@ -22,7 +33,7 @@ import {
   setActiveOrgUuid as persistActiveOrgUuid,
 } from "@/lib/orgs";
 import { useOrgUuid } from "@/lib/nav";
-import { clearOrgLimitsCache } from "./useMaxRowsPerEval";
+import { clearOrgLimitsCache } from "./useOrgLimits";
 import { clearEnabledProvidersCache } from "./useEnabledProviders";
 
 type UseOrganizationsReturn = {
@@ -31,16 +42,15 @@ type UseOrganizationsReturn = {
   error: string | null;
   refetch: () => Promise<Organization[] | null>;
   createOrganization: (name: string) => Promise<Organization | null>;
-  renameOrganization: (
-    uuid: string,
-    name: string,
-  ) => Promise<Organization | null>;
   /** Change any part of a workspace. Only what is passed is changed, so
    *  setting one thing never clears another. */
   updateOrganization: (
     uuid: string,
     changes: OrganizationChanges,
   ) => Promise<Organization | null>;
+  /** Store a new logo (PNG or JPEG) for a workspace. */
+  uploadLogo: (uuid: string, file: File) => Promise<Organization | null>;
+  removeLogo: (uuid: string) => Promise<Organization | null>;
 };
 
 /** What can be changed about a workspace. */
@@ -119,7 +129,7 @@ export async function fetchOrganizationsDedup(
 }
 
 /**
- * List + create + rename workspaces for the current user.
+ * List, create and change workspaces for the current user.
  */
 export function useOrganizations(
   accessToken: string | null | undefined,
@@ -221,6 +231,22 @@ export function useOrganizations(
     [accessToken],
   );
 
+  // Put a workspace the backend sent back into this list and the cache, and
+  // tell the other lists to read it again.
+  const storeUpdated = useCallback(
+    (updated: Organization) => {
+      setOrganizations((prev) => {
+        const next = prev.map((o) => (o.uuid === updated.uuid ? updated : o));
+        cachedOrgs = next;
+        cachedForToken = accessToken ?? null;
+        return next;
+      });
+      notifyOrganizationsChanged(instanceRef.current);
+      return updated;
+    },
+    [accessToken],
+  );
+
   const updateOrganization = useCallback(
     async (
       uuid: string,
@@ -228,30 +254,60 @@ export function useOrganizations(
     ): Promise<Organization | null> => {
       if (!accessToken) return null;
       try {
-        const updated = await apiClient<Organization>(
-          `/organizations/${uuid}`,
-          accessToken,
-          { method: "PATCH", body: changes },
+        return storeUpdated(
+          await apiClient<Organization>(`/organizations/${uuid}`, accessToken, {
+            method: "PATCH",
+            body: changes,
+          }),
         );
-        setOrganizations((prev) => {
-          const next = prev.map((o) => (o.uuid === uuid ? updated : o));
-          cachedOrgs = next;
-          cachedForToken = accessToken;
-          return next;
-        });
-        notifyOrganizationsChanged(instanceRef.current);
-        return updated;
       } catch (err) {
         reportError("Error updating organization:", err);
         throw err;
       }
     },
-    [accessToken],
+    [accessToken, storeUpdated],
   );
 
-  const renameOrganization = useCallback(
-    (uuid: string, name: string) => updateOrganization(uuid, { name }),
-    [updateOrganization],
+  const uploadLogo = useCallback(
+    async (uuid: string, file: File): Promise<Organization | null> => {
+      if (!accessToken) return null;
+      try {
+        const body = new FormData();
+        body.append("file", file);
+        // No Content-Type: the browser writes it, with the boundary.
+        const headers = getDefaultHeaders(accessToken);
+        delete headers["X-Org-UUID"];
+        const res = await fetch(
+          `${getBackendUrl()}/organizations/${uuid}/logo`,
+          { method: "POST", headers, body },
+        );
+        if (!res.ok) throw new Error(await parseBackendErrorResponse(res));
+        return storeUpdated((await res.json()) as Organization);
+      } catch (err) {
+        reportError("Error uploading workspace logo:", err);
+        throw err;
+      }
+    },
+    [accessToken, storeUpdated],
+  );
+
+  const removeLogo = useCallback(
+    async (uuid: string): Promise<Organization | null> => {
+      if (!accessToken) return null;
+      try {
+        return storeUpdated(
+          await apiClient<Organization>(
+            `/organizations/${uuid}/logo`,
+            accessToken,
+            { method: "DELETE" },
+          ),
+        );
+      } catch (err) {
+        reportError("Error removing workspace logo:", err);
+        throw err;
+      }
+    },
+    [accessToken, storeUpdated],
   );
 
   return {
@@ -260,8 +316,9 @@ export function useOrganizations(
     error,
     refetch,
     createOrganization,
-    renameOrganization,
     updateOrganization,
+    uploadLogo,
+    removeLogo,
   };
 }
 

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { useHideFloatingButton } from "@/components/AppLayout";
+import { ErrorNote } from "@/components/ui";
 
 type DeleteConfirmationDialogProps = {
   isOpen: boolean;
@@ -17,9 +18,14 @@ type DeleteConfirmationDialogProps = {
   confirmText?: string;
   cancelText?: string;
   isDeleting?: boolean;
+  /** The confirm button's words while it works, when adding "ing" to
+   *  `confirmText` would not read right. */
+  busyText?: string;
   /** Optional content rendered between the message and the action row
    * (e.g. a "permanently delete" checkbox). */
   extraContent?: React.ReactNode;
+  /** Why the last attempt failed, shown in a red box above the buttons. */
+  error?: string | null;
 };
 
 export function DeleteConfirmationDialog({
@@ -31,7 +37,9 @@ export function DeleteConfirmationDialog({
   confirmText = "Remove",
   cancelText = "Cancel",
   isDeleting = false,
+  busyText,
   extraContent,
+  error,
 }: DeleteConfirmationDialogProps) {
   // Hide the floating "Talk to Us" button when this dialog is open
   useHideFloatingButton(isOpen);
@@ -54,6 +62,7 @@ export function DeleteConfirmationDialog({
           {message}
         </p>
         {extraContent && <div className="mb-5">{extraContent}</div>}
+        {error && <ErrorNote className="mb-5">{error}</ErrorNote>}
         <div className="flex items-center justify-end gap-2 md:gap-3">
           <button
             onClick={handleClose}
@@ -89,7 +98,7 @@ export function DeleteConfirmationDialog({
               </svg>
             )}
             {isDeleting
-              ? `${confirmText.replace(/e$/, "")}ing...`
+              ? (busyText ?? `${confirmText.replace(/e$/, "")}ing...`)
               : confirmText}
           </button>
         </div>

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { EvaluatorPromptPreview } from "./EvaluatorPromptPreview";
 import { PickerRow } from "@/components/ui/PickerRow";
+import { EvaluatorTypePill } from "@/components/EvaluatorPills";
 import { EmptyState } from "@/components/ui";
 import type { EvaluatorData } from "@/lib/evaluatorApi";
 import { isDefaultEvaluator, isOwnedEvaluator } from "@/lib/evaluatorApi";
@@ -38,6 +39,13 @@ type EvaluatorPickerProps = {
   fillHeight?: boolean;
   /** Permanently deletes the previewed evaluator. Omit to hide the button. */
   onDeleteEvaluator?: (evaluatorUuid: string) => void;
+  /** One list with the ticked evaluators at the top and how many are ticked,
+   *  instead of the "My evaluators" and "Default" sections. */
+  selectedFirst?: boolean;
+  /** Drawn under the previewed evaluator's prompt as its Variables section. */
+  renderVariablesPanel?: (evaluatorUuid: string) => React.ReactNode;
+  /** Drawn at the right end of an evaluator's row. */
+  renderRowAction?: (evaluator: EvaluatorData) => React.ReactNode;
 };
 
 /**
@@ -55,6 +63,9 @@ export function EvaluatorPicker({
   fillHeight = false,
   allowConversationType = false,
   onDeleteEvaluator,
+  selectedFirst = false,
+  renderVariablesPanel,
+  renderRowAction,
 }: EvaluatorPickerProps) {
   const [search, setSearch] = useState("");
   // Everything this picker could offer, before the reader's own search.
@@ -98,8 +109,6 @@ export function EvaluatorPicker({
     defaultEvaluators.length > 0 && customEvaluators.length > 0;
 
   const renderEvaluatorRow = (ev: EvaluatorData) => (
-    // Name only: what it judges and how it scores are in the prompt on the
-    // right, so no badge here.
     <PickerRow
       key={ev.uuid}
       ariaLabel={`Select ${ev.name}`}
@@ -108,7 +117,13 @@ export function EvaluatorPicker({
       isPreviewed={previewUuid === ev.uuid}
       onPreview={() => setPickedUuid(ev.uuid)}
       name={ev.name}
+      badge={
+        ev.evaluator_type ? (
+          <EvaluatorTypePill evaluatorType={ev.evaluator_type} />
+        ) : undefined
+      }
       description={ev.description}
+      action={renderRowAction?.(ev)}
     />
   );
 
@@ -128,6 +143,13 @@ export function EvaluatorPicker({
           No matching evaluators.
         </div>
       );
+    }
+
+    if (selectedFirst) {
+      return [
+        ...filteredEvaluators.filter((ev) => selectedIds.has(ev.uuid)),
+        ...filteredEvaluators.filter((ev) => !selectedIds.has(ev.uuid)),
+      ].map(renderEvaluatorRow);
     }
 
     if (!showSections) {
@@ -211,6 +233,20 @@ export function EvaluatorPicker({
           />
         </div>
 
+        {selectedFirst &&
+          (() => {
+            const count = offerable.filter((ev) =>
+              selectedIds.has(ev.uuid),
+            ).length;
+            // Styled like SelectedTestsStrip's count.
+            return (
+              <p className="text-sm text-foreground">
+                <span className="font-medium">{count}</span> evaluator
+                {count === 1 ? "" : "s"} selected
+              </p>
+            );
+          })()}
+
         {/* Checkbox list */}
         <div
           className={`border border-border rounded-md overflow-y-auto divide-y divide-border ${
@@ -235,6 +271,9 @@ export function EvaluatorPicker({
         <EvaluatorPromptPreview
           evaluatorUuid={previewUuid}
           onDelete={onDeleteEvaluator}
+          variablesPanel={
+            previewUuid ? renderVariablesPanel?.(previewUuid) : undefined
+          }
         />
       </div>
     </div>

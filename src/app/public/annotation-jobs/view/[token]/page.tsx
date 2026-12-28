@@ -62,10 +62,7 @@ export default function PublicAnnotationJobViewerPage() {
       }
       contentClassName="max-w-7xl"
     >
-      <div
-        className="flex flex-col gap-4"
-        style={{ height: "calc(100dvh - 140px)" }}
-      >
+      <div className="flex flex-col gap-4 md:h-[calc(100dvh-140px)]">
         {meta && meta.evaluators.length > 0 && (
           // Same uncarded evaluator pills as the admin annotation-job page.
           <div className="space-y-2">
@@ -101,7 +98,9 @@ export default function PublicAnnotationJobViewerPage() {
           />
         )}
 
-        <div className="border border-border rounded-xl [overflow:clip] flex flex-col flex-1 min-h-0">
+        {/* On a phone the job takes most of the screen and the page scrolls to
+            it: squeezed under the scores, the item had no room at all. */}
+        <div className="border border-border rounded-xl [overflow:clip] flex flex-col h-[85dvh] shrink-0 md:h-auto md:shrink md:flex-1 md:min-h-0">
           <AnnotationJobView
             token={token}
             mode="public-readonly"

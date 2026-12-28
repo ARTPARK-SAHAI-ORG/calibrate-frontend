@@ -1,6 +1,6 @@
 import React from "react";
 import { Tooltip } from "@/components/Tooltip";
-import { LabellingRowCheckbox } from "@/components/test-results/shared";
+import { CheckboxMark } from "@/components/ui/SelectCheckbox";
 
 // Shared "Submit for labelling" checkbox column used by the STT and TTS
 // results tables. Both tables need the identical machinery — an opt-in leading
@@ -91,10 +91,10 @@ export function LabellingHeaderCheckbox({
           onClick={() => onBulkToggle?.(allSelectableKeys)}
           disabled={allSelectableKeys.length === 0}
           aria-label={label}
-          className="cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          className="flex cursor-pointer disabled:cursor-not-allowed"
         >
-          <LabellingRowCheckbox
-            checked={allSelected}
+          <CheckboxMark
+            checked={allSelected && allSelectableKeys.length > 0}
             disabled={allSelectableKeys.length === 0}
           />
         </button>
@@ -130,9 +130,9 @@ export function LabellingSelectCell({
           onClick={() => eligible && onToggle()}
           disabled={!eligible}
           aria-label="Select for labelling"
-          className="cursor-pointer disabled:cursor-not-allowed"
+          className="flex cursor-pointer disabled:cursor-not-allowed"
         >
-          <LabellingRowCheckbox checked={checked && eligible} disabled={!eligible} />
+          <CheckboxMark checked={checked && eligible} disabled={!eligible} />
         </button>
       </Tooltip>
     </td>

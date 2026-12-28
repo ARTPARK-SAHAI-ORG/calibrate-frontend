@@ -8,7 +8,7 @@
  * and its dialogs run.
  */
 import React from "react";
-import { render, screen, waitFor, setupUser } from "@/test-utils";
+import { render, screen, waitFor, setupUser, within } from "@/test-utils";
 
 const push = jest.fn();
 let searchParams = new URLSearchParams();
@@ -37,6 +37,13 @@ jest.mock("../../../../../components/agent-tabs/LLMSelectorModal", () => ({
 jest.mock("../../../../../hooks", () => ({
   ...jest.requireActual("../../../../../hooks"),
   useAccessToken: () => "test-token",
+  // The model list makes requests of its own, which would use up the answers
+  // each test lines up for the page.
+  useOpenRouterModels: () => ({ providers: [], availability: null }),
+}));
+let mockModelAvailability: unknown = null;
+jest.mock("../../../../../hooks/useModelAvailability", () => ({
+  useModelAvailability: () => mockModelAvailability,
 }));
 
 const toastError = jest.fn();
@@ -72,6 +79,48 @@ jest.mock(
     ),
   }),
 );
+
+// The trend chart cannot be laid out in jsdom; a stand-in shows which lines
+// the Agreement tab asks it to draw.
+jest.mock("../../../../../components/charts/AgreementTrendChart", () => ({
+  AgreementTrendChart: ({
+    points,
+    renderHover,
+  }: {
+    points: {
+      key: string;
+      label: string;
+      agreement: number | null;
+      live?: boolean;
+    }[];
+    renderHover?: (key: string, label: string) => React.ReactNode;
+  }) => (
+    <div data-testid="trend-chart">
+      <span data-testid="trend-points">
+        {points
+          .map((p) => `${p.label} ${p.agreement}${p.live ? " live" : ""}`)
+          .join("; ")}
+      </span>
+      {points.map((p) => (
+        <div key={p.key} data-testid={`hover-${p.key}`}>
+          {renderHover?.(p.key, p.label)}
+        </div>
+      ))}
+    </div>
+  ),
+  TrendHoverBox: ({
+    label,
+    children,
+  }: {
+    label: React.ReactNode;
+    children: React.ReactNode;
+  }) => (
+    <div>
+      <div data-testid="hover-label">{label}</div>
+      {children}
+    </div>
+  ),
+}));
 
 import EvaluatorDetailPage from "../page";
 
@@ -145,9 +194,9 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-// Tool call correctness is answered by Calibrate and by people, never by an
-// AI judge. Before this, its New version dialog still demanded a judge model,
-// which cannot be picked, so the dialog could not be saved at all.
+// Tool call correctness is judged by an AI judge like any other evaluator, so a
+// new version of it keeps its prompt and model. Saving one without them would
+// turn the judge off.
 const TOOL_CALL_EVALUATOR = {
   ...EVALUATOR,
   name: "Tool call correctness",
@@ -156,8 +205,8 @@ const TOOL_CALL_EVALUATOR = {
     {
       uuid: "ver-1",
       version_number: 1,
-      judge_model: "",
-      system_prompt: "",
+      judge_model: "openai/gpt-4.1",
+      system_prompt: "Check the tool calls",
       output_config: {
         scale: [
           { value: true, name: "Correct", description: "Right tool call." },
@@ -170,47 +219,63 @@ const TOOL_CALL_EVALUATOR = {
   ],
 };
 
-describe("a new version of an evaluator no AI judge runs", () => {
-  it("asks for the labels only, with no prompt and no model", async () => {
+function mockToolCallSave() {
+  const fetchMock = jest
+    .fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => TOOL_CALL_EVALUATOR,
+    })
+    .mockResolvedValue({
+      ok: true,
+      status: 201,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ uuid: "ver-2" }),
+    });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+function versionPost(fetchMock: jest.Mock) {
+  return fetchMock.mock.calls.find(
+    ([url, init]) =>
+      typeof url === "string" &&
+      url.includes("/versions") &&
+      (init as RequestInit | undefined)?.method === "POST",
+  );
+}
+
+describe("a new version of a tool call evaluator", () => {
+  it("asks for the prompt and model, filled in from the live version", async () => {
     const user = setupUser();
     mockEvaluator(TOOL_CALL_EVALUATOR);
     render(<EvaluatorDetailPage />);
 
     await user.click(await screen.findByRole("button", { name: "Edit" }));
 
+    expect(screen.getByText("Judge prompt")).toBeInTheDocument();
+    expect(screen.getByText("Judge model")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "New version" }),
+      screen.getByDisplayValue("Check the tool calls"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Judge prompt/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Judge model/)).not.toBeInTheDocument();
-    // What is left: the labels, the summary of the change, the live tick.
+    expect(
+      screen.getByRole("button", { name: /openai\/gpt-4\.1/ }),
+    ).toBeInTheDocument();
     expect(screen.getByDisplayValue("Correct")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("Wrong")).toBeInTheDocument();
     expect(
-      screen.getByPlaceholderText(/Briefly describe what changed/),
+      screen.getByText(
+        "New tests will use this prompt version after it is created",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("checkbox")).toBeInTheDocument();
   });
 
-  it("saves, sending an empty prompt and model rather than leaving them off", async () => {
+  it("saves the prompt and model with the labels", async () => {
     const user = setupUser();
-    const fetchMock = jest
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        headers: new Headers({ "content-type": "application/json" }),
-        json: async () => TOOL_CALL_EVALUATOR,
-      })
-      .mockResolvedValue({
-        ok: true,
-        status: 201,
-        headers: new Headers({ "content-type": "application/json" }),
-        json: async () => ({ uuid: "ver-2" }),
-      });
-    global.fetch = fetchMock as unknown as typeof fetch;
-
+    const fetchMock = mockToolCallSave();
     render(<EvaluatorDetailPage />);
+
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     await user.click(
       screen.getByRole("button", {
@@ -218,18 +283,117 @@ describe("a new version of an evaluator no AI judge runs", () => {
       }),
     );
 
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(1));
-    const post = fetchMock.mock.calls.find(
-      ([url, init]) =>
-        typeof url === "string" &&
-        url.includes("/versions") &&
-        (init as RequestInit | undefined)?.method === "POST",
+    await waitFor(() => expect(versionPost(fetchMock)).toBeTruthy());
+    const body = JSON.parse(
+      (versionPost(fetchMock)![1] as RequestInit).body as string,
     );
-    expect(post).toBeTruthy();
-    const body = JSON.parse((post![1] as RequestInit).body as string);
-    expect(body.judge_model).toBe("");
-    expect(body.system_prompt).toBe("");
+    expect(body.judge_model).toBe("openai/gpt-4.1");
+    expect(body.system_prompt).toBe("Check the tool calls");
     expect(body.output_config.scale).toHaveLength(2);
+  });
+
+  it("does not save with the prompt left empty", async () => {
+    const user = setupUser();
+    const fetchMock = mockToolCallSave();
+    render(<EvaluatorDetailPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByDisplayValue("Check the tool calls"));
+    await user.click(
+      screen.getByRole("button", {
+        name: /Create and mark live|Create version/,
+      }),
+    );
+
+    expect(versionPost(fetchMock)).toBeUndefined();
+  });
+});
+
+describe("changing only the order and colours of the options", () => {
+  const json = (body: unknown, status = 200) => ({
+    ok: status < 400,
+    status,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  });
+  const [version] = TOOL_CALL_EVALUATOR.versions;
+  const moveSecondRowUp = async (user: ReturnType<typeof setupUser>) => {
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    screen.getAllByRole("button", { name: /Drag to change/ })[1].focus();
+    await user.keyboard("{ArrowUp}");
+  };
+  const note =
+    "Only the order and colours changed, so this saves to the current version";
+
+  it("saves to the current version instead of making a new one", async () => {
+    const user = setupUser();
+    const [yes, no] = version.output_config.scale;
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(json(TOOL_CALL_EVALUATOR))
+      .mockResolvedValue(
+        json({ ...version, output_config: { scale: [no, yes] } }),
+      );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(<EvaluatorDetailPage />);
+
+    await moveSecondRowUp(user);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/Summary of change/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.queryByText("Judge prompt")).toBeNull());
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toContain("/evaluators/eval-1/versions/ver-1/scale-display");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({
+      scale: [{ value: false }, { value: true }],
+    });
+    // The page behind shows the new order without loading again.
+    const badges = screen.getAllByText(/^(True|False)$/);
+    expect(badges.map((b) => b.textContent)).toEqual(["False", "True"]);
+  });
+
+  it("keeps the window open and says why when the save fails", async () => {
+    const user = setupUser();
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(json(TOOL_CALL_EVALUATOR))
+      .mockResolvedValue(
+        json({ detail: "Not yours" }, 400),
+      ) as unknown as typeof fetch;
+    render(<EvaluatorDetailPage />);
+
+    await moveSecondRowUp(user);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Not yours"));
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("still makes a new version when the prompt changed too", async () => {
+    const user = setupUser();
+    mockToolCallSave();
+    render(<EvaluatorDetailPage />);
+
+    await moveSecondRowUp(user);
+    await user.type(screen.getByDisplayValue("Check the tool calls"), "!");
+    expect(screen.queryByText(note)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Create and mark live" }),
+    ).toBeInTheDocument();
+  });
+
+  it("still makes a new version when starting from an older one", async () => {
+    const user = setupUser();
+    render(<EvaluatorDetailPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit, starting from v2" }),
+    );
+    screen.getAllByRole("button", { name: /Drag to change/ })[1].focus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.queryByText(note)).toBeNull();
   });
 });
 
@@ -322,6 +486,32 @@ describe("evaluator page header actions", () => {
     expect(
       screen.getByRole("heading", { name: "Delete evaluator" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a judge model that cannot be used", () => {
+  afterEach(() => {
+    mockModelAvailability = null;
+  });
+
+  it("says so under the current version, and how to move off it", async () => {
+    // OpenRouter no longer lists the current version's model.
+    mockModelAvailability = {
+      models: new Map([["anthropic/claude-sonnet-4", { expiresOn: null }]]),
+      privacyAllowed: null,
+    };
+    render(<EvaluatorDetailPage />);
+    expect(
+      await screen.findByText(
+        "This model is no longer available. Pick another model.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing while the model list has not loaded", async () => {
+    render(<EvaluatorDetailPage />);
+    await screen.findByText("Grade the reply");
+    expect(screen.queryByText(/no longer available/)).toBeNull();
   });
 });
 
@@ -540,5 +730,101 @@ describe("after creating a version", () => {
       await screen.findByText("Grade the reply gently"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Grade the reply strictly")).toBeNull();
+  });
+});
+
+describe("the Agreement tab", () => {
+  it("draws the agreement trend across versions", async () => {
+    searchParams = new URLSearchParams("tab=agreement");
+    const trend = {
+      evaluator_id: "eval-1",
+      evaluator_name: "Refund policy",
+      bucket: "week",
+      days: 90,
+      filters: { task_id: null, version_id: null },
+      versions: [
+        {
+          version_id: "ver-1",
+          version_number: 1,
+          is_live: true,
+          current: 0.8,
+          pair_count: 4,
+          kappa: 0.5,
+          kappa_type: "cohen",
+        },
+      ],
+      tasks: [],
+    };
+    global.fetch = jest.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => (String(url).includes("/trend") ? trend : EVALUATOR),
+      }),
+    ) as unknown as typeof fetch;
+    render(<EvaluatorDetailPage />);
+    expect(await screen.findByTestId("trend-points")).toHaveTextContent(
+      /^v1 0.8 live$/,
+    );
+    const hover = screen.getByTestId("hover-ver-1");
+    expect(within(hover).getByTestId("hover-label")).toHaveTextContent(
+      "v1Live",
+    );
+    expect(hover).toHaveTextContent("80%Kappa0.50");
+    // The hover uses the roomier cell, with a larger number than the table.
+    expect(within(hover).getByText("80%").className).toContain("text-base");
+    // No chance number for this version, so no chance line.
+    expect(within(hover).queryByText(/^Chance/)).not.toBeInTheDocument();
+    // The chart has no chance marks of its own, so no key explains them.
+    expect(
+      screen.queryByText("Agreement expected by chance alone"),
+    ).not.toBeInTheDocument();
+    expect(within(hover).getByTestId("agreement-fill").style.width).toBe("80%");
+    expect(
+      (global.fetch as jest.Mock).mock.calls.some(([url]) =>
+        /\/trend\?$/.test(String(url)),
+      ),
+    ).toBe(true);
+  });
+
+  it("shows the reason in the hover when a version has no kappa", async () => {
+    searchParams = new URLSearchParams("tab=agreement");
+    const trend = {
+      evaluator_id: "eval-1",
+      evaluator_name: "Refund policy",
+      bucket: "week",
+      days: 90,
+      filters: { task_id: null, version_id: null },
+      versions: [
+        {
+          version_id: "ver-2",
+          version_number: 2,
+          is_live: false,
+          current: 0.5,
+          pair_count: 1,
+          kappa: null,
+          kappa_type: "cohen",
+          kappa_blank_reason: "too_few_items",
+          chance_agreement: 0.5,
+        },
+      ],
+      tasks: [],
+    };
+    global.fetch = jest.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => (String(url).includes("/trend") ? trend : EVALUATOR),
+      }),
+    ) as unknown as typeof fetch;
+    render(<EvaluatorDetailPage />);
+    const hover = await screen.findByTestId("hover-ver-2");
+    expect(hover).toHaveTextContent("50%KappaToo few items");
+    // The chance is spelled out under the bar.
+    expect(within(hover).getByText("Chance 50%")).toBeInTheDocument();
+    expect(within(hover).getByTestId("hover-label").textContent).toBe("v2");
+    expect(within(hover).getByTestId("chance-tick").style.left).toBe("50%");
   });
 });

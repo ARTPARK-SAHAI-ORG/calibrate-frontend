@@ -3,11 +3,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { jsPDF } from "jspdf";
 import { useHideFloatingButton } from "@/components/AppLayout";
+import { ErrorNote } from "@/components/ui";
 import { SingleSelectPicker } from "@/components/SingleSelectPicker";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { apiClient } from "@/lib/api";
+import { parseJsonLenient } from "@/lib/jsonSanitize";
+import type { BulkContentColumn } from "./BulkUploadItemsDialog";
 import { AddAnnotatorInline } from "./AddAnnotatorInline";
 import { humaniseNameConflictDetail } from "./itemNameConflict";
+import { isPlainObject } from "./itemConversation";
 
 // ─── Shared types ─────────────────────────────────────────────────────────
 
@@ -27,6 +31,8 @@ export type EvaluatorMeta = {
   output_type: "binary" | "rating" | null;
   scale_min: number | null;
   scale_max: number | null;
+  /** The scores a rating offers, such as 1, 3 and 5. */
+  scale_values?: number[];
 };
 
 export type Annotator = { uuid: string; name: string };
@@ -103,10 +109,29 @@ export function duplicateEvaluatorNames(
     .map(([name]) => name);
 }
 
+/** "1, 3 or 5" */
+function listScores(values: number[]): string {
+  return values.join(", ").replace(/, (?=[^,]*$)/, " or ");
+}
+
+/** What an evaluator's value column accepts, for the upload help text. */
+export function evaluatorValueHint(e: EvaluatorMeta): string {
+  if (e.output_type === "binary") return "true/false";
+  if (e.output_type !== "rating") return "value";
+  if (e.scale_values?.length) return listScores(e.scale_values);
+  return typeof e.scale_min === "number" && typeof e.scale_max === "number"
+    ? `any value between ${e.scale_min}-${e.scale_max}`
+    : "value";
+}
+
 // Sample value to render in the sample CSV's evaluator value column.
-// Binary → "true"; rating → midpoint of [min,max] (rounded).
+// Binary → "true"; rating → its middle option, or the midpoint of [min,max]
+// (rounded) when the options are not known.
 export function sampleEvaluatorValue(e: EvaluatorMeta): string {
   if (e.output_type === "binary") return "true";
+  if (e.output_type === "rating" && e.scale_values?.length) {
+    return String(e.scale_values[Math.floor(e.scale_values.length / 2)]);
+  }
   if (
     e.output_type === "rating" &&
     typeof e.scale_min === "number" &&
@@ -138,6 +163,11 @@ export function parseAnnotationCell(
     if (!Number.isFinite(num)) {
       return {
         error: `expected a number for rating evaluator "${e.name}"`,
+      };
+    }
+    if (e.scale_values?.length && !e.scale_values.includes(num)) {
+      return {
+        error: `${num} is not an option for "${e.name}". Use ${listScores(e.scale_values)}`,
       };
     }
     if (
@@ -277,9 +307,9 @@ export function UnknownItemNamesWarning({
 }) {
   if (names.length === 0) return null;
   return (
-    <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
+    <ErrorNote>
       {unknownItemNamesMessage(names)}
-    </div>
+    </ErrorNote>
   );
 }
 
@@ -581,14 +611,7 @@ export function EvaluatorAnnotationColumnsHelp({
   return (
     <>
       {evaluators.map((e) => {
-        const range =
-          e.output_type === "binary"
-            ? "true/false"
-            : e.output_type === "rating" &&
-                typeof e.scale_min === "number" &&
-                typeof e.scale_max === "number"
-              ? `any value between ${e.scale_min}-${e.scale_max}`
-              : "value";
+        const range = evaluatorValueHint(e);
         const pill = (
           <button
             type="button"
@@ -836,7 +859,7 @@ export function ChatHistoryPreview({ turns }: { turns: TurnObject[] }) {
             <div className="text-foreground break-words whitespace-pre-wrap">
               {content || (
                 <span className="text-muted-foreground italic">
-                  (no content)
+                  {typeof t.file === "string" ? t.file : "(no content)"}
                 </span>
               )}
             </div>
@@ -1251,6 +1274,10 @@ type BulkUploadDialogShellProps = {
   // focused on a top-level prerequisite — e.g. picking an annotator —
   // before exposing the rest of the flow.
   hideUploadSection?: boolean;
+  // Shown under the CSV box once the CSV is read, such as the files it names.
+  afterCsv?: React.ReactNode;
+  // The Upload button's words while uploading, when "Uploading" says too little.
+  uploadingLabel?: string;
 };
 
 export function BulkUploadDialogShell({
@@ -1275,6 +1302,8 @@ export function BulkUploadDialogShell({
   topContent,
   uploadBlocked,
   hideUploadSection,
+  afterCsv,
+  uploadingLabel = "Uploading",
 }: BulkUploadDialogShellProps) {
   useHideFloatingButton(isOpen);
 
@@ -1400,15 +1429,16 @@ export function BulkUploadDialogShell({
               {parseError && (
                 <p className="text-xs text-red-500 mt-3">{parseError}</p>
               )}
+              {itemCount > 0 && afterCsv}
             </div>
           )}
 
           {!hideUploadSection && itemCount > 0 && itemsPreview}
 
           {!hideUploadSection && uploadError && (
-            <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-500">
+            <ErrorNote>
               {uploadError}
-            </div>
+            </ErrorNote>
           )}
         </div>
 
@@ -1432,7 +1462,7 @@ export function BulkUploadDialogShell({
               className="h-10 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isUploading
-                ? "Uploading"
+                ? uploadingLabel
                 : itemCount > 1
                   ? `Upload ${itemCount} items`
                   : "Upload item"}
@@ -1477,5 +1507,132 @@ export function FormatHelpToggle({
       </svg>
       {open ? "Hide CSV format details" : "Show CSV format details"}
     </button>
+  );
+}
+
+type BulkToolCall = {
+  tool: string;
+  arguments?: Record<string, any>;
+  accept_any_arguments?: boolean;
+  output?: unknown;
+};
+
+const TOOL_CALL_KEYS: Record<string, string[]> = {
+  actual_tool_calls: ["tool", "arguments", "output"],
+  expected_tool_calls: ["tool", "arguments", "accept_any_arguments"],
+};
+const MAX_TOOL_NAME_CHARS = 255;
+
+function parseToolCallsCell(
+  raw: string,
+  rowIndex: number,
+  column: string,
+): { value: BulkToolCall[] } | { error: string } {
+  let calls: unknown;
+  try {
+    calls = parseJsonLenient(raw);
+  } catch {
+    return {
+      error: `Row ${rowIndex + 1}: "${column}" must be valid JSON. Wrap the JSON in double quotes and escape inner double quotes by doubling them.`,
+    };
+  }
+  if (
+    !Array.isArray(calls) ||
+    !calls.every(
+      (c) =>
+        isPlainObject(c) && typeof c.tool === "string" && c.tool.trim() !== "",
+    )
+  ) {
+    return {
+      error: `Row ${rowIndex + 1}: "${column}" must be an array of objects, each with a non-empty "tool" name.`,
+    };
+  }
+  for (let k = 0; k < calls.length; k++) {
+    const call = calls[k] as Record<string, unknown>;
+    const where = `Row ${rowIndex + 1}: call ${k + 1} in "${column}"`;
+    const allowed = TOOL_CALL_KEYS[column];
+    const unknownKey = Object.keys(call).find((key) => !allowed.includes(key));
+    if (unknownKey) {
+      return {
+        error: `${where} has a field that is not allowed: "${unknownKey}". A call in "${column}" can only have ${allowed.slice(0, -1).map((key) => `"${key}"`).join(", ")} and "${allowed[allowed.length - 1]}".`,
+      };
+    }
+    if ((call.tool as string).length > MAX_TOOL_NAME_CHARS) {
+      return {
+        error: `${where} has a "tool" name longer than ${MAX_TOOL_NAME_CHARS} characters.`,
+      };
+    }
+    if (call.arguments != null && !isPlainObject(call.arguments)) {
+      return { error: `${where} has "arguments" that is not a JSON object.` };
+    }
+    if (
+      call.accept_any_arguments != null &&
+      typeof call.accept_any_arguments !== "boolean"
+    ) {
+      return {
+        error: `${where} has "accept_any_arguments" that is not true or false.`,
+      };
+    }
+  }
+  return { value: calls as BulkToolCall[] };
+}
+
+function ToolCallsPreview({ calls }: { calls: BulkToolCall[] }) {
+  return (
+    <div className="max-h-24 overflow-y-auto pr-1 leading-snug text-foreground break-words whitespace-pre-wrap">
+      {calls.length === 0
+        ? "No calls"
+        : calls
+          .map(
+            (c) =>
+              `${c.tool}(${
+                c.accept_any_arguments
+                  ? "any arguments"
+                  : c.arguments
+                    ? JSON.stringify(c.arguments)
+                    : ""
+              })`,
+          )
+          .join("\n")}
+    </div>
+  );
+}
+
+const TOOL_CALLS_EXAMPLE = `[
+  {"tool": "save", "arguments": {"months": 7}}
+]`;
+
+// The two optional tool-call columns shared by the llm and llm-general
+// uploads. `replyColumn` is the reply that may be left empty when they are set.
+export function toolCallColumns(replyColumn: string): BulkContentColumn[] {
+  const emptyReply = `Filling in this column or the other tool call column, even with an empty list [], makes the row a tool call row. Only tool call evaluators score a tool call row, and "${replyColumn}" can be left empty on it.`;
+  return (
+    [
+      [
+        "actual_tool_calls",
+        "Tool calls made",
+        `(optional) A JSON array of the tool calls the agent made. Each call is an object with only these fields: "tool", the name of the tool; "arguments", an object, if the tool takes any; and "output", what the tool returned, if you have it. ${emptyReply}`,
+      ],
+      [
+        "expected_tool_calls",
+        "Expected tool calls",
+        `(optional) A JSON array of the tool calls the agent should have made. Each call is an object with only these fields: "tool", the name of the tool; "arguments", an object, if the tool takes any; and "accept_any_arguments", set to true when any arguments count as correct. ${emptyReply}`,
+      ],
+    ] as const
+  ).map(
+    ([key, previewLabel, guidelineDescription]): BulkContentColumn => ({
+      payloadKey: key,
+      csvColumn: key,
+      headerCandidates: [key],
+      previewLabel,
+      previewWidth: "minmax(120px, 200px)",
+      guidelineDescription,
+      guidelineExample: TOOL_CALLS_EXAMPLE,
+      optional: true,
+      parse: (raw, rowIndex) => parseToolCallsCell(raw, rowIndex, key),
+      renderPreview: (value) => (
+        <ToolCallsPreview calls={(value as BulkToolCall[]) ?? []} />
+      ),
+    }),
   );
 }

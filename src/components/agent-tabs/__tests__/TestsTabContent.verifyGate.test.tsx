@@ -10,7 +10,6 @@ jest.mock("../../../hooks", () => ({
   useAgentTests: jest.requireActual("../../../hooks/useAgentTests")
     .useAgentTests,
   useItemPager: jest.requireActual("../../../hooks/useItemPager").useItemPager,
-  useMaxRowsPerEval: () => 100,
   useDialogUrlParam: () => ({ setParam: jest.fn() }),
 }));
 jest.mock("../../../lib/reportError", () => ({ reportError: jest.fn() }));
@@ -200,7 +199,6 @@ describe("TestsTabContent verify-before-run gate", () => {
     );
     expect(runPosts).toBe(1);
     expect(runAllButton()).toHaveTextContent("Run all tests");
-    expect(screen.queryByText(/test selected/)).not.toBeInTheDocument();
   });
 
   it("routes to Connection settings from the verify window", async () => {

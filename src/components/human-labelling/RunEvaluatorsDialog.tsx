@@ -7,9 +7,14 @@ import { useIsNameClipped } from "@/hooks/useIsNameClipped";
 import { SingleSelectPicker } from "@/components/SingleSelectPicker";
 import { apiClient } from "@/lib/api";
 import { liveVersionOf } from "@/lib/evaluatorVersions";
-import { toolCallNotEvaluatedMessage } from "@/lib/labellingItem";
+import { evaluatorFitsItem } from "@/lib/labellingItem";
+import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
-type LinkedEvaluator = { uuid: string; name: string };
+type LinkedEvaluator = {
+  uuid: string;
+  name: string;
+  evaluator_type?: string | null;
+};
 
 type EvaluatorVersion = {
   uuid: string;
@@ -58,13 +63,10 @@ type RunEvaluatorsDialogProps = {
    * `GET /annotation-tasks/{taskUuid}/evaluators`. */
   taskUuid: string;
   evaluators: LinkedEvaluator[];
+  /** The items the run is for, to say how many no ticked evaluator fits. */
+  items?: { is_tool_call?: boolean }[];
   submitting: boolean;
   submitError: string | null;
-  /** How many of the chosen rows are tool calls that a run leaves out.
-   * Above zero, a note says so before the run is started. `null` means some
-   * are, but they cannot be counted: select-all reaches rows beyond the page
-   * in hand, so the note is shown without a number. */
-  toolCallSkipCount?: number | null;
   onClose: () => void;
   onConfirm: (selections: RunEvaluatorsSelection[]) => void | Promise<void>;
 };
@@ -81,10 +83,16 @@ function EvaluatorName({ name }: { name: string }) {
       {name}
     </span>
   );
-  return clipped ? <Tooltip content={name}>{label}</Tooltip> : label;
+  return clipped ? (
+    <Tooltip content={name} onPhoneTap="openRow">
+      {label}
+    </Tooltip>
+  ) : (
+    label
+  );
 }
 
-function VersionLabel({
+export function VersionLabel({
   version,
   liveVersionId,
 }: {
@@ -109,9 +117,9 @@ export function RunEvaluatorsDialog({
   accessToken,
   taskUuid,
   evaluators,
+  items = [],
   submitting,
   submitError,
-  toolCallSkipCount = 0,
   onClose,
   onConfirm,
 }: RunEvaluatorsDialogProps) {
@@ -214,8 +222,19 @@ export function RunEvaluatorsDialog({
     setPicked(next);
   };
 
+  // The backend leaves these out of the run.
+  const unfittedCount = items.filter(
+    (it) =>
+      !evaluators.some(
+        (e) =>
+          picked[e.uuid] &&
+          evaluatorFitsItem(e.evaluator_type, it.is_tool_call === true),
+      ),
+  ).length;
+  const nothingFits = items.length > 0 && unfittedCount === items.length;
+
   const handleConfirm = async () => {
-    if (pickedCount === 0 || submitting) return;
+    if (pickedCount === 0 || nothingFits || submitting) return;
     const selections: RunEvaluatorsSelection[] = [];
     for (const e of evaluators) {
       if (!picked[e.uuid]) continue;
@@ -304,19 +323,15 @@ export function RunEvaluatorsDialog({
             <>
               {evaluators.length > 1 && (
                 <label className="flex items-center gap-3 px-3 py-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
+                  <CheckboxInput
                     checked={allPicked}
-                    ref={(el) => {
-                      if (el) el.indeterminate = somePicked;
-                    }}
+                    partial={somePicked}
                     onChange={toggleSelectAll}
                     aria-label={
                       pickedCount > 0
                         ? "Unselect all evaluators"
                         : "Select all evaluators"
                     }
-                    className="w-4 h-4 cursor-pointer accent-foreground"
                   />
                   <span className="text-xs font-medium text-muted-foreground">
                     {pickedCount > 0 ? "Unselect all" : "Select all"}
@@ -346,18 +361,18 @@ export function RunEvaluatorsDialog({
                     className={`flex items-center gap-3 px-3 py-2 rounded-md border transition-colors cursor-pointer hover:bg-muted/30 ${
                       isPicked
                         ? "border-border bg-background"
-                        : "border-border bg-muted/20 opacity-60"
+                        : "border-border bg-muted/20"
                     }`}
                   >
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={isPicked}
                       onChange={() => togglePicked(ev.uuid)}
                       onClick={(e) => e.stopPropagation()}
                       aria-label={`Pick ${ev.name}`}
-                      className="w-4 h-4 cursor-pointer accent-foreground"
                     />
-                    <div className="flex-1 min-w-0">
+                    <div
+                      className={`flex-1 min-w-0 ${isPicked ? "" : "opacity-60"}`}
+                    >
                       <EvaluatorName name={ev.name} />
                     </div>
                     {versions.length === 0 ? (
@@ -422,14 +437,13 @@ export function RunEvaluatorsDialog({
               })}
             </>
           )}
-          {toolCallSkipCount !== 0 && (
+          {pickedCount > 0 && unfittedCount > 0 && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-foreground">
-              {toolCallNotEvaluatedMessage(
-                toolCallSkipCount === null
-                  ? "Any chosen item that evaluates"
-                  : `${toolCallSkipCount} of the chosen items evaluate`,
-                ", so they will be left out of this run",
-              )}
+              {nothingFits
+                ? "None of the chosen items fit the ticked evaluators"
+                : unfittedCount === 1
+                  ? "1 of the chosen items fits none of the ticked evaluators, so it will be left out of this run"
+                  : `${unfittedCount} of the chosen items fit none of the ticked evaluators, so they will be left out of this run`}
             </div>
           )}
           {submitError && <p className="text-sm text-red-500">{submitError}</p>}
@@ -444,7 +458,12 @@ export function RunEvaluatorsDialog({
           </button>
           <button
             onClick={handleConfirm}
-            disabled={pickedCount === 0 || submitting || loading}
+            disabled={
+              pickedCount === 0 ||
+              nothingFits ||
+              submitting ||
+              loading
+            }
             className="h-10 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {submitting ? "Starting..." : "Run"}

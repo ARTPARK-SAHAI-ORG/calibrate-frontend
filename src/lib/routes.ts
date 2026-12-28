@@ -25,6 +25,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PUBLIC_PREFIXES = [
   "/login",
   "/signup",
+  "/verify-email",
+  "/forgot-password",
+  "/reset-password",
   "/public/",
   "/annotate-job/",
   "/invite/",
@@ -36,6 +39,8 @@ const PUBLIC_PREFIXES = [
   "/docs",
   "/debug",
   "/about",
+  // Signed in, but covers every workspace, so it names none.
+  "/analytics",
 ];
 
 /**
@@ -47,7 +52,6 @@ const PUBLIC_PREFIXES = [
 export const SECTION_LIST_PAGES = new Set([
   "agent-evaluators",
   "agents",
-  "analytics",
   "evaluators",
   "human-alignment",
   "personas",

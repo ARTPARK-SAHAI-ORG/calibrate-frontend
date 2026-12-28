@@ -11,8 +11,8 @@ import { reportError } from "@/lib/reportError";
 
 jest.mock("../../lib/tracesApi", () => ({
   __esModule: true,
-  // The hook builds its own key from the real helper, so keep that one real.
-  traceScoreParams: jest.requireActual("../../lib/tracesApi").traceScoreParams,
+  // The hook builds its own key from the real helpers, so keep those real.
+  ...jest.requireActual("../../lib/tracesApi"),
   fetchTraces: jest.fn(),
 }));
 jest.mock("../../lib/reportError", () => ({
@@ -57,6 +57,8 @@ describe("useTraces", () => {
       sortByEvaluator: null,
       sortOrder: "desc",
       conversationId: null,
+      source: "all",
+      feedback: "all",
       includeScoreAverages: true,
     });
   });
@@ -110,7 +112,7 @@ describe("useTraces", () => {
         useTraces({ accessToken: "tok", agentId: "ag-1", outputType }),
       { initialProps: { outputType: "all" as TraceOutputFilter } },
     );
-    await waitFor(() => expect(result.current.loadedOutputType).toBe("all"));
+    await waitFor(() => expect(result.current.loadedFilters.outputType).toBe("all"));
 
     mockFetchTraces.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -119,12 +121,12 @@ describe("useTraces", () => {
     );
     rerender({ outputType: "tool_call" });
     // The new filter is in flight, so the rows are still the old ones.
-    expect(result.current.loadedOutputType).toBe("all");
+    expect(result.current.loadedFilters.outputType).toBe("all");
 
     await act(async () => {
       resolvePage(page([], 0));
     });
-    expect(result.current.loadedOutputType).toBe("tool_call");
+    expect(result.current.loadedFilters.outputType).toBe("tool_call");
   });
 
   it("sends the search text and returns to the first page when it changes", async () => {
@@ -159,7 +161,7 @@ describe("useTraces", () => {
         useTraces({ accessToken: "tok", agentId: "ag-1", q }),
       { initialProps: { q: "" } },
     );
-    await waitFor(() => expect(result.current.loadedQ).toBe(""));
+    await waitFor(() => expect(result.current.loadedFilters.q).toBe(""));
 
     mockFetchTraces.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -168,12 +170,44 @@ describe("useTraces", () => {
     );
     rerender({ q: "polio" });
     // The new search is in flight, so the rows are still the old ones.
-    expect(result.current.loadedQ).toBe("");
+    expect(result.current.loadedFilters.q).toBe("");
 
     await act(async () => {
       resolvePage(page([], 0));
     });
-    expect(result.current.loadedQ).toBe("polio");
+    expect(result.current.loadedFilters.q).toBe("polio");
+  });
+
+  it("does not load again for a search differing only by spaces", async () => {
+    mockFetchTraces.mockResolvedValue(page([{ uuid: "t1" }], 1));
+    const { result, rerender } = renderHook(
+      ({ q }: { q: string }) =>
+        useTraces({ accessToken: "tok", agentId: "ag-1", q }),
+      { initialProps: { q: "polio" } },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    mockFetchTraces.mockClear();
+
+    rerender({ q: " polio " });
+
+    await act(async () => {});
+    expect(mockFetchTraces).not.toHaveBeenCalled();
+  });
+
+  it("does not move the rows' filters on when a load fails", async () => {
+    mockFetchTraces.mockResolvedValue(page([{ uuid: "t1" }], 1));
+    const { result, rerender } = renderHook(
+      ({ q }: { q: string }) =>
+        useTraces({ accessToken: "tok", agentId: "ag-1", q }),
+      { initialProps: { q: "polio" } },
+    );
+    await waitFor(() => expect(result.current.loadedFilters.q).toBe("polio"));
+
+    mockFetchTraces.mockRejectedValue(new Error("boom"));
+    rerender({ q: "measles" });
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.loadedFilters.q).toBe("polio");
   });
 
   it("stays idle without an access token", async () => {
@@ -432,6 +466,8 @@ describe("useTraces", () => {
         sortByEvaluator: null,
         sortOrder: "desc",
         conversationId: null,
+        source: "all",
+        feedback: "all",
         includeScoreAverages: true,
       }),
     );
@@ -461,7 +497,7 @@ describe("useTraces", () => {
     );
 
     await waitFor(() =>
-      expect(result.current.loadedLabels).toEqual(["staging"]),
+      expect(result.current.loadedFilters.labels).toEqual(["staging"]),
     );
   });
 
@@ -594,7 +630,8 @@ describe("useTraces", () => {
       resolveSlow = resolve;
     });
     mockFetchTraces.mockReturnValueOnce(slow);
-    mockFetchTraces.mockResolvedValueOnce(
+    // The second answer, then the read of the averages it sets off.
+    mockFetchTraces.mockResolvedValue(
       page(
         [
           {
@@ -746,6 +783,32 @@ describe("useTraces score averages", () => {
     );
   });
 
+  it.each([
+    ["output kind", { outputType: "response" as TraceOutputFilter }],
+    ["labels", { labels: ["vip"] }],
+    ["conversation", { conversationId: "conv-1" }],
+  ])("asks again when the %s changes", async (_name, narrowed) => {
+    mockFetchTraces.mockResolvedValue({
+      ...page([{ uuid: "t1" }], 1),
+      score_averages: averages,
+    });
+    const { result, rerender } = renderHook(
+      (props: Partial<Parameters<typeof useTraces>[0]>) =>
+        useTraces({ accessToken: "tok", agentId: "ag-1", ...props }),
+      { initialProps: {} },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    rerender(narrowed);
+
+    await waitFor(() =>
+      expect(mockFetchTraces).toHaveBeenLastCalledWith(
+        "tok",
+        expect.objectContaining({ ...narrowed, includeScoreAverages: true }),
+      ),
+    );
+  });
+
   it("does not ask again for the next page, and keeps the averages on screen", async () => {
     mockFetchTraces.mockResolvedValue({
       ...page([{ uuid: "t1" }], 120),
@@ -799,6 +862,158 @@ describe("useTraces score averages", () => {
   });
 });
 
+describe("useTraces averages after scoring finishes", () => {
+  it("reads the averages again once the last row on the page is scored", async () => {
+    const setIntervalSpy = jest.spyOn(window, "setInterval");
+    const scored = [
+      {
+        evaluator_uuid: "ev-1",
+        name: "Tool call correctness",
+        output_type: "binary" as const,
+        traces_scored: 1,
+        average: 0,
+      },
+    ];
+    mockFetchTraces
+      .mockResolvedValueOnce({
+        ...page([{ uuid: "t1", latest_run_status: "pending" }], 1),
+        score_averages: [],
+      })
+      .mockResolvedValueOnce(
+        page([{ uuid: "t1", latest_run_status: "completed" }], 1),
+      )
+      .mockResolvedValue({
+        ...page([{ uuid: "t1", latest_run_status: "completed" }], 1),
+        score_averages: scored,
+      });
+
+    const { result, unmount } = renderHook(() =>
+      useTraces({ accessToken: "tok", agentId: "ag-1" }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.scoreAverages).toEqual([]);
+
+    const pollCall = setIntervalSpy.mock.calls.find(
+      (call) => call[1] === POLLING_INTERVAL_MS,
+    );
+    await act(async () => {
+      (pollCall![0] as () => void)();
+    });
+
+    await waitFor(() => expect(result.current.scoreAverages).toEqual(scored));
+    expect(mockFetchTraces).toHaveBeenLastCalledWith(
+      "tok",
+      expect.objectContaining({ includeScoreAverages: true }),
+    );
+    unmount();
+    setIntervalSpy.mockRestore();
+  });
+
+  it("asks for them on a page turn that cuts that read off", async () => {
+    const setIntervalSpy = jest.spyOn(window, "setInterval");
+    mockFetchTraces
+      .mockResolvedValueOnce({
+        ...page([{ uuid: "t1", latest_run_status: "pending" }], 120),
+        score_averages: [],
+      })
+      .mockResolvedValueOnce(
+        page([{ uuid: "t1", latest_run_status: "completed" }], 120),
+      )
+      // The read of the averages never answers.
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue(page([{ uuid: "t2" }], 120));
+
+    const { result, unmount } = renderHook(() =>
+      useTraces({ accessToken: "tok", agentId: "ag-1", pageSize: 50 }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const pollCall = setIntervalSpy.mock.calls.find(
+      (call) => call[1] === POLLING_INTERVAL_MS,
+    );
+    await act(async () => {
+      (pollCall![0] as () => void)();
+    });
+    await waitFor(() => expect(mockFetchTraces).toHaveBeenCalledTimes(3));
+
+    act(() => result.current.nextPage());
+    await waitFor(() => expect(result.current.items[0].uuid).toBe("t2"));
+    expect(mockFetchTraces).toHaveBeenLastCalledWith(
+      "tok",
+      expect.objectContaining({ offset: 50, includeScoreAverages: true }),
+    );
+    unmount();
+    setIntervalSpy.mockRestore();
+  });
+
+  it("reads an answer with no rows as an empty page", async () => {
+    mockFetchTraces.mockResolvedValue({ total: 0, limit: 50, offset: 0 });
+    const { result } = renderHook(() =>
+      useTraces({ accessToken: "tok", agentId: "ag-1" }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.items).toEqual([]);
+  });
+
+  it("does not read them again when a page turn lands on finished rows", async () => {
+    mockFetchTraces
+      .mockResolvedValueOnce({
+        ...page([{ uuid: "t1", latest_run_status: "pending" }], 120),
+        score_averages: [],
+      })
+      .mockResolvedValue(
+        page([{ uuid: "t2", latest_run_status: "completed" }], 120),
+      );
+
+    const { result } = renderHook(() =>
+      useTraces({ accessToken: "tok", agentId: "ag-1", pageSize: 50 }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => result.current.nextPage());
+    await waitFor(() => expect(result.current.items[0].uuid).toBe("t2"));
+    // Let any read the page turn would set off go out.
+    await act(async () => {});
+    expect(mockFetchTraces).toHaveBeenCalledTimes(2);
+    expect(mockFetchTraces).toHaveBeenLastCalledWith(
+      "tok",
+      expect.objectContaining({ offset: 50, includeScoreAverages: false }),
+    );
+  });
+
+  it("does not read them when a page turn fails after a scoring check", async () => {
+    const setIntervalSpy = jest.spyOn(window, "setInterval");
+    const pending = page([{ uuid: "t1", latest_run_status: "pending" }], 120);
+    mockFetchTraces
+      .mockResolvedValueOnce({ ...pending, score_averages: [] })
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue(
+        page([{ uuid: "t2", latest_run_status: "completed" }], 120),
+      );
+
+    const { result, unmount } = renderHook(() =>
+      useTraces({ accessToken: "tok", agentId: "ag-1", pageSize: 50 }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const pollCall = setIntervalSpy.mock.calls.find(
+      (call) => call[1] === POLLING_INTERVAL_MS,
+    );
+    await act(async () => {
+      (pollCall![0] as () => void)();
+    });
+
+    act(() => result.current.nextPage());
+    await waitFor(() =>
+      expect(result.current.error).toBe("Failed to load traces"),
+    );
+    await act(async () => {});
+    expect(mockFetchTraces).toHaveBeenCalledTimes(3);
+    expect(result.current.items).toEqual([]);
+    unmount();
+    setIntervalSpy.mockRestore();
+  });
+});
+
 describe("useTraces score filters and evaluator sorting", () => {
   it("sends the picked score conditions and the evaluator to sort by", async () => {
     mockFetchTraces.mockResolvedValue(page([{ uuid: "t1" }], 1));
@@ -846,6 +1061,29 @@ describe("useTraces score filters and evaluator sorting", () => {
           scores: { "ev-1": "passed" },
           offset: 0,
         }),
+      ),
+    );
+  });
+
+  it("returns to the first page when the conversation changes", async () => {
+    mockFetchTraces.mockResolvedValue(page([{ uuid: "t1" }], 200));
+
+    const { result, rerender } = renderHook(
+      ({ conversationId }: { conversationId: string | null }) =>
+        useTraces({ accessToken: "tok", agentId: "ag-1", conversationId }),
+      { initialProps: { conversationId: null as string | null } },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.nextPage());
+    await waitFor(() => expect(result.current.offset).toBe(50));
+
+    rerender({ conversationId: "conv-1" });
+
+    await waitFor(() => expect(result.current.offset).toBe(0));
+    await waitFor(() =>
+      expect(mockFetchTraces).toHaveBeenLastCalledWith(
+        "tok",
+        expect.objectContaining({ conversationId: "conv-1", offset: 0 }),
       ),
     );
   });
@@ -917,7 +1155,7 @@ describe("useTraces score filters and evaluator sorting", () => {
         useTraces({ accessToken: "tok", agentId: "ag-1", scores }),
       { initialProps: { scores: {} as TraceScoreFilters } },
     );
-    await waitFor(() => expect(result.current.loadedScores).toEqual({}));
+    await waitFor(() => expect(result.current.loadedFilters.scores).toEqual({}));
 
     mockFetchTraces.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -926,11 +1164,11 @@ describe("useTraces score filters and evaluator sorting", () => {
     );
     rerender({ scores: { "ev-1": "failed" } });
     // The new filter is in flight, so the rows are still the old ones.
-    expect(result.current.loadedScores).toEqual({});
+    expect(result.current.loadedFilters.scores).toEqual({});
 
     await act(async () => {
       resolvePage(page([], 0));
     });
-    expect(result.current.loadedScores).toEqual({ "ev-1": "failed" });
+    expect(result.current.loadedFilters.scores).toEqual({ "ev-1": "failed" });
   });
 });

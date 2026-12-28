@@ -1,5 +1,7 @@
 "use client";
 
+import { textOf } from "@/lib/messageVersions";
+import { toolCallColumns } from "./bulk-upload-shared";
 import {
   BulkUploadItemsDialog,
   type BulkContentColumn,
@@ -13,9 +15,27 @@ export type LlmGeneralLinkedEvaluator = BulkLinkedEvaluator;
 function textPreview(value: unknown) {
   return (
     <div className="max-h-24 overflow-y-auto pr-1 leading-snug text-foreground break-words whitespace-pre-wrap">
-      {(value as string) ?? ""}
+      {textOf(value)}
     </div>
   );
+}
+
+// An optional column naming the image, video or voice note that goes with
+// the input or the output, such as "rash.jpg".
+function fileColumn(payloadKey: "input" | "output"): BulkContentColumn {
+  const csvColumn = `${payloadKey}_file`;
+  return {
+    payloadKey: csvColumn,
+    csvColumn,
+    headerCandidates: [csvColumn],
+    previewLabel: csvColumn,
+    previewWidth: "",
+    guidelineDescription: `(optional) The name of an image, video or voice note that goes with the ${payloadKey}, such as "rash.jpg". The ${payloadKey} text may then be left blank. You add the files in the next step.`,
+    optional: true,
+    fileFor: payloadKey,
+    parse: (raw) => ({ value: raw }),
+    renderPreview: () => null,
+  };
 }
 
 // Content columns specific to non-conversational ("llm-general") items: a
@@ -38,10 +58,14 @@ const CONTENT_COLUMNS: BulkContentColumn[] = [
     previewLabel: "Output",
     previewWidth: "minmax(120px, 220px)",
     guidelineDescription:
-      "Required. The output the LLM produced for that input.",
+      "Required, unless the row has tool calls. The output the LLM produced for that input.",
+    emptyWithToolCalls: true,
     parse: (raw) => ({ value: raw }),
     renderPreview: textPreview,
   },
+  ...toolCallColumns("output"),
+  fileColumn("input"),
+  fileColumn("output"),
 ];
 
 const SAMPLE_ROWS: BulkSampleRow[] = [
@@ -65,6 +89,22 @@ const SAMPLE_ROWS: BulkSampleRow[] = [
     },
     variableValue:
       "The label should correctly reflect the sentiment of the text.",
+    reasoning: "",
+  },
+  {
+    name: "Save plan",
+    description: "",
+    content: {
+      input: "Save my plan for 7 months",
+      output: "",
+      actual_tool_calls: JSON.stringify([
+        { tool: "save", arguments: { months: 7 } },
+      ]),
+      expected_tool_calls: JSON.stringify([
+        { tool: "save", arguments: { months: 7 } },
+      ]),
+    },
+    variableValue: "",
     reasoning: "",
   },
 ];

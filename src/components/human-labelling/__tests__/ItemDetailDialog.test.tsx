@@ -78,11 +78,15 @@ jest.mock("../EvaluatorRunDetailView", () => {
         <span data-testid="pane-runs-count">
           {Array.isArray(props.runs) ? props.runs.length : 0}
         </span>
+        <span data-testid="pane-runs">{JSON.stringify(props.runs)}</span>
         <span data-testid="pane-annotator-filter-active">
           {String(props.annotatorFilterActive)}
         </span>
         <span data-testid="pane-item-comments">
           {JSON.stringify(props.itemComments)}
+        </span>
+        <span data-testid="pane-cannot-rate">
+          {JSON.stringify(props.cannotRate)}
         </span>
       </div>
     ),
@@ -460,6 +464,33 @@ describe("ItemDetailDialog", () => {
     );
   });
 
+  it("passes on why the evaluator could not run when it gave a reason and no score", async () => {
+    const summary = baseSummary();
+    Object.assign(summary.rows[0], {
+      evaluator_value: null,
+      evaluator_value_name: null,
+      evaluator_reasoning: "It has one or more images",
+    });
+    apiClientMock.mockResolvedValue(summary);
+    render(
+      <ItemDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        task={task}
+        item={item}
+        accessToken="tok"
+      />,
+    );
+    const runs = JSON.parse(
+      (await screen.findByTestId("pane-runs")).textContent!,
+    );
+    expect(runs[0].value).toEqual({
+      value: null,
+      reasoning: "It has one or more images",
+      skipped: true,
+    });
+  });
+
   it("keeps a spinner in the header while the next item loads", async () => {
     let release: (value: unknown) => void = () => {};
     apiClientMock.mockImplementation(
@@ -738,5 +769,40 @@ describe("ItemDetailDialog", () => {
         screen.getByRole("button", { name: /Live versions only/ }),
       ).toHaveAttribute("aria-pressed", "true"),
     );
+  });
+
+  it("hands the pane who could not rate the item, and filters by them", async () => {
+    apiClientMock.mockResolvedValue(
+      baseSummary({
+        cannot_rate_items: {
+          "item-1": { "ann-2": "I do not read Odia" },
+          "item-2": { "ann-1": "Another item" },
+        },
+      }),
+    );
+    const user = setupUser();
+    render(
+      <ItemDetailDialog
+        isOpen
+        onClose={jest.fn()}
+        task={task}
+        item={item}
+        accessToken="tok"
+      />,
+    );
+    const marks = async () =>
+      JSON.parse((await screen.findByTestId("pane-cannot-rate")).textContent!);
+    const bobs = [{ name: "Bob", reason: "I do not read Odia" }];
+    expect(await marks()).toEqual(bobs);
+    expect(screen.queryByText("No labels yet")).not.toBeInTheDocument();
+
+    // Bob left no label and no comment, and can still be picked.
+    await user.click(screen.getByRole("button", { name: "Bob" }));
+    expect(await marks()).toEqual(bobs);
+    expect(screen.getByTestId("pane-runs-count")).toHaveTextContent("0");
+
+    await user.click(screen.getByRole("button", { name: "Bob" }));
+    await user.click(screen.getByRole("button", { name: "Alice" }));
+    expect(await marks()).toEqual([]);
   });
 });

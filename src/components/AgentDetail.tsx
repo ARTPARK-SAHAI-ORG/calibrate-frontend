@@ -7,14 +7,26 @@ import React, { useState, useEffect, useRef } from "react";
 import { Link, useSearchParams, useRouter } from "@/lib/nav";
 import { signOut } from "next-auth/react";
 import { loginPathAfterSignOut } from "@/lib/postLoginRedirect";
-import { useAccessToken } from "@/hooks";
+import { toast } from "sonner";
+import {
+  useAccessToken,
+  useActiveOrgUuid,
+  useOrgLimits,
+  useOrganizations,
+} from "@/hooks";
+import { workspaceDefaultMessagesPerDay } from "@/lib/orgs";
 import { useAgentTraceScoring } from "@/hooks/useAgentTraceScoring";
 import { configWithTraceScoring, traceScoringEnabled } from "@/lib/tracesApi";
-import { readNameConflictMessage } from "@/lib/parseBackendError";
+import {
+  parseBackendErrorResponse,
+  readNameConflictMessage,
+} from "@/lib/parseBackendError";
+import { friendlyUrlError } from "@/lib/urlErrorMessage";
 import {
   AgentTabContent,
   AgentConnectionTabContent,
   ToolsTabContent,
+  KnowledgeBaseTabContent,
   // DataExtractionTabContent, // TODO: temporarily disabled — extraction UI removed for now
   TestsTabContent,
   RunsTabContent,
@@ -26,9 +38,14 @@ import type {
   LLMModel,
   DataExtractionFieldData,
 } from "@/components/agent-tabs";
+import { resolveSavedModel } from "@/lib/modelAvailability";
+import {
+  knowledgeBaseOverBy,
+  knowledgeBaseTooLongToDuplicate,
+  knowledgeBaseTooLongToSave,
+} from "@/lib/knowledgeBase";
 import {
   useOpenRouterModels,
-  findModelInProviders,
   useVerifyConnection,
   usePageErrorState,
   useAgentHasRuns,
@@ -60,6 +77,9 @@ export type AgentDetailHeaderState = {
   onEditName: () => void;
   onDuplicate: () => void;
   isConnectionUnverified: boolean;
+  /** Goes up by one each time the agent is saved. A passed connection check
+   *  from the Connection tab is only stored by the save after it. */
+  saveCount: number;
   isVerifying: boolean;
   onVerify: () => void;
   verifyError: string | null;
@@ -94,6 +114,7 @@ type TabType =
   | "agent"
   | "connection"
   | "tools"
+  | "knowledge-base"
   | "data-extraction"
   | "tests"
   | "runs"
@@ -105,6 +126,7 @@ const tabLabels: Record<TabType, string> = {
   agent: "Agent",
   connection: "Connection",
   tools: "Tools",
+  "knowledge-base": "Knowledge base",
   "data-extraction": "Data extraction",
   tests: "Tests",
   runs: "Evaluations",
@@ -120,6 +142,7 @@ const tabLabels: Record<TabType, string> = {
 const calibrateTabs: TabType[] = [
   "agent",
   "tools",
+  "knowledge-base",
   // "data-extraction", // TODO: temporarily disabled — extraction UI removed for now
   "runs",
   "tests",
@@ -259,6 +282,8 @@ export function AgentDetail({
   const [pendingTab, setPendingTab] = useState<TabType | null>(null);
 
   const [isDuplicateDialogOpen, setIsDuplicateDialogOpen] = useState(false);
+  // Bumped when the Monitoring tab sends the reader to raise the daily limit.
+  const [highlightMessagesPerDay, setHighlightMessagesPerDay] = useState(0);
 
   // Hide the floating "Talk to Us" button while a dialog is open
   useHideFloatingButton(isEditNameDialogOpen);
@@ -307,10 +332,23 @@ export function AgentDetail({
   const [endConversationEnabled, setEndConversationEnabled] = useState(true);
   const [agentSpeaksFirst, setAgentSpeaksFirst] = useState(false);
   const [maxAssistantTurns, setMaxAssistantTurns] = useState<number>(50);
+  // The agent's own limit on chat link messages a day; null until someone
+  // sets one, which leaves the workspace default in charge.
+  const [messagesPerDay, setMessagesPerDay] = useState<number | null>(null);
+  const [knowledgeBaseText, setKnowledgeBaseText] = useState("");
+  const [activeOrgUuid] = useActiveOrgUuid();
+  const { organizations } = useOrganizations(backendAccessToken);
+  const orgLimits = useOrgLimits();
+  const messagesPerDayMaximum = orgLimits.max_chat_replies_per_day;
+  const knowledgeBaseMaxChars = orgLimits.max_knowledge_base_chars;
+  const shownMessagesPerDay =
+    messagesPerDay ??
+    workspaceDefaultMessagesPerDay(
+      organizations.find((org) => org.uuid === activeOrgUuid),
+    );
 
   // Save state
   const [isSaving, setIsSaving] = useState(false);
-  const [showSaveToast, setShowSaveToast] = useState(false);
   // Resolves to true when the save landed. Duplicating waits on this so the
   // copy carries what is on screen, not the older version on the server.
   const saveRef = useRef<(options?: { silent?: boolean }) => Promise<boolean>>(
@@ -388,6 +426,7 @@ export function AgentDetail({
   // we flag this and let an effect fire the save once the verified state has
   // landed and saveRef has been rebuilt.
   const [pendingSaveAfterVerify, setPendingSaveAfterVerify] = useState(false);
+  const [saveCount, setSaveCount] = useState(0);
 
   // Tools linked to this agent
   const [agentTools, setAgentTools] = useState<ToolData[]>([]);
@@ -537,28 +576,22 @@ export function AgentDetail({
             setTtsProvider(data.config.tts.provider);
           }
           if (data.config.llm?.model) {
-            // Find the matching LLM model from the providers list
-            const modelId = data.config.llm.model;
-            let foundModel: LLMModel | null = null;
-            for (const provider of llmProviders) {
-              const model = provider.models.find((m) => m.id === modelId);
-              if (model) {
-                foundModel = model;
-                break;
-              }
-            }
-            if (foundModel) {
-              setSelectedLLM(foundModel);
-            } else {
-              // If model not found in list, create a basic entry
-              setSelectedLLM({ id: modelId, name: modelId });
-            }
+            setSelectedLLM({
+              id: data.config.llm.model,
+              name: data.config.llm.model,
+            });
           }
           if (data.config.settings?.agent_speaks_first !== undefined) {
             setAgentSpeaksFirst(data.config.settings.agent_speaks_first);
           }
           if (data.config.settings?.max_assistant_turns !== undefined) {
             setMaxAssistantTurns(data.config.settings.max_assistant_turns);
+          }
+          if (data.config.talk_to_agent?.messages_per_day !== undefined) {
+            setMessagesPerDay(data.config.talk_to_agent.messages_per_day);
+          }
+          if (typeof data.config.knowledge_base?.text === "string") {
+            setKnowledgeBaseText(data.config.knowledge_base.text);
           }
           if (data.config.system_tools?.end_call !== undefined) {
             setEndConversationEnabled(data.config.system_tools.end_call);
@@ -592,15 +625,6 @@ export function AgentDetail({
       fetchAgent();
     }
   }, [agentUuid, backendAccessToken, resetErrorCode, captureResponse]);
-
-  // When providers load asynchronously, resolve the display name if it was set to the raw ID
-  useEffect(() => {
-    if (!selectedLLM || llmProviders.length === 0) return;
-    const found = findModelInProviders(llmProviders, selectedLLM.id);
-    if (found && found.name !== selectedLLM.name) {
-      setSelectedLLM(found);
-    }
-  }, [llmProviders, selectedLLM]);
 
   // Fetch tools linked to this agent
   useEffect(() => {
@@ -701,6 +725,33 @@ export function AgentDetail({
       if (!agent) return false;
       const silent = options?.silent === true;
 
+      // Checked here so the backend's refusal is never the first thing seen.
+      const messagesPerDayProblem =
+        messagesPerDay === null
+          ? null
+          : messagesPerDay < 1
+            ? "Messages per day must be at least 1"
+            : messagesPerDayMaximum !== null &&
+                messagesPerDay > messagesPerDayMaximum
+              ? `Messages per day cannot be more than ${messagesPerDayMaximum.toLocaleString("en-US")}, the most your workspace allows`
+              : null;
+      if (messagesPerDayProblem) {
+        if (!silent) toast.error(messagesPerDayProblem);
+        return false;
+      }
+      if (agent.type !== "connection") {
+        const over = knowledgeBaseOverBy(knowledgeBaseText, knowledgeBaseMaxChars);
+        if (over > 0) {
+          if (!silent) toast.error(knowledgeBaseTooLongToSave(over));
+          return false;
+        }
+      }
+      // Written only once someone has set a number for this agent.
+      const talkToAgent =
+        messagesPerDay === null
+          ? {}
+          : { talk_to_agent: { messages_per_day: messagesPerDay } };
+
       try {
         setIsSaving(true);
         isSavingRef.current = true;
@@ -724,6 +775,7 @@ export function AgentDetail({
                   agent_speaks_first: agentSpeaksFirst,
                   max_assistant_turns: maxAssistantTurns,
                 },
+                ...talkToAgent,
               }
             : {
                 system_prompt: systemPrompt,
@@ -734,6 +786,8 @@ export function AgentDetail({
                   agent_speaks_first: agentSpeaksFirst,
                   max_assistant_turns: maxAssistantTurns,
                 },
+                ...talkToAgent,
+                knowledge_base: { text: knowledgeBaseText },
                 system_tools: { end_call: endConversationEnabled },
                 data_extraction_fields: dataExtractionFields.map((field) => ({
                   name: field.name,
@@ -766,7 +820,11 @@ export function AgentDetail({
         }
 
         if (!response.ok) {
-          throw new Error("Failed to save agent");
+          throw new Error(
+            friendlyUrlError(
+              await parseBackendErrorResponse(response, "Error saving agent"),
+            ),
+          );
         }
 
         const savedAgent = await response.json();
@@ -800,8 +858,9 @@ export function AgentDetail({
         }
 
         if (!silent) {
-          setShowSaveToast(true);
+          toast.success("Saved successfully");
         }
+        setSaveCount((n) => n + 1);
         return true;
       } catch (err) {
         reportError("Error saving agent:", err);
@@ -823,6 +882,10 @@ export function AgentDetail({
     selectedLLM,
     agentSpeaksFirst,
     maxAssistantTurns,
+    messagesPerDay,
+    messagesPerDayMaximum,
+    knowledgeBaseText,
+    knowledgeBaseMaxChars,
     endConversationEnabled,
     dataExtractionFields,
     connectionUrl,
@@ -1004,7 +1067,7 @@ export function AgentDetail({
       // Update local state with new name
       setAgent({ ...agent, name: editedName.trim() });
       setIsEditNameDialogOpen(false);
-      setShowSaveToast(true);
+      toast.success("Saved successfully");
     } catch (err) {
       reportError("Error saving agent name:", err);
       alert(err instanceof Error ? err.message : "Failed to save agent name");
@@ -1043,16 +1106,6 @@ export function AgentDetail({
     }
   };
 
-  // Auto-dismiss toast after 3 seconds
-  useEffect(() => {
-    if (showSaveToast) {
-      const timer = setTimeout(() => {
-        setShowSaveToast(false);
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [showSaveToast]);
-
   // Notify parent of header state changes
   useEffect(() => {
     if (onHeaderStateChange) {
@@ -1067,6 +1120,7 @@ export function AgentDetail({
         onEditName: handleOpenEditNameDialog,
         onDuplicate: () => setIsDuplicateDialogOpen(true),
         isConnectionUnverified,
+        saveCount,
         isVerifying: verify.isVerifying,
         onVerify: handleVerifyClick,
         verifyError: verify.verifyError,
@@ -1083,6 +1137,7 @@ export function AgentDetail({
     isSaving,
     onHeaderStateChange,
     isConnectionUnverified,
+    saveCount,
     verify.isVerifying,
     verify.verifyError,
     verify.verifySampleResponse,
@@ -1225,6 +1280,7 @@ export function AgentDetail({
               content="Click to edit name"
               position="top"
               className="min-w-0"
+              onPhoneTap="ignore"
             >
               <h1
                 className="text-lg md:text-xl font-semibold cursor-pointer hover:opacity-70 transition-opacity truncate"
@@ -1349,7 +1405,9 @@ export function AgentDetail({
               setSttProvider={setSttProvider}
               ttsProvider={ttsProvider}
               setTtsProvider={setTtsProvider}
-              selectedLLM={selectedLLM}
+              selectedLLM={
+                selectedLLM && resolveSavedModel(selectedLLM.id, llmProviders)
+              }
               setSelectedLLM={setSelectedLLM}
             />
           </div>
@@ -1368,6 +1426,20 @@ export function AgentDetail({
               allToolsLoading={allToolsLoading}
               endConversationEnabled={endConversationEnabled}
               setEndConversationEnabled={setEndConversationEnabled}
+            />
+          </div>
+        )}
+
+        {/* Knowledge Base Tab Content */}
+        {agent.type !== "connection" && shouldRenderTab("knowledge-base") && (
+          <div
+            className={activeTab === "knowledge-base" ? undefined : "hidden"}
+          >
+            <KnowledgeBaseTabContent
+              text={knowledgeBaseText}
+              onTextChange={setKnowledgeBaseText}
+              maxChars={knowledgeBaseMaxChars}
+              isBasicAgent={agent.interaction_type === "general"}
             />
           </div>
         )}
@@ -1442,9 +1514,12 @@ export function AgentDetail({
               agentNature={agent.interaction_type ?? "conversation"}
               traceScoring={traceScoring}
               onGoToEvaluators={() => performTabSwitch("evaluators")}
+              onGoToSettings={() => {
+                performTabSwitch("settings");
+                setHighlightMessagesPerDay((n) => n + 1);
+              }}
               isActive={activeTab === "monitoring"}
               onTestsCreated={() => setTestsReloadKey((k) => k + 1)}
-              onViewTests={() => performTabSwitch("tests")}
               onAgentDefaultsAttached={() =>
                 setEvaluatorsReloadKey((k) => k + 1)
               }
@@ -1456,6 +1531,8 @@ export function AgentDetail({
         {shouldRenderTab("evaluators") && (
           <div className={activeTab === "evaluators" ? undefined : "hidden"}>
             <EvaluatorsTabContent
+              traceScoringOn={traceScoring.enabled}
+              isActive={activeTab === "evaluators"}
               key={evaluatorsReloadKey}
               agentUuid={agentUuid}
               agentName={agent.name}
@@ -1473,7 +1550,11 @@ export function AgentDetail({
               maxAssistantTurns={maxAssistantTurns}
               setMaxAssistantTurns={setMaxAssistantTurns}
               traceScoring={traceScoring}
+              messagesPerDay={shownMessagesPerDay}
+              setMessagesPerDay={setMessagesPerDay}
+              messagesPerDayMaximum={messagesPerDayMaximum}
               onGoToEvaluators={() => performTabSwitch("evaluators")}
+              highlightMessagesPerDay={highlightMessagesPerDay}
             />
           </div>
         )}
@@ -1490,8 +1571,15 @@ export function AgentDetail({
             router.push(`/agents/${newAgentUuid}`)
           }
           // The copy is made from the agent stored on the server, so save what
-          // is on screen first.
-          onBeforeDuplicate={() => saveRef.current({ silent: true })}
+          // is on screen first, and say why when that save cannot happen.
+          onBeforeDuplicate={async () => {
+            const over =
+              agent.type === "connection"
+                ? 0
+                : knowledgeBaseOverBy(knowledgeBaseText, knowledgeBaseMaxChars);
+            if (over > 0) return knowledgeBaseTooLongToDuplicate(over);
+            return saveRef.current({ silent: true });
+          }}
         />
       )}
 
@@ -1652,46 +1740,6 @@ export function AgentDetail({
                 {isSaving ? "Saving..." : "Save"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Success Toast */}
-      {showSaveToast && (
-        <div className="fixed top-16 right-6 z-50 animate-in slide-in-from-top-4 fade-in duration-300">
-          <div className="flex items-center gap-3 bg-foreground text-background px-4 py-3 rounded-lg shadow-lg">
-            <svg
-              className="w-5 h-5 text-green-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            <span className="text-sm font-medium">Saved successfully</span>
-            <button
-              onClick={() => setShowSaveToast(false)}
-              className="ml-2 hover:opacity-70 transition-opacity cursor-pointer"
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
           </div>
         </div>
       )}

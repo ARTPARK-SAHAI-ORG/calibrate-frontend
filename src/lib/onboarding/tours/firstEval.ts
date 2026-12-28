@@ -405,7 +405,7 @@ async function resolveFreeName(
   }
 }
 
-// Only "Agent reply" evaluators (the pill label for `evaluator_type === "llm"`)
+// Only "Conversation reply" evaluators (the pill label for `evaluator_type === "llm"`)
 // actually grade a next-reply test: the test dialog seeds evaluators filtered to
 // that type and silently drops "Full conversation" / "Agent Response" ones. So the
 /**
@@ -437,7 +437,8 @@ export function chooseEvaluatorCheckbox(
  */
 function tickCheckbox(cb: HTMLInputElement | undefined): void {
   if (!cb) return;
-  const row = cb.parentElement as HTMLElement | null;
+  // The checkbox sits in the shared tick box, and that sits in the row.
+  const row = cb.parentElement?.parentElement;
   (row ?? cb).scrollIntoView({ block: "center" });
   if (!cb.checked) cb.click();
   if (!row) return;

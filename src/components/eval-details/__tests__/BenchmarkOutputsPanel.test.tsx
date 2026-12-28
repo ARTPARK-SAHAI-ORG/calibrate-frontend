@@ -13,14 +13,8 @@ import {
   type BenchmarkModelResult,
 } from "../BenchmarkOutputsPanel";
 
-jest.mock("../../test-results/shared", () => ({
-  // The real notice, so the copy a user reads is what this test asserts.
-  TestCouldNotRunNotice: jest.requireActual("../../test-results/shared")
-    .TestCouldNotRunNotice,
-  StatusIcon: ({ status }: { status: string }) => (
-    <span data-testid="status-icon">{status}</span>
-  ),
-  LabellingRowCheckbox: ({
+jest.mock("../../ui/SelectCheckbox", () => ({
+  CheckboxMark: ({
     checked,
     disabled,
   }: {
@@ -34,6 +28,15 @@ jest.mock("../../test-results/shared", () => ({
     >
       checkbox
     </span>
+  ),
+}));
+
+jest.mock("../../test-results/shared", () => ({
+  // The real notice, so the copy a user reads is what this test asserts.
+  TestCouldNotRunNotice: jest.requireActual("../../test-results/shared")
+    .TestCouldNotRunNotice,
+  StatusIcon: ({ status }: { status: string }) => (
+    <span data-testid="status-icon">{status}</span>
   ),
   TestDetailView: (props: any) => (
     <div data-testid="test-detail-view">
