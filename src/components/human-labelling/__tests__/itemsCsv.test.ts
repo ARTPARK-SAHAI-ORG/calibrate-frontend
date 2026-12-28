@@ -139,6 +139,21 @@ describe("buildItemsCsv for each task type", () => {
     );
   });
 
+  it.each([
+    ["llm", "chat_history"],
+    ["conversation", "transcript"],
+  ])("keeps a %s message's file without its short-lived address", (type, key) => {
+    const file = { type: "image", path: "p/1.jpg", url: "https://signed" };
+    const item = {
+      uuid: "i",
+      payload: { name: "A", [key]: [{ role: "user", content: "", file }] },
+    };
+    const { rows } = buildItemsCsv([item], null, type);
+    expect(rows[0].conversation_history).toBe(
+      '[{"role":"user","content":"","file":{"type":"image","path":"p/1.jpg"}}]',
+    );
+  });
+
   it("leaves a missing value blank rather than writing undefined", () => {
     const { rows } = buildItemsCsv(
       [{ uuid: "i", payload: null }],
