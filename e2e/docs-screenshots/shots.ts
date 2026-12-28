@@ -445,6 +445,20 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: `/simulations/${s.simulationId}/runs/${s.voiceRunId}`,
       waitFor: text(d.personas[0].name),
     },
+    {
+      file: "simulations-voice-transcript",
+      path: `/simulations/${s.simulationId}/runs/${s.voiceRunId}`,
+      action: async (page) => {
+        await page.getByLabel("View transcript").first().click();
+      },
+      waitFor: (page) => dialog(page).getByText("Hear the full conversation").first(),
+    },
+    {
+      file: "simulations-voice-latency",
+      path: `/simulations/${s.simulationId}/runs/${s.voiceRunId}`,
+      action: click("Latency"),
+      waitFor: text("stt/ttft"),
+    },
 
     // stt
     {
