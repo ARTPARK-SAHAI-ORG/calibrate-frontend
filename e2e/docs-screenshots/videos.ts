@@ -979,7 +979,6 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       const name = stt ? "Speech-to-Text" : "Text-to-Speech";
       const slug = stt ? "speech-to-text" : "text-to-speech";
       const taskId = stt ? s.sttTaskId : s.ttsTaskId;
-      const datasetId = stt ? s.sttDatasetId : s.ttsDatasetId;
       const ds = stt ? d.stt_dataset : d.tts_dataset;
       return [
         {
@@ -1018,52 +1017,6 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
             await r.say("About explains each score", 1800);
             await r.point(button(g, "Share"));
             await r.say("Export results, Share and Submit for labelling are at the top", 2600);
-          },
-        },
-        {
-          file: `app-${slug}-datasets`,
-          page: `${slug}/datasets`,
-          section: null,
-          title: stt ? "Speech-to-text datasets" : "Text-to-speech datasets",
-          warm: [`/${p}?tab=datasets`, `/datasets/${datasetId}`],
-          run: async (r) => {
-            const g = r.page;
-            await r.go(`/${p}`);
-            await r.say("Click the Datasets tab", 1000);
-            await r.click(button(g, "Datasets"), 1800);
-            await r.say("Each row shows how many items the dataset has and how many evaluations used it", 2800);
-            await r.click(button(g, "New dataset"), 1500);
-            await r.say("Click New dataset, type a name and click Create", 2400);
-            await close(r);
-            await r.click(g.getByText(ds.name, { exact: true }).first(), 2000);
-            await r.say(stt ? "On the dataset page, add recordings, change the words, then click Save" : "On the dataset page, add lines, change the text, then click Save", 3200);
-            await r.point(button(g, "New evaluation"));
-            await r.say("New evaluation starts a run on this dataset", 2200);
-            await r.go(`/${p}?tab=datasets`);
-            await r.click(g.getByLabel(`Delete ${ds.name}`), 1500);
-            await r.say("The bin deletes a dataset. Evaluations that used it keep their results", 2800);
-            await close(r);
-          },
-        },
-        {
-          file: `core-concepts-${slug}`,
-          page: `${slug}/metrics`,
-          section: null,
-          title: stt ? "Speech-to-text metrics" : "Text-to-speech metrics",
-          warm: [`/${p}/${taskId}?tab=leaderboard`, `/${p}?tab=evaluators`],
-          run: async (r) => {
-            const g = r.page;
-            await r.go(`/${p}/${taskId}?tab=leaderboard`);
-            await r.say(stt ? "Each score compares a model's transcript with the words you typed. Lower WER and CER are better" : "Each evaluator listens to each recording and judges it against the text. Latency is how long the audio took to start", 3800);
-            await r.click(button(g, "Results"), 1800);
-            await r.say(stt ? "The Results tab shows the scores for each recording, model by model" : "The Results tab shows each line's audio and verdicts, model by model", 3200);
-            await r.click(button(g, "About"), 2000);
-            await r.say("The About tab explains every score this run produced", 2800);
-            await r.go(`/${p}?tab=evaluators`);
-            await r.say(`The Evaluators tab on the ${name} page lists every evaluator you can add to a run`, 3000);
-            await r.click(g.getByRole("button", { name: "View", exact: true }).first(), 1800);
-            await r.say("View shows how an evaluator judges. Duplicate copies it, and Create evaluator makes a new one", 3200);
-            await close(r);
           },
         },
       ];
@@ -1278,7 +1231,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       },
     },
 
-    // Last: it adds an agent, evaluators, traces, tests and runs to the workspace.
+    // Last: it deletes the example's tutor and builds its own in its place.
     {
       file: "getting-started-quickstart",
       page: "getting-started/quickstart",
@@ -1290,12 +1243,14 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         const q = d.quickstart;
         const tab = (name: string) => g.getByRole("button", { name, exact: true }).first();
         const prompt = g.locator('[data-tour="agent-system-prompt"] textarea, textarea[data-tour="agent-system-prompt"]').first();
-        // The example's own workspace already has a tutor, so this starts in
-        // the empty second workspace, as a new account would.
-        const orgs = await call<{ uuid: string; name: string }[]>("/organizations");
-        // Opened directly: go() would put the example's workspace in front.
-        await g.goto(`/${orgs.find((o) => o.name === "English tutor team")!.uuid}/agents`);
-        await g.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+        // The example's tutor has the name the Quickstart gives its agent,
+        // and two agents in a workspace cannot share a name, so it goes first.
+        // This is why the Quickstart is recorded last.
+        const { items: agents } = await call<{ items: { uuid: string; name: string }[] }>("/agents");
+        for (const a of agents.filter((x) => x.name === q.agent_name)) {
+          await call(`/agents/${a.uuid}`, undefined, "DELETE");
+        }
+        await r.go("/agents");
 
         // Create the agent
         await r.say("In the sidebar, click Agents, then click New agent", 1500);
