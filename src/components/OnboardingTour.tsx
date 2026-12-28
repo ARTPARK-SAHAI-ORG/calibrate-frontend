@@ -15,6 +15,7 @@ import {
   TOUR_REQUEST_EVENT,
   type TourId,
 } from "@/lib/onboarding";
+import { usePreferences } from "@/lib/preferences";
 
 /**
  * Mounts the onboarding tours. Rendered once in the root layout, so it persists
@@ -30,6 +31,8 @@ import {
 export function OnboardingTour() {
   const pathname = usePathname();
   const accessToken = useAccessToken();
+  // Null until the account's preferences have loaded, or when they failed to.
+  const preferences = usePreferences();
 
   // The tour is built once but its API calls fire seconds later, so hand it a
   // getter over a ref that always holds the latest token (it may still be
@@ -51,9 +54,9 @@ export function OnboardingTour() {
   const startTour = async (tourId: TourId) => {
     if (tourId !== TOUR_IDS.firstEval) return;
     // Mark it seen the moment it starts, so a page reload does NOT auto-restart
-    // it (there is no mid-flight resume). finish() records the final outcome; the
-    // "Product tour" button can always replay it regardless of this flag.
-    markTourSeen(tourId, "skipped");
+    // it (there is no mid-flight resume). The "Product tour" button can always
+    // replay it regardless of this flag.
+    markTourSeen(tourId);
     // Resolve which evaluators the workspace has BEFORE building the tour, so the
     // flow matches reality (two checks when a conciseness evaluator exists,
     // Correctness alone otherwise).
@@ -86,7 +89,8 @@ export function OnboardingTour() {
 
     if (pathname !== "/agents") return;
     if (window.innerWidth < 768) return;
-    if (hasSeenTour(TOUR_IDS.firstEval)) return;
+    // Until the preferences load we cannot tell whether it was seen, so wait.
+    if (!preferences || hasSeenTour(TOUR_IDS.firstEval)) return;
 
     const timer = window.setTimeout(() => {
       if (!isTourActive() && !hasSeenTour(TOUR_IDS.firstEval)) {
@@ -95,7 +99,7 @@ export function OnboardingTour() {
     }, 700);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, accessToken]);
+  }, [pathname, accessToken, preferences]);
 
   return null;
 }

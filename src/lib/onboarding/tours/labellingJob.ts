@@ -90,6 +90,7 @@ export function buildLabellingJobTour({
   onPhone,
   onShowQuestions,
   onHideQuestions,
+  onSeen,
 }: {
   jobUuid: string;
   kind: LabellingJobKind;
@@ -109,6 +110,8 @@ export function buildLabellingJobTour({
   onShowQuestions?: () => void;
   /** Closes it, so the button that opens it is there to point at. */
   onHideQuestions?: () => void;
+  /** Records the job as seen when the walkthrough is skipped or finished. */
+  onSeen?: () => void;
 }): Tour {
   const anchorOf = (q: LabellingTourQuestion) => `#question-${q.uuid}`;
   const click = onPhone ? "Tap" : "Click";
@@ -238,5 +241,6 @@ export function buildLabellingJobTour({
     steps,
     showStepCount: true,
     allowBack: true,
+    onSeen,
   };
 }

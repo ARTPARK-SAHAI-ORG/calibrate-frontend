@@ -65,6 +65,24 @@ describe("buildLabellingJobTour", () => {
     ).toMatchObject({ showStepCount: true, allowBack: true });
   });
 
+  it("hands the engine what to call when the walkthrough is skipped or finished", () => {
+    const onSeen = jest.fn();
+    expect(
+      buildLabellingJobTour({
+        jobUuid: "a",
+        onPreviewAnswer: jest.fn(),
+        kind: "llm",
+        hasItemDetails: false,
+        hasItemList: false,
+        questions: [],
+        commentsEnabled: false,
+        canMarkUnrateable: true,
+        onPhone: false,
+        onSeen,
+      }).onSeen,
+    ).toBe(onSeen);
+  });
+
   it("has only the steps this job needs", () => {
     expect(titles(build())).toEqual([
       "Read the conversation",

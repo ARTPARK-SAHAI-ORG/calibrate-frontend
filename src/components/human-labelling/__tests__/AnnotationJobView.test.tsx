@@ -15,6 +15,7 @@ import {
 import { ITEM_PARAM, readUrlParam } from "../valueFilterUrl";
 import { isTourActive, runTour } from "../../../lib/onboarding/engine";
 import { act } from "@/test-utils";
+import { reportError } from "../../../lib/reportError";
 
 function setSearch(search: string) {
   window.history.replaceState(null, "", `/annotate-job/tok${search}`);
@@ -33,13 +34,19 @@ jest.mock("../../../lib/onboarding/engine", () => ({
   isTourActive: jest.fn(() => false),
 }));
 
+// The seen flag this browser stored before the backend kept it on the job.
 const TOUR_SEEN_KEY = "calibrate:onboarding:v1:labelling-job:job-1";
+const SEEN_AT = "2026-01-01 00:00:00";
 // Only the tests about the intro start without having seen it.
+let welcomeSeenAt: string | null = SEEN_AT;
 beforeEach(() => {
-  window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+  welcomeSeenAt = SEEN_AT;
+  window.localStorage.removeItem(TOUR_SEEN_KEY);
 });
 
 const confettiMock = jest.fn();
+jest.mock("../../../lib/reportError", () => ({ reportError: jest.fn() }));
+
 jest.mock("canvas-confetti", () => ({
   __esModule: true,
   default: (...args: unknown[]) => confettiMock(...args),
@@ -108,6 +115,7 @@ function jobResponse(overrides: Record<string, unknown> = {}) {
       completed_at: null,
       is_public: false,
       view_token: null,
+      welcome_seen_at: welcomeSeenAt,
     },
     annotator: { uuid: "ann-1", name: "Alice" },
     task: { uuid: "task-1", name: "My Task", type: "llm" },
@@ -3185,29 +3193,108 @@ describe("AnnotationJobView intro and walkthrough", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    window.localStorage.removeItem(TOUR_SEEN_KEY);
+    welcomeSeenAt = null;
     fetchMock = jest.fn().mockResolvedValue(jsonResponse(jobResponse()));
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
-  it("opens on a labeller's first visit, and Skip is remembered", async () => {
+  const welcomeSeenCalls = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/public/annotation-jobs/tok/welcome-seen"),
+    );
+
+  it("opens on a labeller's first visit, and Skip tells the backend", async () => {
     const user = setupUser();
-    const first = render(<AnnotationJobView token="tok" mode="public" />);
+    render(<AnnotationJobView token="tok" mode="public" />);
     expect(
       await screen.findByRole("dialog", { name: introName }),
     ).toBeInTheDocument();
+    expect(welcomeSeenCalls()).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Skip" }));
     expect(
       screen.queryByRole("dialog", { name: introName }),
     ).not.toBeInTheDocument();
     expect(runTourMock).not.toHaveBeenCalled();
-    first.unmount();
+    expect(welcomeSeenCalls()).toEqual([
+      [
+        "https://backend.example.com/public/annotation-jobs/tok/welcome-seen",
+        expect.objectContaining({ method: "POST" }),
+      ],
+    ]);
+  });
 
+  it("does not open once the backend says the intro was seen", async () => {
+    welcomeSeenAt = SEEN_AT;
+    fetchMock.mockResolvedValue(jsonResponse(jobResponse()));
     render(<AnnotationJobView token="tok" mode="public" />);
     await screen.findByText("Correctness");
     expect(
       screen.queryByRole("dialog", { name: introName }),
     ).not.toBeInTheDocument();
+    expect(welcomeSeenCalls()).toHaveLength(0);
+  });
+
+  it("does not open when this browser saw it before, and tells the backend once", async () => {
+    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+    render(<AnnotationJobView token="tok" mode="public" />);
+    await screen.findByText("Correctness");
+    expect(
+      screen.queryByRole("dialog", { name: introName }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(welcomeSeenCalls()).toHaveLength(1));
+  });
+
+  it("tells the backend when the walkthrough is skipped or finished", async () => {
+    const user = setupUser();
+    render(<AnnotationJobView token="tok" mode="public" />);
+    await user.click(await screen.findByRole("button", { name: "Begin" }));
+    expect(welcomeSeenCalls()).toHaveLength(0);
+    act(() => runTourMock.mock.calls[0][0].onSeen?.());
+    expect(welcomeSeenCalls()).toHaveLength(1);
+  });
+
+  it("reports a failed save of the seen intro and shows nothing", async () => {
+    const reportSpy = jest.mocked(reportError);
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/welcome-seen")
+        ? jsonResponse({}, 500)
+        : jsonResponse(jobResponse()),
+    );
+    const user = setupUser();
+    render(<AnnotationJobView token="tok" mode="public" />);
+    await user.click(await screen.findByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(reportSpy).toHaveBeenCalledTimes(1));
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/welcome-seen")) throw new Error("network down");
+      return jsonResponse(jobResponse());
+    });
+    await user.click(screen.getByRole("button", { name: "How this works" }));
+    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(reportSpy).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("opens the intro when the browser refuses to read its storage", async () => {
+    const getItem = jest
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("blocked");
+      });
+    render(<AnnotationJobView token="tok" mode="public" />);
+    expect(
+      await screen.findByRole("dialog", { name: introName }),
+    ).toBeInTheDocument();
+    getItem.mockRestore();
+  });
+
+  it("never tells the backend from the admin or read-only views", async () => {
+    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+    for (const mode of ["admin", "public-readonly"] as const) {
+      const view = render(<AnnotationJobView token="tok" mode={mode} />);
+      await screen.findByText("Correctness");
+      view.unmount();
+    }
+    expect(welcomeSeenCalls()).toHaveLength(0);
   });
 
   it("does not open for someone only reading the job, or on a finished job", async () => {
@@ -3393,7 +3480,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
   });
 
   it("clears the red marks from an earlier Submit when the walkthrough starts", async () => {
-    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+    welcomeSeenAt = SEEN_AT;
     const user = setupUser();
     render(<AnnotationJobView token="tok" mode="public" />);
     await user.click(
@@ -3410,7 +3497,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
   });
 
   it("marks the comment box for the walkthrough even on a job with no evaluators", async () => {
-    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+    welcomeSeenAt = SEEN_AT;
     fetchMock.mockResolvedValue(jsonResponse(jobResponse({ evaluators: [] })));
     const { container } = render(
       <AnnotationJobView token="tok" mode="public" />,
@@ -3422,7 +3509,7 @@ describe("AnnotationJobView intro and walkthrough", () => {
   });
 
   it("opens from the intro when How this works in the top row is pressed", async () => {
-    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+    welcomeSeenAt = SEEN_AT;
     const user = setupUser();
     render(<AnnotationJobView token="tok" mode="public" />);
     await user.click(
@@ -3466,8 +3553,9 @@ describe("AnnotationJobView intro and walkthrough", () => {
 });
 
 describe("an item that cannot be rated", () => {
-  const introless = () =>
-    window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
+  const introless = () => {
+    welcomeSeenAt = SEEN_AT;
+  };
   const row = (
     item: string,
     evaluator_id: string | null,
@@ -3801,7 +3889,7 @@ describe("AnnotationJobView workspace branding and welcome", () => {
   });
 
   it("shows the workspace's welcome, with its formatting and without the example", async () => {
-    window.localStorage.removeItem(TOUR_SEEN_KEY);
+    welcomeSeenAt = null;
     global.fetch = jest
       .fn()
       .mockResolvedValue(jsonResponse(branded())) as unknown as typeof fetch;
@@ -3838,7 +3926,7 @@ describe("AnnotationJobView workspace branding and welcome", () => {
   });
 
   it("looks as before when the backend sends no branding or welcome", async () => {
-    window.localStorage.removeItem(TOUR_SEEN_KEY);
+    welcomeSeenAt = null;
     global.fetch = jest
       .fn()
       .mockResolvedValue(

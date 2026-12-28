@@ -6,6 +6,12 @@ import { useAuth } from "@/hooks";
 import { DotsIcon } from "@/components/icons";
 import { useDismissOnOutside } from "@/hooks/useDismissOnOutside";
 import { openInPlace } from "@/lib/openInPlace";
+import {
+  isDarkTheme,
+  toggledTheme,
+  useDeviceIsDark,
+  useTheme,
+} from "@/lib/theme";
 
 const ACTION_CLASS =
   "h-8 px-3 rounded-md text-sm font-medium border border-border bg-background text-foreground hover:bg-accent transition-colors cursor-pointer";
@@ -30,26 +36,6 @@ interface PublicPageLayoutProps {
   contentClassName?: string;
 }
 
-type Theme = "light" | "dark" | "device";
-
-function applyTheme(theme: Theme) {
-  const root = document.documentElement;
-  root.classList.remove("light", "dark");
-  if (theme === "device") {
-    root.classList.add(
-      window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-    );
-  } else {
-    root.classList.add(theme);
-  }
-}
-
-function resolvedIsDark(theme: Theme): boolean {
-  if (theme === "dark") return true;
-  if (theme === "light") return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
 export function PublicPageLayout({
   children,
   title,
@@ -59,37 +45,16 @@ export function PublicPageLayout({
 }: PublicPageLayoutProps) {
   const { isAuthenticated, isLoading } = useAuth();
   const [mounted, setMounted] = React.useState(false);
-  const [isDark, setIsDark] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const menuRef = React.useRef<HTMLDivElement>(null);
   useDismissOnOutside(menuOpen, menuRef, () => setMenuOpen(false));
 
-  // On mount: read saved theme (same localStorage key as AppLayout) and apply it
-  React.useEffect(() => {
-    const saved = (localStorage.getItem("theme") as Theme | null) ?? "device";
-    applyTheme(saved);
-    setIsDark(resolvedIsDark(saved));
-    setMounted(true);
+  const [theme, setTheme] = useTheme();
+  const deviceIsDark = useDeviceIsDark();
+  const isDark = isDarkTheme(theme, deviceIsDark);
+  React.useEffect(() => setMounted(true), []);
 
-    // Also track system preference changes while on this page
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onSystemChange = () => {
-      const current = (localStorage.getItem("theme") as Theme | null) ?? "device";
-      if (current === "device") {
-        applyTheme("device");
-        setIsDark(mq.matches);
-      }
-    };
-    mq.addEventListener("change", onSystemChange);
-    return () => mq.removeEventListener("change", onSystemChange);
-  }, []);
-
-  const toggleTheme = () => {
-    const next: Theme = isDark ? "light" : "dark";
-    localStorage.setItem("theme", next);
-    applyTheme(next);
-    setIsDark(!isDark);
-  };
+  const toggleTheme = () => setTheme(toggledTheme(isDark, deviceIsDark));
 
   const themeIcon = isDark ? (
                 /* Sun icon */

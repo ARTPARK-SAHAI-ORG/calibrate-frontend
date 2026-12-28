@@ -16,14 +16,14 @@ import {
   useOrganizations,
 } from "@/hooks";
 import { signOutCompletely } from "@/lib/api";
+import type { Theme } from "@/lib/preferences";
+import { useTheme } from "@/lib/theme";
 // Imported straight from the file, not the ui barrel: the barrel pulls in
 // SlidePanel, which imports back from here.
 import { LoadingState } from "@/components/ui/LoadingState";
 
 // Re-export the hook so existing imports continue to work
 export { useHideFloatingButton } from "@/components/providers/FloatingButtonProvider";
-
-type Theme = "light" | "dark" | "device";
 
 type NavItem = {
   id: string;
@@ -348,7 +348,7 @@ export function AppLayout({
   const [localUser, setLocalUser] = useState<LocalUser | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [talkToUsOpen, setTalkToUsOpen] = useState(false);
-  const [theme, setTheme] = useState<Theme>("device");
+  const [theme, handleThemeChange] = useTheme();
   const [collapsedSections, setCollapsedSections] = useState(
     savedCollapsedSections,
   );
@@ -395,50 +395,6 @@ export function AppLayout({
       setTalkToUsOpen(false);
     }
   }, [floatingButtonHideCount]);
-
-  // Apply theme to document
-  const applyTheme = (newTheme: Theme) => {
-    const root = document.documentElement;
-    root.classList.remove("light", "dark");
-
-    if (newTheme === "device") {
-      // Follow system preference
-      const prefersDark = window.matchMedia(
-        "(prefers-color-scheme: dark)",
-      ).matches;
-      root.classList.add(prefersDark ? "dark" : "light");
-    } else {
-      root.classList.add(newTheme);
-    }
-  };
-
-  // Load theme from localStorage on mount and listen for system changes
-  useEffect(() => {
-    const savedTheme = (localStorage.getItem("theme") as Theme) || "device";
-    setTheme(savedTheme);
-    applyTheme(savedTheme);
-
-    // Listen for system theme changes when in "device" mode
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleSystemThemeChange = () => {
-      if (
-        localStorage.getItem("theme") === "device" ||
-        !localStorage.getItem("theme")
-      ) {
-        applyTheme("device");
-      }
-    };
-
-    mediaQuery.addEventListener("change", handleSystemThemeChange);
-    return () =>
-      mediaQuery.removeEventListener("change", handleSystemThemeChange);
-  }, []);
-
-  const handleThemeChange = (newTheme: Theme) => {
-    setTheme(newTheme);
-    localStorage.setItem("theme", newTheme);
-    applyTheme(newTheme);
-  };
 
   // Close dropdowns when clicking outside
   useEffect(() => {
