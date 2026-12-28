@@ -24,6 +24,7 @@ import {
   uploadAudioToS3,
 } from "./audioZip";
 import type { DatasetItem } from "@/lib/datasets";
+import { audioLengthText } from "@/lib/audioLength";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -287,7 +288,7 @@ export const STTDatasetEditor = forwardRef<STTDatasetEditorHandle, Props>(
         const duration = await getAudioDuration(file);
         if (duration > LIMITS.STT_MAX_AUDIO_DURATION_SECONDS) {
           showLimitToast(
-            `Audio file must be less than ${LIMITS.STT_MAX_AUDIO_DURATION_SECONDS} seconds. This file is ${Math.round(duration)} seconds.`,
+            `Audio file must be at most ${audioLengthText(LIMITS.STT_MAX_AUDIO_DURATION_SECONDS)} long. This file is ${audioLengthText(duration)}.`,
           );
           return;
         }
@@ -448,7 +449,7 @@ export const STTDatasetEditor = forwardRef<STTDatasetEditorHandle, Props>(
             const duration = await getAudioDuration(audioFile);
             if (duration > LIMITS.STT_MAX_AUDIO_DURATION_SECONDS) {
               toast.error(
-                `"${audioFileName}" exceeds ${LIMITS.STT_MAX_AUDIO_DURATION_SECONDS}s.`,
+                `"${audioFileName}" is longer than ${audioLengthText(LIMITS.STT_MAX_AUDIO_DURATION_SECONDS)}.`,
               );
               builtRows.forEach((r) => {
                 if (r.audioUrl) URL.revokeObjectURL(r.audioUrl);

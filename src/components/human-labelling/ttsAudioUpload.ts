@@ -3,6 +3,7 @@ import {
   uploadAudioToS3,
 } from "@/components/evaluations/audioZip";
 import { LIMITS } from "@/constants/limits";
+import { audioLengthText } from "@/lib/audioLength";
 
 /**
  * TTS-labelling audio upload helpers (single-add + bulk ZIP). Audio is never
@@ -27,7 +28,7 @@ export async function validateTtsAudioFile(file: File): Promise<string | null> {
   try {
     const duration = await getAudioDuration(file);
     if (duration > LIMITS.STT_MAX_AUDIO_DURATION_SECONDS) {
-      return `Audio must be under ${LIMITS.STT_MAX_AUDIO_DURATION_SECONDS}s (this file is ${Math.round(duration)}s).`;
+      return `Audio must be at most ${audioLengthText(LIMITS.STT_MAX_AUDIO_DURATION_SECONDS)} long (this file is ${audioLengthText(duration)}).`;
     }
   } catch {
     // Best-effort duration probe; don't block on a failed read.

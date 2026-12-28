@@ -71,7 +71,9 @@ describe("validateTtsAudioFile", () => {
   it("rejects an over-long clip", async () => {
     mockDuration = 9999;
     const msg = await validateTtsAudioFile(audioFile());
-    expect(msg).toMatch(/Audio must be under/);
+    expect(msg).toBe(
+      "Audio must be at most 10 minutes long (this file is 167 minutes).",
+    );
   });
 
   it("passes when the duration probe fails (best-effort)", async () => {

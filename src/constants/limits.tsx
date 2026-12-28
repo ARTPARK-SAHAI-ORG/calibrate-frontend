@@ -4,9 +4,9 @@ import { toast } from "sonner";
 // Contact the Calibrate team to extend these limits
 
 export const LIMITS = {
-  // STT audio file limits
-  STT_MAX_AUDIO_DURATION_SECONDS: 60,
-  STT_MAX_AUDIO_FILE_SIZE_MB: 5,
+  // Audio file limits, the same as the backend accepts
+  STT_MAX_AUDIO_DURATION_SECONDS: 10 * 60,
+  STT_MAX_AUDIO_FILE_SIZE_MB: 25,
 
   // Lifted when the workspace uses its own provider keys
   TTS_MAX_TEXT_LENGTH: 200,
