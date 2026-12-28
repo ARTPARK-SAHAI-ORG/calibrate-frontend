@@ -17,9 +17,6 @@ import { test, expect } from "./fixtures";
 import { workspacePath } from "./helpers";
 import type { Page, Route } from "@playwright/test";
 
-// Disables the first-visit auto-start so the tour runs only when we dispatch it
-// (deterministic regardless of stored "seen" state). Same key the app uses.
-const SEEN_KEY = "calibrate:onboarding:v1:first-eval";
 const START_EVENT = "calibrate:start-tour";
 const AGENT_UUID = "agent-e2e-123";
 // Shaped like a real workspace id, because the app only reads the first part
@@ -284,6 +281,14 @@ async function installFakeBackend(
           { uuid: ORG_UUID, name: "Personal", is_personal: true },
         ]);
       }
+      // The account has seen the tour, so it does NOT auto-start; we dispatch it.
+      if (pathname === "/users/me/preferences") {
+        return json(route, {
+          theme: null,
+          seen_tours: { "first-eval": true },
+          skip_welcome_defaults_question: {},
+        });
+      }
       if (method === "GET" && pathname === "/providers") {
         return json(route, { providers: [] });
       }
@@ -484,7 +489,7 @@ test.describe("Onboarding flagship tour (fully mocked, no backend)", () => {
       },
     ]);
     await page.addInitScript(
-      ([seenKey, orgUuid]) => {
+      (orgUuid) => {
         try {
           localStorage.setItem("access_token", "fake-e2e-token");
           localStorage.setItem(
@@ -492,13 +497,11 @@ test.describe("Onboarding flagship tour (fully mocked, no backend)", () => {
             JSON.stringify({ email: "demo@e2e.local", name: "Demo" }),
           );
           localStorage.setItem("activeOrgUuid", orgUuid);
-          // Mark the tour "seen" so it does NOT auto-start; we dispatch it.
-          localStorage.setItem(seenKey, "completed");
         } catch {
           /* ignore */
         }
       },
-      [SEEN_KEY, ORG_UUID],
+      ORG_UUID,
     );
   });
 

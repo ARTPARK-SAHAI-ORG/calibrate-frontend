@@ -17,31 +17,18 @@ import { Link } from "@/lib/nav";
 import type { LabellingJobKind } from "@/lib/onboarding/tours/labellingJob";
 import { workspacePrimaryColour, workspaceWelcome } from "@/lib/orgs";
 import { parseBackendErrorMessage } from "@/lib/parseBackendError";
+import { getPreferences, updatePreferences } from "@/lib/preferences";
 import { standardWelcome } from "./LabellingJobIntro";
 import { WelcomeSettingsFields } from "./WelcomeSettingsFields";
 
 /** A task's own welcome window. Null means "the same as the workspace". */
 export type TaskWelcomeValues = ReturnType<typeof welcomeToSave>;
 
-/** Where "Do not ask again for this task" is kept in the browser, per task. */
-export const skipQuestionKey = (taskUuid: string) =>
-  `calibrate:skip-welcome-defaults-question:${taskUuid}`;
+const skipsQuestion = (taskUuid: string) =>
+  getPreferences()?.skip_welcome_defaults_question[taskUuid] === true;
 
-function skipsQuestion(taskUuid: string): boolean {
-  try {
-    return localStorage.getItem(skipQuestionKey(taskUuid)) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function rememberSkip(taskUuid: string): void {
-  try {
-    localStorage.setItem(skipQuestionKey(taskUuid), "1");
-  } catch {
-    // Storage turned off: the question is asked again next time.
-  }
-}
+const rememberSkip = (taskUuid: string) =>
+  updatePreferences({ skip_welcome_defaults_question: { [taskUuid]: true } });
 
 const FOLLOW_WORKSPACE: TaskWelcomeValues = {
   welcome_heading: null,

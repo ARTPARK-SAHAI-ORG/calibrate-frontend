@@ -2,14 +2,30 @@ import { render, screen, setupUser, waitFor } from "@/test-utils";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api";
 import type { Organization } from "@/lib/orgs";
+import type { Preferences } from "@/lib/preferences";
 import {
-  skipQuestionKey,
   useTaskWelcomeSettings,
   type TaskWelcomeValues,
 } from "../TaskWelcomeSettings";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("../../../lib/api", () => ({ apiClient: jest.fn() }));
+let mockPrefs: Preferences | null = null;
+const mockUpdatePrefs = jest.fn();
+jest.mock("../../../lib/preferences", () => ({
+  getPreferences: () => mockPrefs,
+  updatePreferences: (patch: Partial<Preferences>) => {
+    mockUpdatePrefs(patch);
+    if (mockPrefs)
+      mockPrefs.skip_welcome_defaults_question = {
+        ...mockPrefs.skip_welcome_defaults_question,
+        ...patch.skip_welcome_defaults_question,
+      };
+  },
+}));
+const skipped = (skip_welcome_defaults_question: Record<string, boolean>) => {
+  mockPrefs = { theme: null, seen_tours: {}, skip_welcome_defaults_question };
+};
 // The rich text editor and the preview are tested on their own; a plain box
 // stands in for the description here.
 jest.mock("../../rich-text/RichText", () => ({
@@ -87,7 +103,7 @@ async function saveNewHeading(onSaved = jest.fn().mockResolvedValue(undefined)) 
 
 beforeEach(() => {
   jest.clearAllMocks();
-  localStorage.clear();
+  skipped({});
   workspace = org();
   api.mockResolvedValue({});
   updateOrganization.mockResolvedValue(workspace);
@@ -170,7 +186,7 @@ it("asks about the workspace when the task differs, and Only this task leaves it
   await user.click(screen.getByRole("button", { name: "Only this task" }));
   expect(screen.queryByRole("dialog", QUESTION)).not.toBeInTheDocument();
   expect(updateOrganization).not.toHaveBeenCalled();
-  expect(localStorage.getItem(skipQuestionKey("task-1"))).toBeNull();
+  expect(mockUpdatePrefs).not.toHaveBeenCalled();
 });
 
 it("closes on Escape", async () => {
@@ -232,7 +248,9 @@ it("remembers Do not ask again for this task and stops asking on it", async () =
   await screen.findByRole("dialog", QUESTION);
   await user.click(screen.getByLabelText("Do not ask again for this task"));
   await user.click(screen.getByRole("button", { name: "Only this task" }));
-  expect(localStorage.getItem(skipQuestionKey("task-1"))).toBe("1");
+  expect(mockUpdatePrefs).toHaveBeenCalledWith({
+    skip_welcome_defaults_question: { "task-1": true },
+  });
 
   await user.type(heading(), " again");
   await user.click(saveButton());
@@ -240,23 +258,14 @@ it("remembers Do not ask again for this task and stops asking on it", async () =
   expect(screen.queryByRole("dialog", QUESTION)).not.toBeInTheDocument();
 });
 
-it("still asks when the browser refuses to store the choice", async () => {
-  jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  const { user } = await saveNewHeading();
-  await screen.findByRole("dialog", QUESTION);
-  await user.click(screen.getByLabelText("Do not ask again for this task"));
-  await user.click(screen.getByRole("button", { name: "Only this task" }));
-  expect(screen.queryByRole("dialog", QUESTION)).not.toBeInTheDocument();
-  jest.restoreAllMocks();
+it("still asks while the preferences have not loaded", async () => {
+  mockPrefs = null;
+  await saveNewHeading();
+  expect(await screen.findByRole("dialog", QUESTION)).toBeInTheDocument();
 });
 
 it("still asks on a task that has not been told to stop asking", async () => {
-  localStorage.setItem(skipQuestionKey("task-2"), "1");
+  skipped({ "task-2": true });
   await saveNewHeading();
   expect(await screen.findByRole("dialog", QUESTION)).toBeInTheDocument();
 });

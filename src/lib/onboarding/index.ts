@@ -7,13 +7,7 @@
  */
 
 export { runTour, stopTour, isTourActive, type Tour, type TourStep } from "./engine";
-export {
-  hasSeenTour,
-  getTourStatus,
-  markTourSeen,
-  clearTourSeen,
-  ONBOARDING_VERSION,
-} from "./state";
+export { hasSeenTour, markTourSeen } from "./state";
 export {
   buildFirstEvalTour,
   resolveEvaluatorPlan,
