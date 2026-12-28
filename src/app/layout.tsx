@@ -39,7 +39,7 @@ export const metadata: Metadata = {
   ...pageMetadata({
     path: "/",
     title: "Calibrate",
-    description: "Open-source tool to operationalise AI evals within non-profits",
+    description: "Open-source tool to operationalise AI evals in non-profits",
   }),
   // Names the site once, so every page below can write a canonical link or a
   // preview image as a short path and still emit a full address. Without it

@@ -54,7 +54,7 @@ export const SHARE_IMAGE_HEIGHT = 630;
 
 /** What the fallback picture says, for a reader who cannot see it. */
 export const SHARE_IMAGE_ALT =
-  "Calibrate. Operationalise AI evals within non-profits.";
+  "Calibrate. Operationalise AI evals in non-profits.";
 
 /**
  * One picture for the preview box, with its size written out.
