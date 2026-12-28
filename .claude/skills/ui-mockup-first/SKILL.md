@@ -31,7 +31,6 @@ wrong thing. For every screen the change touches:
   near a new one and pick a colour none of them uses.
 - Add no look of your own. Every colour, weight and line on a new piece comes from a component that already draws the same kind of thing; if you cannot name that component, leave the extra look out.
   - Never underline text, links included. A link inside a blue note is bold blue text with no line under it.
-  - Never give text a look by what kind of text it is (a grey first line and dark bullet points, say) when the person writing that text has no way to choose it. Text someone types into an editor gets one look; only the editor's own buttons (bold, italic, lists) change it.
 - Follow `.cursor/rules/design.md` and the "Writing UI copy" rules in
   `CLAUDE.md` for every word on screen.
 
