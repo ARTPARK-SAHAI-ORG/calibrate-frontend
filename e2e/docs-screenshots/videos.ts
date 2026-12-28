@@ -413,9 +413,10 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.say("Click Apply", 900);
         await r.click(button(g, /^Apply/), 2200);
         await r.say("The list shows only the traces that match", 2400);
+        await r.say("To show every trace again, click Clear all filters, then Apply", 1800);
         await r.click(button(g, "Filter traces"), 1000);
         await r.click(button(g, "Clear all filters"), 1200);
-        await close(r);
+        await r.click(button(g, /^Apply/), 2000);
         await r.say("Click the sort button to change the order", 1500);
         await r.click(g.getByRole("button", { name: "Sort traces", exact: true }), 1200);
         await r.say("Pick an evaluator and click Low to high or High to low", 1800);

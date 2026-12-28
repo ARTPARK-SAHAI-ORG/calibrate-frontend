@@ -1,0 +1,3 @@
+name,description,conversation_history,agent_response
+Fractions: homework photo,The student sends a photo of their homework,"[{""role"": ""user"", ""content"": ""I got this one wrong. Can you check?"", ""file"": ""homework.jpg""}]",You added the top numbers and the bottom numbers. Both fractions need the same bottom number first. What number can 4 and 8 both go into?
+Fractions: voice question,The student asks with a voice note,"[{""role"": ""user"", ""content"": ""How do I add 3/4 and 1/8?"", ""file"": ""question.mp3""}]",First make the bottom numbers the same. What number can 4 and 8 both go into?
