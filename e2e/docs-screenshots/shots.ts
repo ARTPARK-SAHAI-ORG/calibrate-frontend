@@ -59,7 +59,8 @@ async function openNewTest(page: Page, type: "next-reply" | "tool-invocation") {
 
 async function openAddEvaluator(page: Page) {
   await click("Create evaluator")(page);
-  await page.getByRole("button", { name: /^Conversation/ }).click();
+  await page.getByRole("button", { name: /^Conversation/ }).first().click();
+  await page.getByRole("button", { name: /^A single reply/ }).click();
   await click("Continue")(page);
   // The form fills in a default prompt and judge model a moment after it
   // opens, over anything typed before then.
@@ -468,6 +469,15 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       waitFor: button("Remove"),
     },
     {
+      // A workspace Arjun owns, so Priya's own row shows Leave.
+      file: "workspace-settings-members-leave",
+      path: "/workspace/members",
+      action: async (page) => {
+        await page.goto(`/${s.memberWorkspaceId}/workspace/members`);
+      },
+      waitFor: button("Leave"),
+    },
+    {
       file: "workspace-settings-invite-email",
       path: "/workspace/members",
       action: async (page) => {
@@ -702,7 +712,7 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           .getByPlaceholder("e.g. Gives the correct vaccination schedule")
           .fill(d.evaluators[0].reply_name);
       },
-      waitFor: text("Set the labels shown for Yes/No across the task"),
+      waitFor: (page) => page.getByText(/^Set the labels shown for Yes\/No across the task/).first(),
     },
     {
       file: "evaluators-review-type-rating",
@@ -755,6 +765,10 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: "/agent-evaluators",
       action: async (page) => {
         await openAddEvaluator(page);
+        // The form fills in a name, so clear it to show the message.
+        await page
+          .getByPlaceholder("e.g. Gives the correct vaccination schedule")
+          .fill("");
         await page
           .getByPlaceholder(/Use \{\{variable\}\} to mark values/)
           .fill("");

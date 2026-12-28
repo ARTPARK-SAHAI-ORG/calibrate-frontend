@@ -6,12 +6,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "../fixtures";
+import { CANONICAL_HOST } from "../../src/lib/site";
 import { api, loadDemo, seed } from "./seed";
 import { shots } from "./shots";
 
 const OUT = process.env.DOCS_SCREENSHOTS_OUT;
 
-test("docs screenshots", async ({ page, browser, request }) => {
+test("docs screenshots", async ({ page, browser, request, baseURL }) => {
   if (!OUT) throw new Error("Set DOCS_SCREENSHOTS_OUT to the folder the PNGs go in.");
   test.setTimeout(20 * 60_000);
   fs.mkdirSync(OUT, { recursive: true });
@@ -36,6 +37,7 @@ test("docs screenshots", async ({ page, browser, request }) => {
     };
   });
 
+  const apiOrigin = new URL(process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000").origin;
   // Every shot is tried, so one run names all the broken ones.
   const failed: string[] = [];
   const call = <T>(urlPath: string, body?: unknown, method?: string) =>
@@ -52,6 +54,8 @@ test("docs screenshots", async ({ page, browser, request }) => {
       await p.mouse.move(720, 899);
       // The dev server's own badge is not part of the app.
       await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      // Show the app's public addresses in place of this machine's.
+      await p.evaluate(swapLocalAddresses, [new URL(baseURL!).origin, apiOrigin, CANONICAL_HOST]);
       await p.screenshot({ path: path.join(OUT, `${shot.file}.png`), animations: "disabled" });
     } catch (err) {
       failed.push(`${shot.file}: ${String(err).split("\n")[0]}`);
@@ -64,3 +68,16 @@ test("docs screenshots", async ({ page, browser, request }) => {
   }
   expect(failed, "these shots did not show what they wait for").toEqual([]);
 });
+
+/** Swaps this machine's addresses for the app's public ones in text and boxes. */
+function swapLocalAddresses([appOrigin, apiOrigin, publicHost]: string[]) {
+  const swap = (s: string) =>
+    s.split(appOrigin).join(`https://${publicHost}`).split(apiOrigin).join(`https://api.${publicHost}`);
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.nodeValue?.includes("localhost")) n.nodeValue = swap(n.nodeValue);
+  }
+  document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((el) => {
+    if (el.value.includes("localhost")) el.value = swap(el.value);
+  });
+}

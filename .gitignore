@@ -58,3 +58,5 @@ e2e/.auth/
 
 # docs videos made by npm run docs:videos
 /docs-videos/
+/docs-quickstart-shots/
+/docs-shots/

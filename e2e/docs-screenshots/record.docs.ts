@@ -3,6 +3,9 @@
 // data as the screenshots (seed.ts), then writes one MP4 per video and a
 // manifest.json to DOCS_VIDEOS_OUT. Needs ffmpeg.
 //
+// Pictures a video takes on its way (the Quickstart's) go to
+// DOCS_VIDEO_SHOTS_OUT, docs-quickstart-shots by default.
+//
 // Run with npm run docs:videos. DOCS_VIDEOS_ONLY=<file>,<file> records only
 // those videos; DOCS_VIDEOS_SEEDED=<file.json> keeps the example data's ids in
 // that file so a second run against the same backend skips seeding.
@@ -17,6 +20,8 @@ import { api, loadDemo, seed, type Seeded } from "./seed";
 import { videos, type Recorder } from "./videos";
 
 const OUT = process.env.DOCS_VIDEOS_OUT;
+/** Where the pictures a video takes on its way go. */
+const SHOTS_OUT = path.resolve(process.env.DOCS_VIDEO_SHOTS_OUT ?? "docs-quickstart-shots");
 const ONLY = process.env.DOCS_VIDEOS_ONLY?.split(",").filter(Boolean);
 const SEEDED = process.env.DOCS_VIDEOS_SEEDED;
 /** Pages that are not inside a workspace. */
@@ -216,6 +221,19 @@ test("docs videos", async ({ page, browser, request, baseURL }) => {
         await p.waitForTimeout(ms);
       },
       wait: (ms) => p.waitForTimeout(ms),
+      async shot(file) {
+        const hide = (v: string) =>
+          p.evaluate((v) => {
+            for (const id of ["rec-caption", "rec-pointer"]) {
+              const el = document.getElementById(id);
+              if (el) el.style.visibility = v;
+            }
+          }, v);
+        await hide("hidden");
+        fs.mkdirSync(SHOTS_OUT, { recursive: true });
+        await p.screenshot({ path: path.join(SHOTS_OUT, `${file}.png`), animations: "disabled" });
+        await hide("visible");
+      },
     };
     try {
       await v.run(rec);
