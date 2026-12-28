@@ -111,11 +111,11 @@ describe("WorkspaceSwitcher", () => {
         screen.getByRole("link", { name: "Your workspace" }),
       ).toHaveAttribute(
         "href",
-        `/${PERSONAL}/workspace-settings?tab=members`,
+        `/${PERSONAL}/workspace/members`,
       );
       expect(screen.getByRole("link", { name: "API keys" })).toHaveAttribute(
         "href",
-        `/${PERSONAL}/workspace-settings?tab=api-keys`,
+        `/${PERSONAL}/workspace/api-keys`,
       );
     });
 
@@ -158,14 +158,14 @@ describe("WorkspaceSwitcher", () => {
 
     it("stays on Your workspace when switching from there", async () => {
       const user = setupUser();
-      setLocation("/workspace-settings");
+      setLocation("/workspace/api-keys");
       render(<WorkspaceSwitcher collapsed={false} />);
 
       await user.click(screen.getByRole("button", { name: /Personal/ }));
       await user.click(screen.getByRole("button", { name: /Acme Health/ }));
 
       expect(setActiveUuidMock).toHaveBeenCalledWith(ACME);
-      expect(pushMock).toHaveBeenCalledWith(`/${ACME}/workspace-settings`);
+      expect(pushMock).toHaveBeenCalledWith(`/${ACME}/workspace`);
     });
 
     it("just closes the dropdown when the active workspace is re-selected", async () => {

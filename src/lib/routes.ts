@@ -128,6 +128,32 @@ export function withWorkspace(path: string, org: string | null): string {
  */
 export function landingPathAfterSwitch(path: string): string {
   const section = path.split("/")[1] ?? "";
-  if (section === "workspace-settings") return "/workspace-settings";
+  if (section === "workspace") return "/workspace";
   return SECTION_LIST_PAGES.has(section) ? `/${section}` : HOME_PATH;
+}
+
+/** The old `?tab=` names of the workspace page, and the tab path each became. */
+const OLD_WORKSPACE_TABS: Record<string, string> = {
+  members: "/members",
+  "api-keys": "/api-keys",
+  "provider-keys": "/byok",
+  general: "/settings",
+};
+
+/**
+ * Where an old link to the workspace page now goes, or null when `pathname` is
+ * not one. `/workspace-settings?tab=general` became `/workspace/settings`, with
+ * or without a workspace in front, keeping every other part of the query.
+ */
+export function workspaceSettingsForward(
+  pathname: string,
+  search: string,
+): string | null {
+  const { org, path } = splitWorkspace(pathname);
+  if (path !== "/workspace-settings") return null;
+  const params = new URLSearchParams(search);
+  const tab = OLD_WORKSPACE_TABS[params.get("tab") ?? ""] ?? "";
+  params.delete("tab");
+  const query = params.toString();
+  return withWorkspace(`/workspace${tab}`, org) + (query ? `?${query}` : "");
 }

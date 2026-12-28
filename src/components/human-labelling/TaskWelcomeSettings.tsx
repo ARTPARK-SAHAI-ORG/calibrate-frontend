@@ -158,7 +158,7 @@ export function useTaskWelcomeSettings({
           The logo and primary colour can only be changed on the Settings tab
           of{" "}
           <Link
-            href="/workspace-settings?tab=general"
+            href="/workspace/settings"
             className="font-semibold text-blue-700 dark:text-blue-400 no-underline hover:underline"
           >
             Your workspace

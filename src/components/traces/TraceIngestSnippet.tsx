@@ -97,7 +97,7 @@ export function TraceIngestSnippet({
               </span>{" "}
               with an API key for your workspace from the{" "}
               <Link
-                href="/workspace-settings?tab=api-keys"
+                href="/workspace/api-keys"
                 className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground/60 transition-colors"
               >
                 API keys

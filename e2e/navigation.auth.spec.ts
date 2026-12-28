@@ -22,7 +22,7 @@ const PAGES: ReadonlyArray<{ path: string; heading: string }> = [
   { path: "/tests", heading: "LLM Tests" },
   { path: "/simulations", heading: "Simulations" },
   { path: "/human-alignment", heading: "Human alignment" },
-  { path: "/workspace-settings", heading: "Your workspace" },
+  { path: "/workspace", heading: "Your workspace" },
 ];
 
 test.describe("Authenticated navigation (real backend)", () => {
@@ -75,7 +75,7 @@ test.describe("Authenticated navigation (real backend)", () => {
     await trigger.click();
 
     // The dropdown lists the workspaces and the create/settings affordances.
-    // (Navigating into /workspace-settings itself is covered by the settings
+    // (Navigating into /workspace itself is covered by the settings
     // specs and the direct visits above.)
     await expect(page.getByText("Workspaces")).toBeVisible({ timeout: 15000 });
     await expect(

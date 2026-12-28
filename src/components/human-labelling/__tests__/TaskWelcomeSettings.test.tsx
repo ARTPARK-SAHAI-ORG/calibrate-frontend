@@ -116,7 +116,7 @@ it("opens on the workspace's values when the task has none", () => {
   expect(screen.getByText("Welcome window")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Your workspace" })).toHaveAttribute(
     "href",
-    "/workspace-settings?tab=general",
+    "/workspace/settings",
   );
 });
 

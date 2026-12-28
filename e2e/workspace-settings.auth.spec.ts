@@ -1,4 +1,4 @@
-// Backend-backed workspace-settings flows: rename the workspace (Settings tab),
+// Backend-backed Your workspace (/workspace) flows: rename the workspace (Settings tab),
 // create + revoke an API key (API keys tab), and create a new workspace via the
 // sidebar switcher. Exercises useOrganizations, useWorkspaceApiKeys,
 // CreateApiKeyDialog, CreateWorkspaceDialog, and the settings tab layout. Run
@@ -26,8 +26,8 @@ test.describe("Your workspace (authenticated, real backend)", () => {
   test("the API keys entry in the sidebar menu switches the tab from Members", async ({
     page,
   }) => {
-    // Opening API keys while already on this page changes only the part of the
-    // address after the "?", which leaves the page itself on screen. The page
+    // Opening API keys while already on this page changes only the tab part of
+    // the address, which leaves the page itself on screen. The page
     // has to notice that and switch tab; a check that fails if it only ever
     // reads the address when it first opens.
     await openWorkspaceSettings(page, "Members");
@@ -38,7 +38,7 @@ test.describe("Your workspace (authenticated, real backend)", () => {
     await page.locator('button[aria-haspopup="menu"]').first().click();
     await page.getByRole("link", { name: "API keys", exact: true }).click();
 
-    await expect(page).toHaveURL(/tab=api-keys/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/workspace\/api-keys/, { timeout: 15000 });
     await expect(
       page.getByRole("button", { name: "Create key" }).first(),
     ).toBeVisible({ timeout: 15000 });
