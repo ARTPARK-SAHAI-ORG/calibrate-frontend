@@ -188,7 +188,9 @@ describe("PublicPageLayout", () => {
     expect(screen.getByLabelText("Switch to light mode")).toBeInTheDocument();
   });
 
-  it("toggles from dark back to light on a second click", async () => {
+  // The device shows light, so going back to light means following the
+  // device again rather than pinning light.
+  it("toggles from dark back to the device's light", async () => {
     const user = setupUser();
     localStorage.setItem("theme", "dark");
     render(
@@ -199,7 +201,7 @@ describe("PublicPageLayout", () => {
     const toggle = await screen.findByLabelText("Switch to light mode");
     await user.click(toggle);
 
-    expect(localStorage.getItem("theme")).toBe("light");
+    expect(localStorage.getItem("theme")).toBe("device");
     expect(document.documentElement.classList.contains("light")).toBe(true);
     expect(screen.getByLabelText("Switch to dark mode")).toBeInTheDocument();
   });

@@ -1,61 +1,41 @@
-import {
-  clearTourSeen,
-  getTourStatus,
-  hasSeenTour,
-  markTourSeen,
-  ONBOARDING_VERSION,
-} from "../state";
+import type { Preferences } from "@/lib/preferences";
 
-const key = (tourId: string) =>
-  `calibrate:onboarding:${ONBOARDING_VERSION}:${tourId}`;
+let mockPrefs: Preferences | null = null;
+const mockUpdate = jest.fn();
+jest.mock("../../preferences", () => ({
+  getPreferences: () => mockPrefs,
+  updatePreferences: (patch: unknown) => mockUpdate(patch),
+}));
+
+import { hasSeenTour, markTourSeen } from "../state";
+
+const prefs = (seen_tours: Record<string, boolean>): Preferences => ({
+  theme: null,
+  seen_tours,
+  skip_welcome_defaults_question: {},
+});
 
 describe("onboarding state", () => {
   beforeEach(() => {
-    localStorage.clear();
+    mockPrefs = null;
+    mockUpdate.mockClear();
   });
 
-  it("reports unseen until marked completed or skipped", () => {
+  it("reports unseen while the preferences have not loaded", () => {
     expect(hasSeenTour("first-eval")).toBe(false);
-    expect(getTourStatus("first-eval")).toBeNull();
+  });
 
-    markTourSeen("first-eval", "completed");
+  it("reports seen only for a tour the account marks true", () => {
+    mockPrefs = prefs({ "first-eval": true, other: false });
     expect(hasSeenTour("first-eval")).toBe(true);
-    expect(getTourStatus("first-eval")).toBe("completed");
+    expect(hasSeenTour("other")).toBe(false);
+    expect(hasSeenTour("missing")).toBe(false);
   });
 
-  it("records skipped status and can be cleared for replay", () => {
-    markTourSeen("first-eval", "skipped");
-    expect(getTourStatus("first-eval")).toBe("skipped");
-
-    clearTourSeen("first-eval");
-    expect(hasSeenTour("first-eval")).toBe(false);
-    expect(localStorage.getItem(key("first-eval"))).toBeNull();
-  });
-
-  it("ignores corrupt stored values", () => {
-    localStorage.setItem(key("first-eval"), "garbage");
-    expect(hasSeenTour("first-eval")).toBe(true);
-    expect(getTourStatus("first-eval")).toBeNull();
-  });
-
-  it("tolerates disabled storage without throwing", () => {
-    const getItem = jest
-      .spyOn(Storage.prototype, "getItem")
-      .mockImplementation(() => {
-        throw new Error("blocked");
-      });
-    const setItem = jest
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("blocked");
-      });
-
-    expect(hasSeenTour("first-eval")).toBe(false);
-    markTourSeen("first-eval", "completed");
-    expect(hasSeenTour("first-eval")).toBe(false);
-    clearTourSeen("first-eval");
-
-    getItem.mockRestore();
-    setItem.mockRestore();
+  it("marks a tour seen on the account", () => {
+    markTourSeen("first-eval");
+    expect(mockUpdate).toHaveBeenCalledWith({
+      seen_tours: { "first-eval": true },
+    });
   });
 });

@@ -1,10 +1,42 @@
 import { render, act } from "@/test-utils";
 import {
   hasSeenTour,
-  markTourSeen,
   TOUR_IDS,
   TOUR_REQUEST_EVENT,
 } from "../../lib/onboarding";
+import type { Preferences } from "../../lib/preferences";
+
+// A small stand-in for the account's preferences that re-renders on change.
+let mockPrefs: Preferences | null = null;
+const mockListeners = new Set<() => void>();
+const setPrefs = (p: Preferences | null) => {
+  mockPrefs = p;
+  mockListeners.forEach((l) => l());
+};
+const loaded = (seen_tours: Record<string, boolean> = {}) =>
+  setPrefs({ theme: null, seen_tours, skip_welcome_defaults_question: {} });
+
+jest.mock("../../lib/preferences", () => {
+  const { useSyncExternalStore } = jest.requireActual("react");
+  return {
+    getPreferences: () => mockPrefs,
+    updatePreferences: (patch: Partial<Preferences>) => {
+      if (mockPrefs)
+        setPrefs({
+          ...mockPrefs,
+          seen_tours: { ...mockPrefs.seen_tours, ...patch.seen_tours },
+        });
+    },
+    usePreferences: () =>
+      useSyncExternalStore(
+        (cb: () => void) => {
+          mockListeners.add(cb);
+          return () => mockListeners.delete(cb);
+        },
+        () => mockPrefs,
+      ),
+  };
+});
 
 const mockRunTour = jest.fn().mockResolvedValue(undefined);
 const mockIsTourActive = jest.fn().mockReturnValue(false);
@@ -55,6 +87,7 @@ describe("OnboardingTour", () => {
     // A token so the tour's pre-start token wait resolves immediately (the plan
     // lookup itself is mocked).
     localStorage.setItem("access_token", "test-token");
+    loaded();
     jest.clearAllMocks();
     mockUsePathname.mockReturnValue("/agents");
     mockIsTourActive.mockReturnValue(false);
@@ -89,8 +122,25 @@ describe("OnboardingTour", () => {
     expect(hasSeenTour(TOUR_IDS.firstEval)).toBe(true);
   });
 
+  it("waits for the preferences before auto-starting", async () => {
+    setPrefs(null);
+    render(<OnboardingTour />);
+    await act(async () => {
+      jest.advanceTimersByTime(700);
+    });
+    expect(mockRunTour).not.toHaveBeenCalled();
+
+    await act(async () => {
+      loaded({ [TOUR_IDS.firstEval]: false });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(700);
+    });
+    expect(mockRunTour).toHaveBeenCalledTimes(1);
+  });
+
   it("does not auto-start when the tour was already seen", async () => {
-    markTourSeen(TOUR_IDS.firstEval, "completed");
+    loaded({ [TOUR_IDS.firstEval]: true });
     render(<OnboardingTour />);
 
     await act(async () => {
@@ -124,7 +174,7 @@ describe("OnboardingTour", () => {
   });
 
   it("replays on explicit request even when already seen, without un-seeing it", async () => {
-    markTourSeen(TOUR_IDS.firstEval, "completed");
+    loaded({ [TOUR_IDS.firstEval]: true });
     render(<OnboardingTour />);
 
     await act(async () => {
@@ -174,7 +224,7 @@ describe("OnboardingTour", () => {
   it("still starts (with the fallback plan) when the token never hydrates", async () => {
     // No token: the pre-start token wait loops to its cap, then proceeds.
     localStorage.removeItem("access_token");
-    markTourSeen(TOUR_IDS.firstEval, "skipped");
+    loaded({ [TOUR_IDS.firstEval]: true });
     render(<OnboardingTour />);
 
     await act(async () => {

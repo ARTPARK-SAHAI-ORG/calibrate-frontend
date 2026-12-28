@@ -54,13 +54,23 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
 };
 
+const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add(d?"dark":"light")}catch(e){}`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // The script sets a class on this tag before React loads, so React must
+    // not complain that the tag differs from what the server sent.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Puts the saved light or dark colours on before the page is drawn,
+            so a dark page never opens white first. `src/lib/theme.ts` takes
+            over once the page has loaded. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body
         className={`${geistMono.variable} ${dmSans.variable} antialiased`}
       >

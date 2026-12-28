@@ -7,6 +7,7 @@ import {
 } from "@/lib/orgs";
 import { clearOrgsCache } from "@/hooks/useOrganizations";
 import { SESSION_EXPIRED_MESSAGE } from "@/lib/sessionExpired";
+import { clearPreferences } from "@/lib/preferences";
 
 type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
@@ -92,6 +93,7 @@ export async function signOutCompletely(callbackUrl: string): Promise<void> {
   clearActiveOrgUuid();
   // Clear in-memory caches that are scoped to the signed-in user.
   clearOrgsCache();
+  clearPreferences();
   document.cookie = "access_token=; path=/; max-age=0; SameSite=Lax";
   await signOut({ callbackUrl });
 }

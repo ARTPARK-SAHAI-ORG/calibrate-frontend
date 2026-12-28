@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import { publicFetch } from "@/lib/publicFetch";
+import { reportError } from "@/lib/reportError";
 import { evaluatorFitsItem } from "@/lib/labellingItem";
 import { EvaluatorVerdictCard } from "@/components/EvaluatorVerdictCard";
 import { Tooltip } from "@/components/Tooltip";
@@ -36,7 +37,6 @@ import {
 import { LabellingJobIntro } from "./LabellingJobIntro";
 import { BRAND_FILL, brandStyle } from "@/lib/branding";
 import { isTourActive, runTour, stopTour } from "@/lib/onboarding/engine";
-import { hasSeenTour, markTourSeen } from "@/lib/onboarding/state";
 import {
   buildLabellingJobTour,
   labellingJobTourId,
@@ -115,6 +115,8 @@ type Job = {
   comments_enabled?: boolean;
   /** False shows rating options by name alone. Absent means true. */
   show_rating_scores?: boolean;
+  /** When the labeller first skipped or finished the intro. */
+  welcome_seen_at?: string | null;
 };
 
 type Annotator = { uuid: string; name: string };
@@ -1330,16 +1332,47 @@ function AnnotateView({
     onJumpTo(target);
   };
 
-  // A labeller's first visit to each job opens on the intro. It is remembered in
-  // the browser for that job once skipped or finished, and How this works in the
-  // top row opens it again.
+  // A labeller's first visit to each job opens on the intro. The backend
+  // remembers it on the job once skipped or finished, and How this works in the
+  // top row opens it again. A seen flag this browser stored before that still
+  // counts, and is sent to the backend once.
+  const [legacySeen] = useState(() => {
+    try {
+      return (
+        localStorage.getItem(
+          `calibrate:onboarding:v1:${labellingJobTourId(data.job.uuid)}`,
+        ) !== null
+      );
+    } catch {
+      return false;
+    }
+  });
+  const markWelcomeSeen = () => {
+    if (isAdmin) return;
+    publicFetch(
+      `/public/annotation-jobs/${encodeURIComponent(token)}/welcome-seen`,
+      { method: "POST" },
+    )
+      .then((r) => {
+        if (!r.ok) reportError("Saving the labelling intro as seen failed", r);
+      })
+      .catch((e) =>
+        reportError("Saving the labelling intro as seen failed", e),
+      );
+  };
   const [introOpen, setIntroOpen] = useState(
     () =>
       !isAdmin &&
       data.items.length > 0 &&
       data.job.status !== "completed" &&
-      !hasSeenTour(labellingJobTourId(data.job.uuid)),
+      !data.job.welcome_seen_at &&
+      !legacySeen,
   );
+  useEffect(() => {
+    if (legacySeen && !data.job.welcome_seen_at) markWelcomeSeen();
+    // Once, on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => stopTour, []);
   // The question the walkthrough is showing as answered, to reveal its reason
   // box. It is only drawn that way: nothing goes into the answers.
@@ -1348,7 +1381,7 @@ function AnnotateView({
   );
   const skipIntro = () => {
     setIntroOpen(false);
-    markTourSeen(labellingJobTourId(data.job.uuid), "skipped");
+    markWelcomeSeen();
   };
   const startTutorial = () => {
     setIntroOpen(false);
@@ -1360,6 +1393,7 @@ function AnnotateView({
     void runTour(
       buildLabellingJobTour({
         jobUuid: data.job.uuid,
+        onSeen: markWelcomeSeen,
         onPhone: isPhone,
         hasItemList: items.length > 1,
         onShowQuestions: () => setQuestionsUp(true),

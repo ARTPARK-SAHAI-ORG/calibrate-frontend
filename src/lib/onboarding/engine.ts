@@ -14,7 +14,7 @@
 import { driver, type Driver } from "driver.js";
 import { reportError } from "@/lib/reportError";
 import { isVisible, waitForElement } from "./dom";
-import { markTourSeen, type TourSeenStatus } from "./state";
+import { markTourSeen } from "./state";
 
 export type TourStep = {
   /** CSS selector for the element to spotlight (usually a `[data-tour="…"]`). */
@@ -60,6 +60,8 @@ export type Tour = {
   showStepCount?: boolean;
   /** Offer a Back button from the second card on. */
   allowBack?: boolean;
+  /** Records the tour as seen in place of the account's seen flag. */
+  onSeen?: () => void;
 };
 
 type ActiveTour = {
@@ -208,7 +210,7 @@ export async function runTour(tour: Tour): Promise<void> {
           skip.textContent = "Skip tour";
           skip.addEventListener("click", (e) => {
             e.preventDefault();
-            finish("skipped");
+            finish();
           });
           nav.insertBefore(skip, nav.firstChild);
         }
@@ -231,7 +233,7 @@ async function showStep(): Promise<void> {
   const { tour, index, driverObj } = active;
   const step = tour.steps[index];
   if (!step) {
-    finish("completed");
+    finish();
     return;
   }
 
@@ -284,7 +286,7 @@ async function showStep(): Promise<void> {
       void goBack();
     },
     onCloseClick: () => {
-      finish("skipped");
+      finish();
     },
   };
 
@@ -378,7 +380,7 @@ async function advance(): Promise<void> {
 
   const isLast = active.index === active.tour.steps.length - 1;
   if (isLast) {
-    finish("completed");
+    finish();
     return;
   }
 
@@ -386,18 +388,19 @@ async function advance(): Promise<void> {
   await showStep();
 }
 
-function finish(status: TourSeenStatus): void {
+function finish(): void {
   if (!active) return;
   clearAnchorWatch();
   leaveStep();
   const { tour, driverObj } = active;
   active.ending = true;
   active = null;
-  markTourSeen(tour.id, status);
+  if (tour.onSeen) tour.onSeen();
+  else markTourSeen(tour.id);
   driverObj.destroy();
 }
 
 /** Programmatically end the active tour (e.g. on sign-out). */
 export function stopTour(): void {
-  if (active) finish("skipped");
+  if (active) finish();
 }

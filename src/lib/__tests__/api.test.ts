@@ -11,9 +11,12 @@ jest.mock("../../hooks/useOrganizations", () => ({
   clearOrgsCache: jest.fn(),
 }));
 
+jest.mock("../preferences", () => ({ clearPreferences: jest.fn() }));
+
 import { signOut } from "next-auth/react";
 import { ACTIVE_ORG_UUID_KEY, getActiveOrgUuid } from "@/lib/orgs";
 import { clearOrgsCache } from "@/hooks/useOrganizations";
+import { clearPreferences } from "@/lib/preferences";
 import {
   getBackendUrl,
   unwrapList,
@@ -197,6 +200,7 @@ describe("apiClient", () => {
     expect(window.localStorage.getItem("user")).toBeNull();
     expect(window.localStorage.getItem(ACTIVE_ORG_UUID_KEY)).toBeNull();
     expect(clearOrgsCache).toHaveBeenCalled();
+    expect(clearPreferences).toHaveBeenCalled();
     expect(signOut).toHaveBeenCalled();
   });
 

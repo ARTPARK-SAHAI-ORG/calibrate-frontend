@@ -17,6 +17,8 @@ jest.mock("../dom", () => ({
   isVisible: jest.requireActual("../dom").isVisible,
 }));
 
+jest.mock("../state", () => ({ markTourSeen: jest.fn() }));
+
 jest.mock("driver.js", () => ({
   driver: jest.fn((config: typeof capturedDriverConfig) => {
     capturedDriverConfig = config;
@@ -26,7 +28,7 @@ jest.mock("driver.js", () => ({
 
 import { reportError } from "../../reportError";
 import { waitForElement } from "../dom";
-import { getTourStatus } from "../state";
+import { markTourSeen } from "../state";
 import { isTourActive, runTour, stopTour } from "../engine";
 
 describe("onboarding engine", () => {
@@ -58,7 +60,7 @@ describe("onboarding engine", () => {
     const lastPopover = mockHighlight.mock.calls.at(-1)?.[0].popover;
     await lastPopover.onNextClick();
 
-    expect(getTourStatus("demo")).toBe("completed");
+    expect(markTourSeen).toHaveBeenCalledWith("demo");
     expect(isTourActive()).toBe(false);
     expect(mockDestroy).toHaveBeenCalled();
   });
@@ -71,14 +73,31 @@ describe("onboarding engine", () => {
 
     const popover = mockHighlight.mock.calls[0][0].popover;
     popover.onCloseClick();
-    expect(getTourStatus("demo")).toBe("skipped");
+    expect(markTourSeen).toHaveBeenCalledWith("demo");
 
     await runTour({
       id: "demo-2",
       steps: [{ title: "Again", description: "Step" }],
     });
     stopTour();
-    expect(getTourStatus("demo-2")).toBe("skipped");
+    expect(markTourSeen).toHaveBeenCalledWith("demo-2");
+  });
+
+  it("records the tour through onSeen in place of the seen flag", async () => {
+    const onSeen = jest.fn();
+    await runTour({
+      id: "own",
+      onSeen,
+      steps: [{ title: "One", description: "Only" }],
+    });
+    mockHighlight.mock.calls[0][0].popover.onCloseClick();
+    expect(onSeen).toHaveBeenCalledTimes(1);
+    expect(markTourSeen).not.toHaveBeenCalled();
+  });
+
+  it("ends a tour with no steps and marks it seen", async () => {
+    await runTour({ id: "empty", steps: [] });
+    expect(markTourSeen).toHaveBeenCalledWith("empty");
   });
 
   it("reports prepare and action failures without crashing the tour", async () => {
@@ -325,7 +344,7 @@ describe("onboarding engine", () => {
     expect(skip?.textContent).toBe("Skip tour");
     skip?.click();
 
-    expect(getTourStatus("demo")).toBe("skipped");
+    expect(markTourSeen).toHaveBeenCalledWith("demo");
   });
 
   it("leaves Skip tour off the last card", async () => {
@@ -429,6 +448,6 @@ describe("onboarding engine", () => {
     });
 
     expect(mockDestroy.mock.calls.length).toBeGreaterThan(destroyCount);
-    expect(getTourStatus("first")).toBeNull();
+    expect(markTourSeen).not.toHaveBeenCalledWith("first");
   });
 });
