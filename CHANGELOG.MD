@@ -1,5 +1,6 @@
 ## December 2026
 
+- The message shown when saved provider keys cannot be read now points to Your workspace → Bring your own keys (BYOK), the name the workspace page uses ([#357](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/357))
 - The landing page headline now reads "Operationalise AI evals in non-profits", and the link preview picture and site description say the same ([#1008](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1008))
 - Dark mode, the product tours you have seen and your choice to stop being asked about a labelling task now follow your account across browsers, and a dark page no longer opens white first ([#1005](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1005))
 - Your dark mode choice, the product tours you have seen and the labelling tasks where you chose not to be asked again are now saved to your account, so they follow you to any browser or device ([#355](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/355))
