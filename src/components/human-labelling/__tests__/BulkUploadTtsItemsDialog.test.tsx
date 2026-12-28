@@ -243,7 +243,9 @@ describe("BulkUploadTtsItemsDialog", () => {
       }),
     );
     await waitFor(() =>
-      expect(screen.getByText(/exceeds the .* limit/)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/is longer than the 10 minutes limit/),
+      ).toBeInTheDocument(),
     );
   });
 

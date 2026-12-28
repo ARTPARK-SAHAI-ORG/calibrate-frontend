@@ -22,6 +22,7 @@ import {
   DiscardChangesDialog,
   useUnsavedCloseGuard,
 } from "./unsavedCloseGuard";
+import { audioLengthText } from "@/lib/audioLength";
 
 /** A readable upload error: friendly name-conflict copy, else the backend's
  * detail string, else a generic fallback — never raw JSON. */
@@ -234,10 +235,10 @@ export function BulkUploadTtsItemsDialog({
           if (duration > LIMITS.STT_MAX_AUDIO_DURATION_SECONDS) {
             revokePreviewUrls(built);
             showLimitToast(
-              `"${audioFileName}" exceeds ${LIMITS.STT_MAX_AUDIO_DURATION_SECONDS}s.`,
+              `"${audioFileName}" is longer than ${audioLengthText(LIMITS.STT_MAX_AUDIO_DURATION_SECONDS)}.`,
             );
             setError(
-              `"${audioFileName}" exceeds the ${LIMITS.STT_MAX_AUDIO_DURATION_SECONDS}s limit.`,
+              `"${audioFileName}" is longer than the ${audioLengthText(LIMITS.STT_MAX_AUDIO_DURATION_SECONDS)} limit.`,
             );
             return;
           }

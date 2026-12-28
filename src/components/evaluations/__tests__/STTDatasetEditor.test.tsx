@@ -239,7 +239,7 @@ describe("STTDatasetEditor", () => {
 
   it("rejects an oversized audio file before uploading", async () => {
     const { container } = render(<Harness />);
-    const big = new File([new Uint8Array(6 * 1024 * 1024)], "big.wav", {
+    const big = new File([new Uint8Array(26 * 1024 * 1024)], "big.wav", {
       type: "audio/wav",
     });
     await uploadWav(container, big);
@@ -896,7 +896,7 @@ describe("STTDatasetEditor", () => {
 
     it("aborts when an audio entry in the ZIP exceeds the max file size", async () => {
       const { container } = render(<Harness />);
-      const bigContent = "a".repeat(6 * 1024 * 1024);
+      const bigContent = "a".repeat(26 * 1024 * 1024);
       const file = await buildZip({
         csv: "audio_file,text\nbig.wav,Too big",
         files: { "audios/big.wav": bigContent },
@@ -921,7 +921,7 @@ describe("STTDatasetEditor", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          expect.stringContaining("exceeds"),
+          expect.stringContaining("is longer than 10 minutes"),
         ),
       );
     });
