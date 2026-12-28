@@ -976,7 +976,7 @@ export default function HomePage() {
               </span>
             </p>
             <h1 className="mb-4 text-4xl font-medium tracking-[-0.02em] text-gray-900 leading-[1.1] md:mb-7 md:text-6xl">
-              AI agent evaluation for {"non\u2011profits"}
+              Operationalise AI evals within {"non\u2011profits"}
               <br />
             </h1>
 
