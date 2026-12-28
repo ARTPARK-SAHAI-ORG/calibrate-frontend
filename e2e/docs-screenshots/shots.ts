@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "../fixtures";
 import { chooseTestType } from "../helpers";
@@ -59,6 +60,12 @@ async function openNewTest(page: Page, type: "next-reply" | "tool-invocation") {
     .first()
     .click();
   await chooseTestType(page, type);
+}
+
+/** Add a message after the last one in the item editor. */
+async function addMessage(page: Page, kind: "User message" | "Agent message") {
+  await page.getByLabel("Add message").last().click();
+  await page.getByRole("button", { name: kind }).last().click();
 }
 
 async function openAddEvaluator(page: Page) {
@@ -131,7 +138,7 @@ async function markOnly(page: Page, target: Locator, inSidebar: boolean) {
 
 export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
   const ws = (path: string) => `/${s.workspaceId}${path}`;
-  const ev = `/evaluators/${s.evaluatorIds[0]}`;
+  const ev = `/evaluators/${s.replyEvaluatorIds[0]}`;
   const agent = `/agents/${s.agentId}`;
   const task = `/human-alignment/tasks/${s.taskId}`;
   const failed = d.tests.find((t) => !t.demo.passed)!;
@@ -394,6 +401,14 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       clip: { x: 260, y: 60, width: 760, height: 160 },
     },
     {
+      file: "evaluators-find-agent-tab",
+      path: `${agent}?tab=evaluators`,
+      action: async (page) =>
+        markOnly(page, page.getByRole("button", { name: "Evaluators", exact: true }).first(), false),
+      waitFor: button("Add evaluators"),
+      clip: { x: 260, y: 0, width: 900, height: 130 },
+    },
+    {
       file: "evaluators-find-simulations",
       path: "/agents",
       action: async (page) =>
@@ -423,8 +438,8 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     },
     {
       file: "evaluators-detail-versions",
-      path: `/evaluators/${s.evaluatorIds[0]}`,
-      waitFor: heading(d.evaluators[0].name),
+      path: ev,
+      waitFor: heading(d.evaluators[0].reply_name),
     },
 
     // human-alignment
@@ -875,7 +890,7 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page
           .getByPlaceholder(/Use \{\{variable\}\} to mark values/)
           .fill(
-            `${d.evaluators[0].prompt} Judge it against this goal: {{criteria}}`,
+            `${d.evaluators[0].reply_prompt} Judge it against this goal: {{criteria}}`,
           );
         await page
           .getByPlaceholder(
@@ -970,9 +985,7 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page
           .getByPlaceholder("Mother asks when her baby's next vaccine is due")
           .fill(t.criteria!);
-        // The window opens on a four-turn sample; keep one exchange.
-        await page.getByLabel("Remove message").first().click();
-        await page.getByLabel("Remove message").first().click();
+        // A reply item opens on one empty exchange, ending on the reply.
         await page
           .getByPlaceholder(/Enter user message/)
           .first()
@@ -983,6 +996,37 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           .fill(t.demo.reply);
       },
       waitFor: (page) => page.getByPlaceholder("Your item name"),
+    },
+    {
+      file: "human-alignment-add-item-files",
+      path: `${task}?tab=items`,
+      action: async (page) => {
+        const msgs = page.locator("textarea[data-msg-id]");
+        // A message that has a file loses its paperclip, so count from the
+        // messages that still have one.
+        const attach = async (file: string, newest: boolean, shows: Locator) => {
+          const inputs = page.getByTestId("attach-file-input");
+          await (newest ? inputs.last() : inputs.first())
+            .setInputFiles(path.join(__dirname, "media", file));
+          await shows.waitFor();
+        };
+        await click("Add item")(page);
+        await page.getByPlaceholder("Your item name").fill("Fractions: homework image");
+        await page
+          .getByPlaceholder("Mother asks when her baby's next vaccine is due")
+          .fill("The student sends a photo of their homework and a voice note");
+        // A reply item opens on one empty exchange: user, then agent.
+        await attach("homework.jpg", false, page.getByAltText("Image sent in the chat").first());
+        await msgs.nth(0).fill("I got this one wrong. Can you check?");
+        await msgs.nth(1).fill("Both fractions need the same bottom number first. What number can 4 and 8 both go into?");
+        await addMessage(page, "User message");
+        await attach("question.mp3", true, page.getByRole("button", { name: "Play the voice note" }).first());
+        await msgs.nth(2).fill("Is it 8?");
+        await addMessage(page, "Agent message");
+        await msgs.nth(3).fill("Yes! So 3/4 becomes 6/8. Now add 1/8.");
+        await page.getByAltText("Image sent in the chat").first().scrollIntoViewIfNeeded();
+      },
+      waitFor: (page) => page.getByAltText("Image sent in the chat").first(),
     },
     {
       file: "human-alignment-bulk-upload",

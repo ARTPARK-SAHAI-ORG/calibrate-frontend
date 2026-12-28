@@ -47,6 +47,9 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: typeof name === "string" }).first();
 /** The topmost dialog on the page. */
 const dialog = (page: Page) => page.locator(".fixed.inset-0.z-50").last();
+/** The View button on one evaluator's row of an evaluators list. */
+const viewEvaluator = (page: Page, name: string) =>
+  page.locator(`[data-evaluator-name="${name}"]`).getByRole("button", { name: "View", exact: true });
 const sidebar = (page: Page, name: string, nth = 0) =>
   page.getByRole("complementary").getByRole("link", { name, exact: true }).nth(nth);
 
@@ -107,7 +110,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
   const agent = `/agents/${s.agentId}`;
   const connected = `/agents/${s.connectionAgentId}`;
   const failed = d.tests.find((t) => !t.demo.passed)!;
-  const ev = `/evaluators/${s.evaluatorIds[0]}`;
+  const ev = `/evaluators/${s.replyEvaluatorIds[0]}`;
   const task = `/human-alignment/tasks/${s.taskId}`;
   const ha = d.human_alignment;
   /** A new labelling job for Meena with every item of the task, none labelled yet. */
@@ -329,7 +332,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-evaluators-configure-for-traces",
-      page: "llm-evaluation/evaluators",
+      page: "llm-evaluation/monitoring",
       section: "Choose the values an evaluator uses on traces",
       title: "Choose the values an evaluator uses on traces",
       warm: [`${agent}?tab=evaluators`],
@@ -422,7 +425,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-chat-link",
-      page: "llm-evaluation/chat-link",
+      page: "add-agent/chat-link",
       section: null,
       title: "Share a link to chat with your agent",
       warm: [`${agent}?tab=settings`, "/public/chat/docs-example"],
@@ -450,7 +453,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-chat-link-rate-a-reply",
-      page: "llm-evaluation/chat-link",
+      page: "add-agent/chat-link",
       section: "Say whether a reply was good",
       title: "Rate a reply and add it to tests",
       warm: [`${agent}?tab=agent`],
@@ -491,10 +494,10 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.say("The page lists every evaluator you can add to an agent", 2400);
         await r.point(g.getByRole("button", { name: `Open ${d.evaluators[0].reply_name}` }));
         await r.say("Each evaluator reads what your agent said and scores it against the instructions you write", 3000);
-        await r.click(g.getByRole("button", { name: "View", exact: true }).first(), 1500);
+        await r.click(viewEvaluator(g, d.evaluators[0].reply_name), 1500);
         await r.say("View shows how it judges: the model, the prompt and the answers it can give", 3200);
         await close(r);
-        await r.type(g.getByPlaceholder(/Search evaluators/), "tone");
+        await r.type(g.getByPlaceholder(/Search evaluators/), "encouraging");
         await r.say("Search evaluators by name or description", 2000);
         await r.type(g.getByPlaceholder(/Search evaluators/), "");
         await r.say("Binary evaluators give a pass or fail. Rating evaluators give a score on a scale", 3000);
@@ -515,8 +518,8 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.say("On the Evaluators page, click Create evaluator", 1500);
         await openCreateEvaluator(r);
         await r.say("Calibrate fills in a name, a starting prompt and a judge model. Change any of them", 2600);
-        await r.type(g.getByPlaceholder("e.g. Gives the correct vaccination schedule"), "Gives a hint first");
-        await r.type(g.getByPlaceholder("One-line summary shown in the list"), "Checks the tutor gives a hint before the answer");
+        await r.type(g.getByPlaceholder("e.g. Gives the correct vaccination schedule"), d.evaluators[1].reply_name);
+        await r.type(g.getByPlaceholder("One-line summary shown in the list"), "Checks how encouraging the tutor's reply is");
         await r.say("Under Review type, Binary gives a pass or fail. You can rename the two answers", 2600);
         await r.click(g.getByRole("button", { name: /^rating$/i }), 1200);
         await r.say("Rating gives a score. The highest number is the best", 2600);
@@ -524,7 +527,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.say("Under Judge model, pick the AI model that does the judging", 2200);
         await r.type(
           g.getByPlaceholder(/Use \{\{variable\}\} to mark values/),
-          "Does the tutor give a hint before the answer? 1 is no hint, 3 is a clear hint first.",
+          d.evaluators[1].reply_prompt,
         );
         await r.say("Write one clear question in the judge prompt. Then click Create evaluator", 3000);
         await r.point(dialog(g).getByRole("button", { name: "Create evaluator", exact: true }));
@@ -560,12 +563,12 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       page: "evaluators/versions",
       section: null,
       title: "Edit an evaluator and manage versions",
-      warm: [ev, `${ev}?tab=agreement`],
+      warm: ["/agent-evaluators", ev, `${ev}?tab=agreement`],
       run: async (r) => {
         const g = r.page;
-        await r.go("/simulation-evaluators");
+        await r.go("/agent-evaluators");
         await r.say("Click an evaluator, then click Open", 1500);
-        await r.click(g.getByRole("button", { name: "View", exact: true }).first(), 1200);
+        await r.click(viewEvaluator(g, d.evaluators[0].reply_name), 1200);
         // Open opens the evaluator's page in a new tab; the video opens it here.
         await r.point(g.getByText("Open", { exact: true }).filter({ visible: true }).last());
         await r.go(ev);
@@ -624,8 +627,8 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.type(g.getByPlaceholder("e.g. Maternal health helpline, June calls"), "Check tutor replies in Hindi");
         await r.say("Enter a name and click Next", 1000);
         await r.click(button(g, "Next"), 1500);
-        await r.say("Say what you want to label: Text, then Conversation, then The whole conversation", 1500);
-        for (const kind of [/^Text/, /^Conversation/, /^The whole conversation/]) {
+        await r.say("Say what you want to label: Text, then Conversation, then A single reply", 1500);
+        for (const kind of [/^Text/, /^Conversation/, /^A single reply/]) {
           await r.click(g.getByRole("button", { name: kind }).filter({ visible: true }).last(), 700);
         }
         await r.click(button(g, "Next"), 1500);
@@ -667,12 +670,14 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
           await r.click(g.getByRole("button", { name: "Add message" }).last(), 500);
           await r.click(g.getByRole("button", { name: kind }), 700);
         };
+        const agent = async (text: string) => {
+          await add("Agent message");
+          await r.type(msgs().last(), text);
+        };
         await r.go(`${task}?tab=items`);
         await r.say("Click Add item", 1000);
         await r.click(button(g, "Add item"), 1500);
         await r.type(g.getByPlaceholder("Your item name"), "Homework image and voice note");
-        await r.click(g.getByLabel("Remove message").first(), 500);
-        await r.click(g.getByLabel("Remove message").first(), 500);
         await r.point(g.getByRole("button", { name: "Add an image, video or voice note" }).first());
         await r.say("Click the blue paperclip on a message to add an image, a video or a voice note", 2600);
         await attach("homework.jpg", g.getByAltText("Image sent in the chat").first(), 0);
@@ -685,12 +690,13 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await attach("question.mp3", g.getByRole("button", { name: "Play the voice note" }).first());
         await r.say("For a voice note, type what was said. Evaluators read this text", 1500);
         await r.type(msgs().last(), "I added three quarters and one eighth and got four twelfths. Is that right?");
-        await add("Agent message");
-        await r.type(msgs().last(), "Not yet. How many eighths are in three quarters?");
+        await agent("Not yet. How many eighths are in three quarters?");
         await add("User message");
         await r.say("A video works the same way", 1000);
         await attach("working.mp4", dialog(g).locator("video").first());
         await r.type(msgs().last(), "I worked it out again");
+        await r.say("The last message is the agent's reply, the one annotators label", 1500);
+        await agent("Well done for trying again! Now add the two fractions.");
         await r.say("Click Create to save the item", 1500);
         await r.click(button(g, "Create"), 2500);
         await r.say("Open the item again: the image, the voice note and the video are saved with it", 1500);
@@ -760,7 +766,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.click(g.getByRole("button", { name: /^Finished/ }), 1800);
         await r.click(g.getByRole("button", { name: /^All/ }), 1200);
         await r.say("Click an item to open it", 1000);
-        await r.click(g.getByText("Is my answer to question 4 right?").last(), 2200);
+        await r.click(g.getByText("I worked it out again").last(), 2200);
         await r.say("The image, voice note and video play in the page", 2600);
       },
     },
@@ -1250,6 +1256,17 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         for (const a of agents.filter((x) => x.name === q.agent_name)) {
           await call(`/agents/${a.uuid}`, undefined, "DELETE");
         }
+        const judge: Record<string, string> = {
+          Encouraging: "Is the tutor's reply kind and encouraging?",
+          Concise: "Is the tutor's reply three sentences or fewer?",
+          "No Answer Leak": "Does the tutor's reply avoid telling the student the final answer?",
+        };
+        // The example has evaluators with two of these names, and names are
+        // unique in a workspace, so they go first too.
+        const { items: evaluators } = await call<{ items: { uuid: string; name: string }[] }>("/evaluators");
+        for (const e of evaluators.filter((x) => x.name in judge)) {
+          await call(`/evaluators/${e.uuid}`, undefined, "DELETE");
+        }
         await r.go("/agents");
 
         // Create the agent
@@ -1289,11 +1306,6 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.go(agentPage);
         await r.say("Back on the agent page, click the Evaluators tab", 1200);
         await r.click(tab("Evaluators"), 1500);
-        const judge: Record<string, string> = {
-          Encouraging: "Is the tutor's reply kind and encouraging?",
-          Concise: "Is the tutor's reply three sentences or fewer?",
-          "No Answer Leak": "Does the tutor's reply avoid telling the student the final answer?",
-        };
         for (const [i, [name, question]] of Object.entries(judge).entries()) {
           await r.say(i ? `Create ${name} the same way` : "Click Create evaluator, pick A single reply and click Continue", 1500);
           await r.click(button(g, "Create evaluator"), 1200);
