@@ -39,6 +39,11 @@ wrong thing. For every screen the change touches:
 Use the Artifact tool's Design type (`action: "quickstart"`, `intent:
 "design"`), then lay the screens out on its canvas.
 
+- **Always a Claude Design artifact, never a web page.** Do not publish a
+  mockup as an HTML page, and do not build one working page with switches
+  that change what it shows. This holds for a change to an existing mockup
+  too.
+
 - **One screen per state.** Never put two states side by side on one screen
   with explanation boxes. Each state of each page is its own screen: empty,
   typing, waiting, the result, every error, hover text shown, a dialog open.
