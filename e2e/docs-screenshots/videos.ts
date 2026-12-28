@@ -30,6 +30,8 @@ export type Video = {
   run: (r: Recorder) => Promise<void>;
   /** Pages to open once before recording, so none is still building. */
   warm?: string[];
+  /** A video that makes what this one shows; DOCS_VIDEOS_ONLY records it too. */
+  needs?: string;
   signedOut?: boolean;
   /** Record at phone size. */
   phone?: boolean;
@@ -733,6 +735,8 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       title: "Find an item in a labelling job",
       warm: [`/annotate-job/${s.jobTokens[0]}`],
       signedOut: true,
+      // Its last step opens the item the add-files clip makes.
+      needs: "app-human-alignment-labelling-tasks-add-files",
       run: async (r) => {
         const g = r.page;
         const job = await freshJob();

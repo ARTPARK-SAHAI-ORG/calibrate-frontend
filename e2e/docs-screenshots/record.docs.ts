@@ -131,7 +131,10 @@ test("docs videos", async ({ page, browser, request, baseURL }) => {
   const call = <T>(urlPath: string, body?: unknown, method?: string) =>
     api<T>(request, urlPath, body, method);
   const list = videos(demo, seeded, call).filter(
-    (v) => !ONLY || ONLY.includes(v.file),
+    (v, _, all) =>
+      !ONLY ||
+      ONLY.includes(v.file) ||
+      all.some((w) => w.needs === v.file && ONLY.includes(w.file)),
   );
   const ws = (urlPath: string) => `/${seeded.workspaceId}${urlPath}`;
 
