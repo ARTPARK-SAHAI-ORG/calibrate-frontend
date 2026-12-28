@@ -7,7 +7,7 @@ it("shows the number it is given and reports what is typed", async () => {
   const onChange = jest.fn();
   const user = setupUser();
   render(<TalkToAgentSection value="50" onChange={onChange} maximum={300} />);
-  expect(screen.getByText("Agent conversations")).toBeInTheDocument();
+  expect(screen.getByText("Agent chats")).toBeInTheDocument();
   expect(box()).toHaveValue(50);
   await user.type(box(), "1");
   expect(onChange).toHaveBeenCalledWith("501");

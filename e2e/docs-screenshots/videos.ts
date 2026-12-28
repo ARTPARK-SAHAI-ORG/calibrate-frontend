@@ -1095,7 +1095,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.point(g.getByRole("heading", { name: "LLM benchmarking" }));
         await r.say("LLM benchmarking: run the models of a comparison in parallel, or one after another with Sequential", 3800);
         await r.point(g.getByRole("spinbutton", { name: "Default messages per day" }));
-        await r.say("Agent conversations: how many messages an agent's chat link answers each day. Every agent uses it unless it has its own", 3800);
+        await r.say("Agent chats: how many messages an agent's chat link answers each day. Every agent uses it unless it has its own", 3800);
         await r.say("Point at the information icon to see the most your workspace allows", 2400);
         await r.point(button(g, "Save"));
         await r.say("Click Save at the top right to keep every change on this tab", 2400);

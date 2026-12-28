@@ -27,7 +27,7 @@ export function TalkToAgentSection({
       <div>
         <div className="flex items-center gap-1.5">
           <h2 className="text-base md:text-lg font-semibold text-foreground">
-            Agent conversations
+            Agent chats
           </h2>
           <MessagesPerDayInfo maximum={maximum} />
         </div>
