@@ -29,6 +29,8 @@ wrong thing. For every screen the change touches:
   on that tab. Never invent a new design for something the app already has.
 - Buttons next to each other each keep their own colour. Check every button
   near a new one and pick a colour none of them uses.
+- Add no look of your own. Every colour, weight and line on a new piece comes from a component that already draws the same kind of thing; if you cannot name that component, leave the extra look out.
+  - Never underline text, links included. A link inside a blue note is bold blue text with no line under it.
 - Follow `.cursor/rules/design.md` and the "Writing UI copy" rules in
   `CLAUDE.md` for every word on screen.
 
@@ -36,6 +38,11 @@ wrong thing. For every screen the change touches:
 
 Use the Artifact tool's Design type (`action: "quickstart"`, `intent:
 "design"`), then lay the screens out on its canvas.
+
+- **Always a Claude Design artifact, never a web page.** Do not publish a
+  mockup as an HTML page, and do not build one working page with switches
+  that change what it shows. This holds for a change to an existing mockup
+  too.
 
 - **One screen per state.** Never put two states side by side on one screen
   with explanation boxes. Each state of each page is its own screen: empty,
