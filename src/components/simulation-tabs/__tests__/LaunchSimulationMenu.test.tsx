@@ -60,6 +60,15 @@ describe("LaunchSimulationMenu", () => {
     ).toBeInTheDocument();
   });
 
+  it("waits for changes to be saved, and says why on hover", async () => {
+    const { user } = setup({ hasUnsavedChanges: true });
+    expect(launchButton()).toBeDisabled();
+    await user.hover(launchButton().parentElement!);
+    expect(
+      await screen.findByText("Save your changes first"),
+    ).toBeInTheDocument();
+  });
+
   it("offers a connected agent text only, and says why on hover", async () => {
     const { user } = setup({ agent: { type: "connection", verified: true } });
     await user.click(launchButton());

@@ -715,6 +715,7 @@ export default function SimulationDetailPage() {
           agent={selectedAgent}
           isLaunching={isLaunching}
           onLaunch={handleLaunch}
+          hasUnsavedChanges={currentSetup !== savedSetup}
         />
       </div>
     ) : null;

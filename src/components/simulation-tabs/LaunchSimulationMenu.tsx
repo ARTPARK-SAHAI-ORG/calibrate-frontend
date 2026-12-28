@@ -9,12 +9,20 @@ export function LaunchSimulationMenu({
   agent,
   isLaunching,
   onLaunch,
+  hasUnsavedChanges = false,
 }: {
   agent: { type?: string; verified?: boolean } | null;
   isLaunching: boolean;
   onLaunch: (type: "text" | "voice") => void;
+  /** A run uses the saved setup, so Launch waits until changes are saved. */
+  hasUnsavedChanges?: boolean;
 }) {
   const isAgentUnverified = agent?.verified === false;
+  const blockedReason = hasUnsavedChanges
+    ? "Save your changes first"
+    : isAgentUnverified
+      ? "Agent must be verified before launching a simulation"
+      : "";
   const voiceUnsupported = agent?.type === "connection";
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -38,17 +46,10 @@ export function LaunchSimulationMenu({
 
   return (
     <div className="relative" ref={menuRef}>
-      <Tooltip
-        content={
-          isAgentUnverified &&
-          "Agent must be verified before launching a simulation"
-        }
-        position="bottom"
-        alignEnd
-      >
+      <Tooltip content={blockedReason} position="bottom" alignEnd>
         <button
-          onClick={() => !isAgentUnverified && setOpen(!open)}
-          disabled={isLaunching || isAgentUnverified}
+          onClick={() => !blockedReason && setOpen(!open)}
+          disabled={isLaunching || Boolean(blockedReason)}
           className="h-8 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed flex items-center gap-2"
         >
           {isLaunching ? (

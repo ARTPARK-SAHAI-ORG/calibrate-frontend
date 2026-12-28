@@ -192,8 +192,12 @@ describe("a simulation that is already set up", () => {
       screen.getByRole("button", { name: "Create evaluator" }),
     ).toBeInTheDocument();
 
+    expect(screen.getByRole("button", { name: "Launch" })).toBeEnabled();
+
     await addCalmCaller(user);
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    // A run uses the saved setup, so Launch waits for the save.
+    expect(screen.getByRole("button", { name: "Launch" })).toBeDisabled();
   });
 
   it("sends the changed setup, stays loading until the backend answers, then says it saved", async () => {
