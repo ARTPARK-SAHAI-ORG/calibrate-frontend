@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test } from "../fixtures";
+import { CANONICAL_HOST } from "../../src/lib/site";
 import { STORAGE_STATE } from "../storage-state";
 import { api, loadDemo, seed, type Seeded } from "./seed";
 import { videos, type Recorder } from "./videos";
@@ -28,13 +29,13 @@ const PHONE = { width: 390, height: 844 };
  * (videos show none), and shows the app's public addresses in place of this
  * machine's, so no local address appears on screen.
  */
-function pageSetup([appOrigin, apiOrigin]: string[]) {
+function pageSetup([appOrigin, apiOrigin, publicHost]: string[]) {
   const swap = (s: string) =>
     s
       .split(appOrigin)
-      .join("https://calibrate.artpark.ai")
+      .join(`https://${publicHost}`)
       .split(apiOrigin)
-      .join("https://api.calibrate.artpark.ai");
+      .join(`https://api.${publicHost}`);
   const scrub = () => {
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -160,7 +161,7 @@ test("docs videos", async ({ page, browser, request, baseURL }) => {
       colorScheme: "light",
     });
     context.setDefaultTimeout(15_000);
-    await context.addInitScript(pageSetup, [new URL(baseURL!).origin, apiOrigin]);
+    await context.addInitScript(pageSetup, [new URL(baseURL!).origin, apiOrigin, CANONICAL_HOST]);
     // A labeller's first visit opens on an intro; only the videos about it show it.
     if (!v.showIntro) {
       await context.addInitScript(() => {
