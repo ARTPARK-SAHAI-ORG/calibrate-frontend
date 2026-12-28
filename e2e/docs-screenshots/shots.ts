@@ -105,7 +105,7 @@ async function markOnly(page: Page, target: Locator, inSidebar: boolean) {
       if (main) (main as HTMLElement).style.visibility = "hidden";
     });
   }
-  await target.evaluate((el, side) => {
+  await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const pink = "#ec4899";
     const box = document.createElement("div");
@@ -121,19 +121,59 @@ async function markOnly(page: Page, target: Locator, inSidebar: boolean) {
       pointerEvents: "none",
     });
     const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    arrow.setAttribute("width", "70");
-    arrow.setAttribute("height", "24");
-    arrow.innerHTML = `<line x1="68" y1="12" x2="14" y2="12" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="2,12 18,3 18,21" fill="${pink}"/>`;
+    // A button or link where the arrow would go means it would cover it.
+    const taken = (x: number, y: number) =>
+      x >= window.innerWidth ||
+      !!document.elementFromPoint(x, y)?.closest("button, a, input, select, [role=button]");
+    const y = r.top + r.height / 2;
+    const freeRight = ![20, 45, 75].some((dx) => taken(r.right + dx, y));
+    const freeLeft = ![20, 45, 75].some((dx) => r.left - dx < 0 || taken(r.left - dx, y));
+    const side = freeRight ? "right" : freeLeft ? "left" : "below";
+    if (side === "below") {
+      arrow.setAttribute("width", "24");
+      arrow.setAttribute("height", "60");
+      arrow.innerHTML = `<line x1="12" y1="58" x2="12" y2="14" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="12,2 3,18 21,18" fill="${pink}"/>`;
+    } else {
+      arrow.setAttribute("width", "70");
+      arrow.setAttribute("height", "24");
+      arrow.innerHTML =
+        side === "left"
+          ? `<line x1="2" y1="12" x2="56" y2="12" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="68,12 52,3 52,21" fill="${pink}"/>`
+          : `<line x1="68" y1="12" x2="14" y2="12" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="2,12 18,3 18,21" fill="${pink}"/>`;
+    }
     Object.assign(arrow.style, {
       position: "fixed",
-      left: `${r.right + 12}px`,
-      top: `${r.top + r.height / 2 - 12}px`,
+      left: `${side === "below" ? r.left + r.width / 2 - 12 : side === "left" ? r.left - 82 : r.right + 12}px`,
+      top: `${side === "below" ? r.bottom + 8 : y - 12}px`,
       zIndex: "2147483647",
       pointerEvents: "none",
     });
     document.body.append(box, arrow);
-    void side;
-  }, inSidebar);
+  });
+}
+
+/** Open the add tool form for the example tool's kind and fill it in. */
+async function fillTool(page: Page, t: Demo["tools"][number]) {
+  const webhook = t.kind === "webhook";
+  await click(webhook ? "Add webhook tool" : "Add structured output tool")(page);
+  const form = dialog(page);
+  await form.getByPlaceholder("An informative name for the tool").fill(t.name);
+  await form.getByPlaceholder(/^Describe to the LLM how and when/).fill(t.description);
+  if (webhook) {
+    await form.locator("select").first().selectOption(t.method!);
+    await form.getByPlaceholder("https://example.com/{hi}/webhook").fill(t.url!);
+  }
+  // A structured output tool opens with one empty parameter; add the rest.
+  const cards = form.locator("div.rounded-xl.p-5.bg-background");
+  for (const [i, p] of t.parameters.entries()) {
+    if ((await cards.count()) <= i) {
+      await form.getByRole("button", { name: "Add param" }).last().click();
+    }
+    const card = cards.nth(i);
+    await card.locator("select").first().selectOption(p.type);
+    await card.locator("input[type=text]").first().fill(p.name);
+    await card.locator("textarea").first().fill(p.description);
+  }
 }
 
 export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
@@ -229,16 +269,27 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       waitFor: text(d.tools[1].name),
     },
     {
+      // Filled in, not saved: the example already has a tool by this name.
       file: "agents-add-tool-structured-output",
       path: "/tools",
-      action: click("Add structured output tool"),
+      action: (page) => fillTool(page, d.tools.find((t) => t.kind === "structured_output")!),
       waitFor: heading("Add structured output tool"),
     },
     {
       file: "agents-add-tool-webhook",
       path: "/tools",
-      action: click("Add webhook tool"),
+      action: (page) => fillTool(page, d.tools.find((t) => t.kind === "webhook")!),
       waitFor: heading("Add webhook tool"),
+    },
+    {
+      file: "agents-new-agent-kind",
+      path: "/agents",
+      action: async (page) => {
+        await openNewAgent(page, "agent");
+        await page.getByPlaceholder("Enter agent name").fill(d.agent.name);
+        await click("Next")(page);
+      },
+      waitFor: button("Create"),
     },
     {
       file: "agents-connection-verified",
@@ -406,7 +457,7 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       action: async (page) =>
         markOnly(page, page.getByRole("button", { name: "Evaluators", exact: true }).first(), false),
       waitFor: button("Add evaluators"),
-      clip: { x: 260, y: 0, width: 900, height: 130 },
+      clip: { x: 260, y: 0, width: 900, height: 200 },
     },
     {
       file: "evaluators-find-simulations",
@@ -844,6 +895,74 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       },
       waitFor: button(/^Add to tests \(\d+\)$/),
     },
+    {
+      // Ticked, not added.
+      file: "agents-evaluators-add",
+      path: `${agent}?tab=evaluators`,
+      action: async (page) => {
+        await click("Add evaluators")(page);
+        await dialog(page).getByLabel(/^Select /).first().click();
+      },
+      waitFor: (page) => dialog(page).getByText(/^1 evaluator selected$|Add \(1\)|Add 1/).first(),
+    },
+    {
+      // Ticked, not removed.
+      file: "agents-evaluators-remove",
+      path: `${agent}?tab=evaluators`,
+      action: async (page) => {
+        await page.getByLabel(`Select ${d.evaluators[1].reply_name}`).first().click();
+        await markOnly(page, button(/^Remove selected/)(page), false);
+      },
+      waitFor: button(/^Remove selected/),
+    },
+    {
+      file: "agents-chat-messages-per-day",
+      path: `${agent}?tab=settings`,
+      action: async (page) => {
+        const box = page.getByTestId("messages-per-day-box");
+        await box.scrollIntoViewIfNeeded();
+        await markOnly(page, box, false);
+      },
+      waitFor: (page) => page.getByTestId("messages-per-day-box"),
+    },
+    {
+      // Shared once and made private again, so the header offers Share chat
+      // link and Preview opens the chat page.
+      file: "agents-chat-link-share",
+      path: `${agent}?tab=agent`,
+      action: async (page) => {
+        const visibility = `/agents/${s.agentId}/chat-link/visibility`;
+        await call(visibility, { is_public: true }, "PATCH");
+        await call(visibility, { is_public: false }, "PATCH");
+        await page.reload();
+        const preview = page.getByRole("link", { name: "Preview" });
+        await markOnly(page, preview.locator(".."), false);
+      },
+      waitFor: button("Share chat link"),
+    },
+    {
+      // Shared again, so the chat page opens without signing in.
+      file: "agents-chat-page",
+      path: "/learn",
+      signedOut: true,
+      action: async (page) => {
+        const { share_token } = await call<{ share_token: string }>(
+          `/agents/${s.agentId}/chat-link/visibility`,
+          { is_public: true },
+          "PATCH",
+        );
+        const t = d.tests[0];
+        // The test backend answers with a stock line; show the example's reply.
+        await page.route("**/public/agent-chat/*/messages", async (r) => {
+          const res = await r.fetch();
+          await r.fulfill({ response: res, json: { ...(await res.json()), reply: t.demo.reply } });
+        });
+        await page.goto(`/public/chat/${share_token}`);
+        await page.getByPlaceholder("Type a message").fill(t.user_message);
+        await page.getByRole("button", { name: "Send" }).click();
+      },
+      waitFor: (page) => page.getByRole("button", { name: "Good reply" }).last(),
+    },
 
     // evaluators
     {
@@ -1033,6 +1152,36 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: `${task}?tab=items`,
       action: click("Bulk upload"),
       waitFor: heading("Bulk upload items"),
+    },
+    {
+      // Not uploaded: one of the two files is still missing.
+      file: "human-alignment-bulk-upload-files",
+      path: `${task}?tab=items`,
+      action: async (page) => {
+        await click("Bulk upload")(page);
+        await dialog(page)
+          .locator('input[type="file"][accept=".csv,text/csv"]')
+          .setInputFiles(path.join(__dirname, "media", "tutor-items.csv"));
+        await page
+          .getByTestId("item-files-input")
+          .setInputFiles(path.join(__dirname, "media", "homework.jpg"));
+      },
+      waitFor: (page) => page.getByText("Still missing: question.mp3"),
+    },
+    {
+      file: "human-alignment-disagreements",
+      path: `${task}/evaluator-runs/${s.evaluatorRunId}`,
+      action: async (page) => {
+        await click(/^Items/)(page);
+        await click(/Show disagreements only/)(page);
+        // Hidden so the arrow has room beside the filter it marks.
+        await page.getByRole("button", { name: /Add filter/ }).first().evaluate((el) => {
+          (el as HTMLElement).style.visibility = "hidden";
+        });
+        // The button changes its words once on; mark whatever it now says.
+        await markOnly(page, page.getByRole("button", { name: /disagreements/i }).first(), false);
+      },
+      waitFor: (page) => page.getByRole("button", { name: /disagreements/i }).first(),
     },
     {
       file: "human-alignment-assign-annotators",
