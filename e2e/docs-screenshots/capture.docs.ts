@@ -52,13 +52,6 @@ test("docs screenshots", async ({ page, browser, request }) => {
       await p.mouse.move(720, 899);
       // The dev server's own badge is not part of the app.
       await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
-      // Where the element the docs step points at sits, for the video.
-      if (shot.highlight) {
-        const box = await shot.highlight(p).boundingBox();
-        if (!box) throw new Error("highlight element has no box");
-        const json = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) };
-        fs.writeFileSync(path.join(OUT, `${shot.file}.box.json`), JSON.stringify(json));
-      }
       await p.screenshot({ path: path.join(OUT, `${shot.file}.png`), animations: "disabled" });
     } catch (err) {
       failed.push(`${shot.file}: ${String(err).split("\n")[0]}`);
