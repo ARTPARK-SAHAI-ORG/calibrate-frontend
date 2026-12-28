@@ -59,6 +59,9 @@ export function Breadcrumbs({
                 href={item.href}
                 aria-current={isLast ? "page" : undefined}
                 className={`truncate cursor-pointer transition-colors hover:text-foreground ${
+                  // The first step is a short section name, so it never cuts short.
+                  index === 0 && !isLast ? "shrink-0 " : ""
+                }${
                   isLast
                     ? "font-semibold text-foreground"
                     : "text-muted-foreground"

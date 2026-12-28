@@ -81,6 +81,24 @@ describe("Breadcrumbs", () => {
     expect(name).toHaveClass("block", "max-w-full", "truncate");
   });
 
+  it("keeps the first step in full, so only the later ones cut short", () => {
+    render(
+      <Breadcrumbs
+        items={[
+          { label: "Agents", href: "/agents" },
+          {
+            label: "A very long agent name",
+            onClick: jest.fn(),
+            title: "Click to edit name",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Agents" })).toHaveClass(
+      "shrink-0",
+    );
+  });
+
   it("puts a step's own hover text in the app's box, not the browser's", async () => {
     const user = setupUser();
     render(
