@@ -10,15 +10,15 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
   test("renames the active workspace on the General tab", async ({ page }) => {
     await openWorkspaceSettings(page, "General");
 
-    // The "Name" input is pre-filled with the current name; Save enables once
-    // it differs.
+    // The "Name" input is pre-filled with the current name; the Save button
+    // in the page header enables once it differs.
     const nameInput = page.getByRole("textbox", { name: "Name" });
     await expect(nameInput).toBeVisible({ timeout: 15000 });
     await nameInput.fill(`E2E WS ${Date.now()}`);
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     // Success surfaces a confirmation toast.
-    await expect(page.getByText("Workspace name updated")).toBeVisible({
+    await expect(page.getByText("Workspace settings saved")).toBeVisible({
       timeout: 15000,
     });
   });
@@ -84,7 +84,7 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
 
     await expect(
       page.getByRole("heading", {
-        name: "Benchmarking",
+        name: "LLM benchmarking",
       }),
     ).toBeVisible({ timeout: 15000 });
 

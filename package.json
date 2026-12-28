@@ -26,6 +26,9 @@
   "dependencies": {
     "@next/third-parties": "^16.1.4",
     "@sentry/nextjs": "^10.36.0",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "@types/canvas-confetti": "^1.9.0",
     "@types/jszip": "^3.4.0",
     "@vercel/analytics": "^1.6.1",

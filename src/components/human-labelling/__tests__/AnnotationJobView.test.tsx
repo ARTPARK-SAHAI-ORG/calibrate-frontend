@@ -3760,3 +3760,97 @@ describe("an item that cannot be rated", () => {
     }
   });
 });
+
+describe("AnnotationJobView workspace branding and welcome", () => {
+  const branded = () =>
+    jobResponse({
+      branding: {
+        logo_url: "https://cdn.example.com/logo.png",
+        primary_colour: "#2563eb",
+      },
+      welcome: {
+        heading: "Hello from the clinic",
+        description: "<p>Hi <strong>there</strong></p>",
+        show_example_image: false,
+      },
+    });
+  const wrapperOf = (el: HTMLElement) =>
+    el.closest('[style*="--brand"]') as HTMLElement | null;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("wears the workspace colour and logo on a laptop", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(jsonResponse(branded())) as unknown as typeof fetch;
+    render(<AnnotationJobView token="tok" mode="public" />);
+    const title = await screen.findByRole("heading", { name: "My Task" });
+    const wrapper = wrapperOf(title);
+    expect(wrapper?.style.getPropertyValue("--brand")).toBe("#2563eb");
+    const logo = title.parentElement!.querySelector("img");
+    expect(logo).toHaveAttribute("src", "https://cdn.example.com/logo.png");
+    expect(logo).toHaveAttribute("alt", "");
+    expect(
+      screen.getByRole("button", { name: "Submit & Next" }).className,
+    ).toContain("var(--brand");
+    expect(screen.getByRole("button", { name: /^Item 1/ }).className).toContain(
+      "var(--brand",
+    );
+  });
+
+  it("shows the workspace's welcome, with its formatting and without the example", async () => {
+    window.localStorage.removeItem(TOUR_SEEN_KEY);
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(jsonResponse(branded())) as unknown as typeof fetch;
+    render(<AnnotationJobView token="tok" mode="public" />);
+    const intro = await screen.findByRole("dialog", {
+      name: "Hello from the clinic",
+    });
+    expect(within(intro).getByText("there").tagName).toBe("STRONG");
+    expect(intro.querySelector(".from-blue-50")).toBeNull();
+  });
+
+  it("wears the colour on Label this item on a phone", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue(jsonResponse(branded())) as unknown as typeof fetch;
+      render(<AnnotationJobView token="tok" mode="public" />);
+      const button = await screen.findByRole("button", {
+        name: "Label this item",
+      });
+      expect(button.className).toContain("var(--brand");
+      expect(wrapperOf(button)?.style.getPropertyValue("--brand")).toBe(
+        "#2563eb",
+      );
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+
+  it("looks as before when the backend sends no branding or welcome", async () => {
+    window.localStorage.removeItem(TOUR_SEEN_KEY);
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(jobResponse()),
+      ) as unknown as typeof fetch;
+    render(<AnnotationJobView token="tok" mode="public" />);
+    const intro = await screen.findByRole("dialog", {
+      name: "Welcome to your labelling task",
+    });
+    expect(intro.querySelector(".from-blue-50")).not.toBeNull();
+    const title = screen.getByRole("heading", { name: "My Task" });
+    expect(wrapperOf(title)).toBeNull();
+    expect(title.parentElement!.querySelector("img")).toBeNull();
+  });
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { BRAND_FILL } from "@/lib/branding";
 import { Tooltip } from "@/components/Tooltip";
 import { SearchInput, SegmentedFilter } from "@/components/ui";
 import { CheckboxInput } from "@/components/ui/SelectCheckbox";
@@ -27,7 +28,9 @@ export const TILE_STATUS_CLASS: Record<ItemStatus, string> = {
   "cannot be rated":
     "border-red-200 bg-red-100 text-red-700 dark:border-red-500/30 dark:bg-red-500/20 dark:text-red-400",
 };
-const TILE_CURRENT_CLASS = "border-foreground bg-foreground text-background";
+/** The open item, in this list and in the numbers column: the workspace
+ *  colour, black when it has none. */
+export const TILE_CURRENT_CLASS = `border-transparent ${BRAND_FILL}`;
 const TILE_PLAIN_CLASS = "border-border bg-background text-foreground";
 
 /** A panel with an arrow pointing out of its left edge. */

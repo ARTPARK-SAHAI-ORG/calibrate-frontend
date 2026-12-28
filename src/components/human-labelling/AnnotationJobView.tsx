@@ -16,6 +16,7 @@ import { JobInfoButton, JobInfoSheet } from "./JobInfoButton";
 import {
   ItemListButton,
   ItemListDrawer,
+  TILE_CURRENT_CLASS,
   TILE_STATUS_CLASS,
   type ItemStatus,
 } from "./ItemListDrawer";
@@ -33,6 +34,7 @@ import {
   PhoneTopBar,
 } from "./phone/PhoneJobLayout";
 import { LabellingJobIntro } from "./LabellingJobIntro";
+import { BRAND_FILL, brandStyle } from "@/lib/branding";
 import { isTourActive, runTour, stopTour } from "@/lib/onboarding/engine";
 import { hasSeenTour, markTourSeen } from "@/lib/onboarding/state";
 import {
@@ -188,6 +190,14 @@ type JobResponse = {
   annotations: Annotation[];
   /** True when fetched via the read-only viewer token; false on the annotator route. */
   read_only?: boolean;
+  /** Missing on an older backend: no logo, no colour. */
+  branding?: { logo_url: string | null; primary_colour: string | null };
+  /** Missing on an older backend: the standard welcome. */
+  welcome?: {
+    heading: string | null;
+    description: string | null;
+    show_example_image: boolean;
+  };
 };
 
 type LoadState =
@@ -1614,6 +1624,12 @@ function AnnotateView({
           kind={introKind(data)}
           onSkip={skipIntro}
           onStart={startTutorial}
+          heading={data.welcome?.heading}
+          description={data.welcome?.description}
+          showExampleImage={data.welcome?.show_example_image ?? true}
+          logoUrl={data.branding?.logo_url}
+          colour={data.branding?.primary_colour}
+          phone={isPhone}
         />
       )}
       {cannotRateOpen && (
@@ -1690,6 +1706,8 @@ function AnnotateView({
     </div>
   );
 
+  const brand = brandStyle(data.branding?.primary_colour);
+
   if (isPhone) {
     const questionCount = progress?.questions.length ?? 0;
     const answered = progress?.answeredCount ?? 0;
@@ -1708,7 +1726,7 @@ function AnnotateView({
             ? "Continue labelling"
             : "Label this item";
     return (
-      <div className={`${wrapperClass} relative`}>
+      <div className={`${wrapperClass} relative`} style={brand}>
         <PhoneTopBar
           title={data.task.name}
           positionText={positionText}
@@ -1810,10 +1828,18 @@ function AnnotateView({
   }
 
   return (
-    <div className={wrapperClass}>
+    <div className={wrapperClass} style={brand}>
       {!isAdmin && (
         <div className="px-6 pt-6 pb-3 shrink-0 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            {data.branding?.logo_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={data.branding.logo_url}
+                alt=""
+                className="h-8 w-auto max-w-[150px] object-contain mr-1"
+              />
+            )}
             <h1 className="text-xl font-semibold truncate">{data.task.name}</h1>
             {isCompleted && <CompletedPill />}
           </div>
@@ -1878,7 +1904,7 @@ function AnnotateView({
           <div className="flex justify-end gap-2">
             {cannotRateButton}
             {saveButton(
-              "h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+              `h-9 px-4 rounded-md text-sm font-medium ${BRAND_FILL} hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed`,
             )}
           </div>
         </header>
@@ -1908,7 +1934,7 @@ function AnnotateView({
                         aria-label={`Item ${position}${status ? ` (${status})` : ""}`}
                         className={`h-10 w-full rounded-md border text-sm font-medium transition-colors cursor-pointer flex items-center justify-center ${
                           isCurrent
-                            ? "border-foreground bg-foreground text-background"
+                            ? TILE_CURRENT_CLASS
                             : status
                               ? TILE_STATUS_CLASS[status]
                               : "border-border bg-background text-foreground hover:bg-muted/50"
