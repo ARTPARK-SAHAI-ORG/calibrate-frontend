@@ -83,8 +83,22 @@ export type OrganizationSettings = {
      *  workspace that has no number of its own. */
     default_messages_per_day?: number;
   };
-  /** What a new labelling job starts with. */
-  labelling_jobs?: Partial<LabellingDefaults>;
+  /** The workspace's own colour, used on the main buttons of its labelling
+   *  jobs. Empty means the app's usual black. */
+  branding?: { primary_colour?: string | null };
+  /** What a new labelling job starts with, and the welcome window every
+   *  labelling job of the workspace opens on. */
+  labelling_jobs?: Partial<LabellingDefaults & WelcomeSettings>;
+};
+
+/** The welcome window a labeller sees first. An empty heading or
+ *  description means the standard one; on a task, it means "the same as the
+ *  workspace". */
+export type WelcomeSettings = {
+  welcome_heading: string | null;
+  /** Formatted text, as the description editor writes it. */
+  welcome_description: string | null;
+  show_example_image: boolean;
 };
 
 export type ReasoningMode = "optional" | "required" | "hidden";
@@ -101,6 +115,8 @@ export type Organization = {
   name: string;
   is_personal: boolean;
   settings?: OrganizationSettings;
+  /** Where the workspace's logo can be read from, or null when it has none. */
+  logo_url?: string | null;
   created_by_user_id: string;
   member_role: OrganizationRole;
   created_at: string;
@@ -133,12 +149,29 @@ export function workspaceDefaultMessagesPerDay(
 export function workspaceLabellingDefaults(
   org: Organization | undefined,
 ): LabellingDefaults {
+  const jobs = org?.settings?.labelling_jobs;
   return {
-    comments_enabled: true,
-    show_rating_scores: true,
-    reasoning_mode: "optional",
-    ...org?.settings?.labelling_jobs,
+    comments_enabled: jobs?.comments_enabled ?? true,
+    show_rating_scores: jobs?.show_rating_scores ?? true,
+    reasoning_mode: jobs?.reasoning_mode ?? "optional",
   };
+}
+
+/** The welcome window this workspace's labelling jobs open on. */
+export function workspaceWelcome(org: Organization | undefined): WelcomeSettings {
+  const jobs = org?.settings?.labelling_jobs;
+  return {
+    welcome_heading: jobs?.welcome_heading ?? null,
+    welcome_description: jobs?.welcome_description ?? null,
+    show_example_image: jobs?.show_example_image ?? true,
+  };
+}
+
+/** The workspace's own colour, or null for the app's usual black. */
+export function workspacePrimaryColour(
+  org: Organization | undefined,
+): string | null {
+  return org?.settings?.branding?.primary_colour ?? null;
 }
 
 export type OrganizationMember = {

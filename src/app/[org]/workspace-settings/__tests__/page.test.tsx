@@ -1,6 +1,6 @@
 /**
  * The workspace settings page: Members opens first, and the General tab holds
- * the workspace name and how a model comparison runs its models.
+ * the workspace's own settings, saved by one Save button in the page header.
  *
  * The page's hooks are mocked so the test drives one workspace and watches the
  * save call, the same way the workspace switcher test does.
@@ -16,12 +16,22 @@ jest.mock("sonner", () => ({
 import { toast } from "sonner";
 
 jest.mock("../../../../components/AppLayout", () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AppLayout: ({
+    children,
+    headerActions,
+  }: {
+    children: React.ReactNode;
+    headerActions?: React.ReactNode;
+  }) => (
+    <>
+      <header>{headerActions}</header>
+      {children}
+    </>
+  ),
   useHideFloatingButton: () => {},
 }));
 
 const updateOrganizationMock = jest.fn();
-const renameOrganizationMock = jest.fn();
 let mockOrganizations: Organization[] = [];
 
 jest.mock("../../../../hooks", () => ({
@@ -31,7 +41,6 @@ jest.mock("../../../../hooks", () => ({
   useOrganizations: () => ({
     organizations: mockOrganizations,
     isLoading: false,
-    renameOrganization: renameOrganizationMock,
     updateOrganization: updateOrganizationMock,
   }),
   useOrgMembers: () => ({
@@ -57,11 +66,6 @@ jest.mock("../../../../hooks", () => ({
   seedOrgsCache: jest.fn(),
 }));
 
-/** A workspace saved as running the models one after another. */
-const RUNS_ONE_AFTER_ANOTHER: Partial<Organization> = {
-  settings: { model_benchmarking: { run_models_in_parallel: false } },
-};
-
 function makeOrg(overrides: Partial<Organization> = {}): Organization {
   return {
     uuid: "org-1",
@@ -84,7 +88,6 @@ function openSettingsTab() {
 beforeEach(() => {
   mockOrganizations = [makeOrg()];
   updateOrganizationMock.mockReset();
-  renameOrganizationMock.mockReset();
   (toast.success as jest.Mock).mockReset();
 });
 
@@ -93,7 +96,7 @@ it("opens the General tab from the address", () => {
 
   expect(
     screen.getByRole("heading", {
-      name: "Benchmarking",
+      name: "LLM benchmarking",
     }),
   ).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "Parallel" })).toBeChecked();
@@ -108,7 +111,7 @@ it("has a General tab that opens from a click", async () => {
 
   expect(
     screen.getByRole("heading", {
-      name: "Benchmarking",
+      name: "LLM benchmarking",
     }),
   ).toBeInTheDocument();
 });
@@ -121,9 +124,9 @@ it("opens on the Members tab, with the name kept to General", () => {
   expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 });
 
-it("renames the workspace from the General tab", async () => {
+it("saves the General tab from the Save button in the header", async () => {
   const user = setupUser();
-  renameOrganizationMock.mockResolvedValue(undefined);
+  updateOrganizationMock.mockResolvedValue(makeOrg({ name: "Acme Clinics" }));
   openSettingsTab();
 
   const nameInput = screen.getByRole("textbox", { name: "Name" });
@@ -132,90 +135,37 @@ it("renames the workspace from the General tab", async () => {
   await user.type(nameInput, "Acme Clinics");
   await user.click(screen.getByRole("button", { name: "Save" }));
 
-  expect(renameOrganizationMock).toHaveBeenCalledWith("org-1", "Acme Clinics");
+  expect(updateOrganizationMock).toHaveBeenCalledWith(
+    "org-1",
+    expect.objectContaining({ name: "Acme Clinics" }),
+  );
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Workspace name updated"),
+    expect(toast.success).toHaveBeenCalledWith("Workspace settings saved"),
   );
 });
 
-it("shows the workspace's saved choice", () => {
-  mockOrganizations = [makeOrg(RUNS_ONE_AFTER_ANOTHER)];
-  openSettingsTab();
-
-  expect(screen.getByRole("radio", { name: "Sequential" })).toBeChecked();
-});
-
-it("saves one after another and says so", async () => {
+it("shows the Save button on the General tab only", async () => {
   const user = setupUser();
-  updateOrganizationMock.mockResolvedValue(makeOrg(RUNS_ONE_AFTER_ANOTHER));
   openSettingsTab();
-
-  await user.click(screen.getByRole("radio", { name: "Sequential" }));
-
-  await waitFor(() =>
-    expect(updateOrganizationMock).toHaveBeenCalledWith("org-1", {
-      settings: { model_benchmarking: { run_models_in_parallel: false } },
-    }),
-  );
-  await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith(
-      "Saved how the models run in a comparison",
-    ),
-  );
+  // Nothing has changed yet, the welcome description editor included.
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Members" }));
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 });
 
-it("keeps the saved choice on screen while the workspace catches up", async () => {
+it("keeps what was typed on the General tab while another tab is open", async () => {
   const user = setupUser();
-  updateOrganizationMock.mockResolvedValue(makeOrg(RUNS_ONE_AFTER_ANOTHER));
   openSettingsTab();
 
-  await user.click(screen.getByRole("radio", { name: "Sequential" }));
-  await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith(
-      "Saved how the models run in a comparison",
-    ),
+  const nameInput = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(nameInput);
+  await user.type(nameInput, "Acme Clinics");
+  await user.click(screen.getByRole("button", { name: "Members" }));
+  expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "General" }));
+
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+    "Acme Clinics",
   );
-
-  // `mockOrganizations` still says Parallel, standing in for the workspace
-  // list this page holds not having been read again yet. The choice just
-  // saved must not jump back to Parallel while that happens.
-  expect(screen.getByRole("radio", { name: "Sequential" })).toBeChecked();
-  expect(screen.getByRole("radio", { name: "Parallel" })).not.toBeChecked();
-});
-
-it("keeps the choice disabled until the save answers", async () => {
-  const user = setupUser();
-  let finishSave: (value: Organization | null) => void = () => {};
-  updateOrganizationMock.mockReturnValue(
-    new Promise<Organization | null>((resolve) => {
-      finishSave = resolve;
-    }),
-  );
-  openSettingsTab();
-
-  await user.click(screen.getByRole("radio", { name: "Sequential" }));
-
-  await waitFor(() =>
-    expect(screen.getByRole("radio", { name: "Sequential" })).toBeDisabled(),
-  );
-  expect(screen.getByRole("radio", { name: "Parallel" })).toBeDisabled();
-  // The row the user clicked is the one shown while it is being saved.
-  expect(screen.getByRole("radio", { name: "Sequential" })).toBeChecked();
-
-  finishSave(makeOrg(RUNS_ONE_AFTER_ANOTHER));
-  await waitFor(() =>
-    expect(screen.getByRole("radio", { name: "Sequential" })).toBeEnabled(),
-  );
-});
-
-it("puts the choice back when the save fails", async () => {
-  const user = setupUser();
-  updateOrganizationMock.mockRejectedValue(new Error("Workspace is read only"));
-  openSettingsTab();
-
-  await user.click(screen.getByRole("radio", { name: "Sequential" }));
-
-  expect(await screen.findByText("Workspace is read only")).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "Parallel" })).toBeChecked();
-  expect(toast.success).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });

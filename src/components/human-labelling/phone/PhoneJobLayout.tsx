@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ErrorNote } from "@/components/ui";
+import { BRAND_FILL } from "@/lib/branding";
 import { FlagIcon } from "../CannotRateCard";
 
 // The pieces of the labelling page on a phone. They only draw: the page hands
@@ -20,9 +21,9 @@ const ICON_BUTTON =
 const SIDE_BUTTON =
   "w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-foreground/20 bg-background text-foreground cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
 
-/** Classes for the big black button the page puts in `PhoneFooter`'s `main`. */
-export const PHONE_MAIN_BUTTON =
-  "flex-1 min-w-0 h-12 rounded-xl bg-foreground text-background text-base font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
+/** Classes for the big button the page puts in `PhoneFooter`'s `main`: the
+ *  workspace colour, black when it has none. */
+export const PHONE_MAIN_BUTTON = `flex-1 min-w-0 h-12 rounded-xl ${BRAND_FILL} text-base font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30`;
 
 /** The small bar at the top of a panel that slides up from the bottom. */
 export function GrabHandle() {

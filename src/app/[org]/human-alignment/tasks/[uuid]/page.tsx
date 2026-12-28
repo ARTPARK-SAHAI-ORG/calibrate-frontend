@@ -69,6 +69,10 @@ import {
   type LabellingJobSettings,
 } from "@/components/human-labelling/AssignAnnotatorsDialog";
 import { EditTaskDialog } from "@/components/human-labelling/EditTaskDialog";
+import {
+  type TaskWelcomeValues,
+  useTaskWelcomeSettings,
+} from "@/components/human-labelling/TaskWelcomeSettings";
 import { ItemDetailDialog } from "@/components/human-labelling/ItemDetailDialog";
 import {
   JobsCreatedDialog,
@@ -121,7 +125,7 @@ import {
 import { parseBackendTime } from "@/lib/relativeTime";
 import { CheckboxInput } from "@/components/ui/SelectCheckbox";
 
-type Tab = "overview" | "items" | "jobs" | "runs";
+type Tab = "overview" | "items" | "jobs" | "runs" | "settings";
 
 const ITEMS_SORT_KEY = "calibrate:items-sort-updated-at";
 /** Per-batch page size used by "Export CSV" to pull the full task
@@ -130,7 +134,7 @@ const ITEMS_SORT_KEY = "calibrate:items-sort-updated-at";
  * remaining batches. */
 const ITEMS_EXPORT_BATCH_SIZE = 1_000_000;
 
-const TABS: Tab[] = ["overview", "items", "jobs", "runs"];
+const TABS: Tab[] = ["overview", "items", "jobs", "runs", "settings"];
 
 type EvaluatorRunMetricEntry = number | { type?: string; mean?: number | null };
 
@@ -214,6 +218,7 @@ type LabellingTask = {
   name: string;
   type?: "llm" | "llm-general" | "stt" | "tts" | "conversation";
   description?: string;
+  settings?: Partial<TaskWelcomeValues> | null;
   created_at?: string;
   updated_at?: string;
   evaluators?: {
@@ -1073,6 +1078,12 @@ function LabellingTaskPageInner() {
       setTaskFetchCompleted(true);
     }
   }, [accessToken, uuid, resetErrorCode, captureError]);
+
+  const welcomeSettings = useTaskWelcomeSettings({
+    task,
+    accessToken,
+    onSaved: fetchTask,
+  });
 
   // Reorder linked evaluators. `targetOrder` is the new desired ordered
   // list of uuids — must be the exact same set currently linked to the
@@ -2298,7 +2309,10 @@ function LabellingTaskPageInner() {
               </div>
             )}
           </div>
-          {task && (
+          {task && activeTab === "settings" && (
+            <div className="flex-shrink-0">{welcomeSettings.saveButton}</div>
+          )}
+          {task && activeTab !== "settings" && (
             <div className="flex items-center gap-2 flex-shrink-0">
               <Tooltip content="Edit name and description" position="top">
                 <button
@@ -2465,6 +2479,7 @@ function LabellingTaskPageInner() {
                   ? `Evaluation runs (${runs.length})`
                   : "Evaluation runs",
             },
+            { id: "settings", label: "Settings" },
           ]}
           active={activeTab}
           onChange={handleTabChange}
@@ -3420,6 +3435,8 @@ function LabellingTaskPageInner() {
             taskUuid={uuid}
           />
         )}
+
+        {activeTab === "settings" && welcomeSettings.content}
       </div>
 
       {accessToken && (

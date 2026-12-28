@@ -3,6 +3,15 @@
 import type { ReactNode } from "react";
 import { useDialogNavKeys } from "@/hooks/useDialogNavKeys";
 import type { LabellingJobKind } from "@/lib/onboarding/tours/labellingJob";
+import {
+  BRAND_FILL,
+  DEFAULT_WELCOME_HEADING,
+  brandStyle,
+  isBlankHtml,
+  lineAsHtml,
+  type WelcomeForm,
+} from "@/lib/branding";
+import { RichTextView } from "@/components/rich-text/RichText";
 
 const CARD =
   "bg-background text-foreground rounded-2xl p-3.5 shadow-md text-[13px] w-full md:w-auto";
@@ -141,18 +150,51 @@ const INTRO: Record<
   },
 };
 
+/** The standard line for each kind of job, shown until a workspace or a task
+ *  writes its own description. */
+export function standardWelcomeLine(kind: LabellingJobKind): string {
+  return INTRO[kind].line;
+}
+
+/** The welcome window for a kind of job when nobody has changed it. */
+export function standardWelcome(kind: LabellingJobKind): WelcomeForm {
+  return {
+    heading: DEFAULT_WELCOME_HEADING,
+    description: lineAsHtml(INTRO[kind].line),
+    showExampleImage: true,
+  };
+}
+
 /** The first thing a labeller sees on a job: what they are here to do. Skipping
- *  ends here; Begin goes on to the walkthrough of the real page. */
+ *  ends here; Begin goes on to the walkthrough of the real page.
+ *
+ *  `contained` draws it inside its parent rather than over the whole screen,
+ *  for the preview in the settings, where its buttons do nothing. */
 export function LabellingJobIntro({
   kind,
   onSkip,
   onStart,
+  heading,
+  description,
+  showExampleImage = true,
+  logoUrl,
+  colour,
+  phone = false,
+  contained = false,
 }: {
   kind: LabellingJobKind;
   onSkip: () => void;
   onStart: () => void;
+  heading?: string | null;
+  /** Formatted text; empty shows the standard line for the kind of job. */
+  description?: string | null;
+  showExampleImage?: boolean;
+  logoUrl?: string | null;
+  colour?: string | null;
+  phone?: boolean;
+  contained?: boolean;
 }) {
-  useDialogNavKeys({ isOpen: true, onClose: onSkip });
+  useDialogNavKeys({ isOpen: !contained, onClose: onSkip });
   const { line, item, question, answers, pickSecond } = INTRO[kind];
   const answer = (text: string, picked: boolean) => (
     <span
@@ -167,63 +209,116 @@ export function LabellingJobIntro({
       {text}
     </span>
   );
+  const BUTTON =
+    "h-11 rounded-md text-[15px] flex items-center gap-2 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-foreground/30";
   return (
-    <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 md:p-4">
+    <div
+      style={brandStyle(colour)}
+      className={`${contained ? "absolute" : "fixed"} inset-0 z-50 flex bg-black/50 ${
+        phone ? "items-end" : "items-center justify-center p-4"
+      }`}
+    >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="labelling-intro-title"
-        className="bg-background w-full md:max-w-[560px] rounded-t-2xl md:rounded-2xl shadow-2xl overflow-hidden max-h-full overflow-y-auto"
+        role={contained ? "group" : "dialog"}
+        aria-modal={contained ? undefined : "true"}
+        aria-labelledby={contained ? undefined : "labelling-intro-title"}
+        aria-label={contained ? "Preview of the welcome window" : undefined}
+        className={`bg-background w-full shadow-2xl overflow-hidden max-h-full overflow-y-auto ${
+          phone ? "rounded-t-2xl" : "max-w-[560px] rounded-2xl"
+        }`}
       >
-        <div
-          aria-hidden
-          className="flex flex-col md:flex-row items-center justify-center gap-3 p-5 md:p-6 bg-gradient-to-br from-blue-50 to-emerald-50 dark:from-blue-500/10 dark:to-emerald-500/10"
-        >
-          <div className={`${CARD} md:w-60 md:shrink-0`}>{item}</div>
-          <svg
-            className="w-6 h-6 shrink-0 rotate-90 md:rotate-0 text-foreground"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
+        {showExampleImage && (
+          <div
+            aria-hidden
+            className={`flex items-center justify-center gap-3 bg-gradient-to-br from-blue-50 to-emerald-50 dark:from-blue-500/10 dark:to-emerald-500/10 ${
+              phone ? "flex-col p-5" : "flex-row p-6"
+            }`}
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M5 12h14m-6-6l6 6-6 6"
-            />
-          </svg>
-          <div className={`${CARD} md:w-48 md:shrink-0`}>
-            <p className="font-semibold mb-2.5">{question}</p>
-            <div className="flex gap-1.5">
-              {answer(answers[0], !pickSecond)}
-              {answer(answers[1], !!pickSecond)}
+            <div className={`${CARD} ${phone ? "w-full" : "w-60 shrink-0"}`}>
+              {item}
+            </div>
+            <svg
+              className={`w-6 h-6 shrink-0 text-foreground ${phone ? "rotate-90" : ""}`}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M5 12h14m-6-6l6 6-6 6"
+              />
+            </svg>
+            <div className={`${CARD} ${phone ? "w-full" : "w-48 shrink-0"}`}>
+              <p className="font-semibold mb-2.5">{question}</p>
+              <div className="flex gap-1.5">
+                {answer(answers[0], !pickSecond)}
+                {answer(answers[1], !!pickSecond)}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="p-5">
+        )}
+        <div className={phone ? "px-5 pt-5 pb-6" : "px-10 pt-9 pb-10"}>
+          {logoUrl && (
+            // A logo is any shape: it keeps its own proportions at a fixed height.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={logoUrl}
+              alt=""
+              className={`block w-auto object-contain ${
+                phone ? "h-9 max-w-[180px] mb-3.5" : "h-12 max-w-[220px] mb-5"
+              }`}
+            />
+          )}
           <h2
-            id="labelling-intro-title"
-            className="text-lg font-semibold text-foreground"
+            id={contained ? undefined : "labelling-intro-title"}
+            className={`font-bold tracking-[-0.01em] text-foreground ${
+              phone ? "text-[22px] leading-7" : "text-[28px] leading-[34px]"
+            }`}
           >
-            Welcome to your labelling task
+            {heading || DEFAULT_WELCOME_HEADING}
           </h2>
-          <p className="text-sm text-foreground mt-1.5">{line}</p>
-          <div className="mt-4 flex justify-end gap-2">
+          <div
+            className={`mt-3 text-muted-foreground ${
+              phone ? "text-[15px] leading-[22px]" : "text-base leading-6"
+            }`}
+          >
+            {description && !isBlankHtml(description) ? (
+              <RichTextView html={description} />
+            ) : (
+              <p>{line}</p>
+            )}
+          </div>
+          <div className="mt-7 flex gap-2">
             <button
               type="button"
-              onClick={onSkip}
-              className="h-9 px-3 rounded-md text-sm font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+              autoFocus={!contained}
+              onClick={onStart}
+              className={`${BUTTON} ${BRAND_FILL} px-[22px] font-semibold hover:opacity-90 transition-opacity`}
             >
-              Skip
+              Begin
+              <svg
+                aria-hidden
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+                />
+              </svg>
             </button>
             <button
               type="button"
-              autoFocus
-              onClick={onStart}
-              className="h-9 px-4 rounded-md text-sm font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+              onClick={onSkip}
+              className={`${BUTTON} px-[18px] font-medium border border-border bg-background text-foreground hover:bg-muted/50 transition-colors`}
             >
-              Begin
+              Skip
             </button>
           </div>
         </div>
