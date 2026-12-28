@@ -157,18 +157,31 @@ export function GeneralSettings({
         setLogoFile(null);
         setLogoUrl(latest.logo_url ?? null);
       }
+      // Only the parts that changed are sent: a backend that does not know a
+      // setting yet refuses the whole request when it is sent.
+      const was = formOf(saved);
+      const changed = (key: keyof typeof form) =>
+        JSON.stringify(form[key]) !== JSON.stringify(was[key]);
       const welcome = welcomeToSave(form.welcome, WELCOME_BASE);
       const updated = await updateOrganization(org.uuid, {
         name: form.name.trim(),
         settings: {
-          branding: { primary_colour: form.colour },
-          labelling_jobs: {
-            welcome_heading: welcome.welcome_heading,
-            welcome_description: welcome.welcome_description,
-            show_example_image: form.welcome.showExampleImage,
-          },
-          model_benchmarking: { run_models_in_parallel: form.parallel },
-          talk_to_agent: { default_messages_per_day: perDay },
+          ...(changed("colour") && {
+            branding: { primary_colour: form.colour },
+          }),
+          ...(changed("welcome") && {
+            labelling_jobs: {
+              welcome_heading: welcome.welcome_heading,
+              welcome_description: welcome.welcome_description,
+              show_example_image: form.welcome.showExampleImage,
+            },
+          }),
+          ...(changed("parallel") && {
+            model_benchmarking: { run_models_in_parallel: form.parallel },
+          }),
+          ...(changed("perDay") && {
+            talk_to_agent: { default_messages_per_day: perDay },
+          }),
         },
       });
       if (updated) {

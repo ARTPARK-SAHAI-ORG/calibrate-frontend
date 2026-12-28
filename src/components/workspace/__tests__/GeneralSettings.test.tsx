@@ -132,6 +132,22 @@ it("draws Save in the header, greyed out until something changes", async () => {
   expect(saveButton()).toBeDisabled();
 });
 
+it("sends only the settings that changed", async () => {
+  const user = setupUser();
+  renderSettings();
+  const name = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Acme Clinics");
+  await user.click(saveButton());
+
+  await waitFor(() =>
+    expect(updateOrganization).toHaveBeenCalledWith("org-1", {
+      name: "Acme Clinics",
+      settings: {},
+    }),
+  );
+});
+
 it("saves everything on the tab in one request", async () => {
   const user = setupUser();
   renderSettings();
