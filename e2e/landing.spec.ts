@@ -7,7 +7,7 @@ test.describe("Landing page", () => {
     await page.goto("/");
     // The hero <h1> uses a non-breaking hyphen, so match a substring.
     await expect(
-      page.getByRole("heading", { name: /AI agent evaluation for/ }),
+      page.getByRole("heading", { name: /Operationalise AI evals within/ }),
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Get started" }).first(),
