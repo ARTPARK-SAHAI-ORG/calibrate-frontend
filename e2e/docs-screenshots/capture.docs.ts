@@ -42,7 +42,9 @@ test("docs screenshots", async ({ page, browser, request, baseURL }) => {
   const failed: string[] = [];
   const call = <T>(urlPath: string, body?: unknown, method?: string) =>
     api<T>(request, urlPath, body, method);
-  for (const shot of shots(demo, seeded, call)) {
+  // DOCS_SCREENSHOTS_ONLY=<file>,<file> takes only those shots.
+  const only = process.env.DOCS_SCREENSHOTS_ONLY?.split(",").filter(Boolean);
+  for (const shot of shots(demo, seeded, call).filter((s) => !only || only.includes(s.file))) {
     const p = shot.signedOut ? signedOut : page;
     try {
       await p.goto(shot.signedOut ? shot.path : `/${workspace}${shot.path}`);
