@@ -43,6 +43,11 @@ jest.mock("../../../../../hooks", () => ({
   useOpenRouterModels: () => ({ providers: [], availability: null }),
 }));
 
+jest.mock("sonner", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+import { toast } from "sonner";
+
 import SimulationDetailPage from "../page";
 
 const BACKEND = "https://api.example.com";
@@ -125,4 +130,118 @@ it("picks a connection agent with custom fields and launches a text simulation",
       }),
     ),
   );
+});
+
+describe("a simulation that is already set up", () => {
+  // The PUT is answered only when the test says so, to see the button while
+  // the request is going.
+  let answerPut: (response: unknown) => void;
+
+  beforeEach(() => {
+    jest.mocked(toast.success).mockClear();
+    jest.mocked(toast.error).mockClear();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = url.replace(BACKEND, "");
+      if (path === "/simulations/sim-1" && init?.method === "GET")
+        return ok({
+          uuid: "sim-1",
+          name: "Clinic",
+          created_at: "2024-01-01",
+          updated_at: "2024-01-01",
+          agent: {
+            uuid: "agent-1",
+            name: "Clinic Bot",
+            type: "connection",
+            config: { connection_verified: true },
+          },
+          personas: [{ uuid: "p-1", name: "Anxious parent", description: "" }],
+          scenarios: [{ uuid: "s-1", name: "Book a visit", description: "" }],
+          evaluators: [],
+        });
+      if (path === "/simulations/sim-1" && init?.method === "PUT")
+        return new Promise((resolve) => {
+          answerPut = resolve;
+        });
+      if (path === "/agents") return ok([AGENT]);
+      if (path === "/personas")
+        return ok([
+          { uuid: "p-1", name: "Anxious parent", description: "" },
+          { uuid: "p-2", name: "Calm caller", description: "" },
+        ]);
+      if (path === "/scenarios")
+        return ok([{ uuid: "s-1", name: "Book a visit", description: "" }]);
+      return ok([]);
+    });
+  });
+
+  const addCalmCaller = async (user: ReturnType<typeof setupUser>) => {
+    await user.click(await screen.findByText("Anxious parent"));
+    await user.click(await screen.findByText("Calm caller"));
+  };
+
+  it("shows the setup as editable controls, with Save greyed out until a change", async () => {
+    const user = setupUser();
+    render(<SimulationDetailPage />);
+
+    const save = await screen.findByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Add evaluators" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create evaluator" }),
+    ).toBeInTheDocument();
+
+    await addCalmCaller(user);
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("sends the changed setup, stays loading until the backend answers, then says it saved", async () => {
+    const user = setupUser();
+    render(<SimulationDetailPage />);
+    await screen.findByRole("button", { name: "Save" });
+    await addCalmCaller(user);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const put = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "PUT",
+    );
+    expect(JSON.parse((put![1] as RequestInit).body as string)).toEqual({
+      name: "Clinic",
+      agent_uuid: "agent-1",
+      persona_uuids: ["p-1", "p-2"],
+      scenario_uuids: ["s-1"],
+      evaluators: [],
+    });
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+
+    answerPut(ok({}));
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Simulation saved"),
+    );
+    // What is on screen is now what is saved.
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("shows the backend's reason when the save is refused", async () => {
+    const user = setupUser();
+    render(<SimulationDetailPage />);
+    await screen.findByRole("button", { name: "Save" });
+    await addCalmCaller(user);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    answerPut({
+      ok: false,
+      status: 400,
+      json: async () => ({ detail: "Persona p-2 not found" }),
+    });
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Persona p-2 not found"),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
 });

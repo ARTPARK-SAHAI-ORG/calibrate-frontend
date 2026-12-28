@@ -31,8 +31,6 @@ type RunEvaluatorsPanelProps = {
   onRefresh: () => void;
   /** One line saying what these evaluators do here, shown while none is added. */
   description: string;
-  /** Show the chosen evaluators with nothing to add, create or remove. */
-  readOnly?: boolean;
   /** Anything that belongs above the list, such as what a run always measures. */
   beforeList?: React.ReactNode;
 };
@@ -53,7 +51,6 @@ export function RunEvaluatorsPanel({
   onSelectedChange,
   onRefresh,
   description,
-  readOnly = false,
   beforeList,
 }: RunEvaluatorsPanelProps) {
   const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -85,7 +82,7 @@ export function RunEvaluatorsPanel({
   }, [isLoading, available, selectedUuids, onSelectedChange]);
   const unselected = available.filter((e) => !selectedUuids.includes(e.uuid));
 
-  const addButtons = readOnly ? null : (
+  const addButtons = (
     <>
       <AddEvaluatorsButton onClick={() => setAddDialogOpen(true)} />
       <CreateEvaluatorButton onClick={() => setCreateFlowOpen(true)} />
@@ -120,10 +117,7 @@ export function RunEvaluatorsPanel({
             No evaluators added
           </h3>
           <p className="text-sm md:text-base text-muted-foreground mb-3 md:mb-4 text-center max-w-md">
-            {description}
-            {readOnly
-              ? "."
-              : ". Add one from your library or create a new one."}
+            {description}. Add one from your library or create a new one.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3">
             {addButtons}
@@ -132,51 +126,45 @@ export function RunEvaluatorsPanel({
       ) : (
         <EvaluatorsTable
           evaluators={selected}
-          bulk={
-            readOnly
-              ? undefined
-              : {
-                  selection,
-                  verb: "Remove",
-                  onClick: () =>
-                    onSelectedChange(
-                      selectedUuids.filter(
-                        (uuid) => !selection.selectedUuids.has(uuid),
-                      ),
-                    ),
-                }
-          }
+          bulk={{
+            selection,
+            verb: "Remove",
+            onClick: () =>
+              onSelectedChange(
+                selectedUuids.filter(
+                  (uuid) => !selection.selectedUuids.has(uuid),
+                ),
+              ),
+          }}
           toolbar={addButtons}
           // Copying adds to this run, so it goes with Remove.
-          renderActions={(evaluator) =>
-            !readOnly && (
-              <>
-                <DuplicateEvaluatorButton
-                  evaluator={evaluator}
-                  onCreated={(created) => {
-                    // The copy is chosen for this run and the library
-                    // re-read, the same as Create evaluator.
-                    onSelectedChange([...selectedUuids, created.uuid]);
-                    onRefresh();
-                  }}
-                />
-                <Tooltip content="Remove from this run" position="top">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSelectedChange(
-                        selectedUuids.filter((uuid) => uuid !== evaluator.uuid),
-                      )
-                    }
-                    className={EVALUATOR_CARD_BUTTON_CLASS}
-                  >
-                    <XIcon className="w-4 h-4" />
-                    Remove
-                  </button>
-                </Tooltip>
-              </>
-            )
-          }
+          renderActions={(evaluator) => (
+            <>
+              <DuplicateEvaluatorButton
+                evaluator={evaluator}
+                onCreated={(created) => {
+                  // The copy is chosen for this run and the library
+                  // re-read, the same as Create evaluator.
+                  onSelectedChange([...selectedUuids, created.uuid]);
+                  onRefresh();
+                }}
+              />
+              <Tooltip content="Remove from this run" position="top">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectedChange(
+                      selectedUuids.filter((uuid) => uuid !== evaluator.uuid),
+                    )
+                  }
+                  className={EVALUATOR_CARD_BUTTON_CLASS}
+                >
+                  <XIcon className="w-4 h-4" />
+                  Remove
+                </button>
+              </Tooltip>
+            </>
+          )}
         />
       )}
 

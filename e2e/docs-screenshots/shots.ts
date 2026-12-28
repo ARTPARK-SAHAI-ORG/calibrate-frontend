@@ -961,8 +961,8 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       waitFor: button("Copy link"),
     },
     {
-      // Last in this group: it adds a simulation. A configured simulation
-      // shows its evaluators read-only, so this one has only a name.
+      // Last in this group: it adds a simulation. This one has only a name,
+      // so the window lists every evaluator in the library.
       file: "simulations-add-evaluators",
       path: "/simulations",
       action: async (page) => {
