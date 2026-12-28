@@ -21,7 +21,7 @@ export type Crumb = {
 function withTooltip(title: string | undefined, step: React.ReactNode) {
   if (!title) return step;
   return (
-    <Tooltip content={title} className="min-w-0">
+    <Tooltip content={title} className="min-w-0 max-w-64">
       {step}
     </Tooltip>
   );

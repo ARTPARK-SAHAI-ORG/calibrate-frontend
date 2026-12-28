@@ -79,6 +79,8 @@ describe("Breadcrumbs", () => {
     // jsdom draws no layout, so this checks the classes that make the cut.
     const name = screen.getByRole("button", { name: "A very long agent name" });
     expect(name).toHaveClass("block", "max-w-full", "truncate");
+    // A long name stops at about 256 pixels, however wide the bar is.
+    expect(name.parentElement).toHaveClass("max-w-64");
   });
 
   it("keeps the first step in full, so only the later ones cut short", () => {
