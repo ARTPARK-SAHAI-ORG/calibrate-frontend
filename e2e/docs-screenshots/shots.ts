@@ -85,6 +85,50 @@ async function fakeModelCatalog(page: Page, models: string[]) {
   await page.reload();
 }
 
+/**
+ * Draws a pink box round one thing and an arrow to it, the marking the docs'
+ * small pictures use. In the sidebar the page beside it is hidden, so only the
+ * marked entry and its neighbours show.
+ */
+async function markOnly(page: Page, target: Locator, inSidebar: boolean) {
+  await target.waitFor();
+  if (inSidebar) {
+    await page.evaluate(() => {
+      const main = document.querySelector("main");
+      if (main) (main as HTMLElement).style.visibility = "hidden";
+    });
+  }
+  await target.evaluate((el, side) => {
+    const r = el.getBoundingClientRect();
+    const pink = "#ec4899";
+    const box = document.createElement("div");
+    Object.assign(box.style, {
+      position: "fixed",
+      left: `${r.left - 5}px`,
+      top: `${r.top - 4}px`,
+      width: `${r.width + 10}px`,
+      height: `${r.height + 8}px`,
+      border: `3px solid ${pink}`,
+      borderRadius: "10px",
+      zIndex: "2147483647",
+      pointerEvents: "none",
+    });
+    const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    arrow.setAttribute("width", "70");
+    arrow.setAttribute("height", "24");
+    arrow.innerHTML = `<line x1="68" y1="12" x2="14" y2="12" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="2,12 18,3 18,21" fill="${pink}"/>`;
+    Object.assign(arrow.style, {
+      position: "fixed",
+      left: `${r.right + 12}px`,
+      top: `${r.top + r.height / 2 - 12}px`,
+      zIndex: "2147483647",
+      pointerEvents: "none",
+    });
+    document.body.append(box, arrow);
+    void side;
+  }, inSidebar);
+}
+
 export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
   const ws = (path: string) => `/${s.workspaceId}${path}`;
   const ev = `/evaluators/${s.evaluatorIds[0]}`;
@@ -320,6 +364,47 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     },
 
     // evaluators
+    // Where each kind of evaluator lives, one marked picture each.
+    {
+      file: "evaluators-find-agents",
+      path: "/agents",
+      action: async (page) =>
+        markOnly(
+          page,
+          page.getByRole("complementary").getByRole("link", { name: "Evaluators", exact: true }).first(),
+          true,
+        ),
+      waitFor: text("Human alignment"),
+      clip: { x: 0, y: 130, width: 340, height: 120 },
+    },
+    {
+      file: "evaluators-find-stt",
+      path: "/stt",
+      action: async (page) =>
+        markOnly(page, page.getByRole("button", { name: "Evaluators", exact: true }).first(), false),
+      waitFor: button("Evaluators"),
+      clip: { x: 260, y: 60, width: 760, height: 160 },
+    },
+    {
+      file: "evaluators-find-tts",
+      path: "/tts",
+      action: async (page) =>
+        markOnly(page, page.getByRole("button", { name: "Evaluators", exact: true }).first(), false),
+      waitFor: button("Evaluators"),
+      clip: { x: 260, y: 60, width: 760, height: 160 },
+    },
+    {
+      file: "evaluators-find-simulations",
+      path: "/agents",
+      action: async (page) =>
+        markOnly(
+          page,
+          page.getByRole("complementary").getByRole("link", { name: "Evaluators", exact: true }).nth(1),
+          true,
+        ),
+      waitFor: text("Human alignment"),
+      clip: { x: 0, y: 380, width: 340, height: 180 },
+    },
     {
       file: "evaluators-list",
       path: "/agent-evaluators",
