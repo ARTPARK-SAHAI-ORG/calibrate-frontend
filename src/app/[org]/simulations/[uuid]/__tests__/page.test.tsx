@@ -132,6 +132,35 @@ it("picks a connection agent with custom fields and launches a text simulation",
   );
 });
 
+it("says so in an alert when the first Create is refused", async () => {
+  const alert = jest.spyOn(window, "alert").mockImplementation(() => {});
+  const put = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+    url.endsWith("/simulations/sim-1") && init?.method === "PUT"
+      ? { ok: false, status: 500, json: async () => ({}) }
+      : put(url, init),
+  );
+  const user = setupUser();
+  render(<SimulationDetailPage />);
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Choose an agent for this simulation",
+    }),
+  );
+  await user.click(await screen.findByText("Clinic Bot"));
+  await user.click(screen.getByText("Choose one or more personas"));
+  await user.click(await screen.findByText("Anxious parent"));
+  await user.click(screen.getByText("Choose one or more scenarios"));
+  await user.click(await screen.findByText("Book a visit"));
+  await user.click(screen.getByRole("button", { name: "Create" }));
+
+  await waitFor(() =>
+    expect(alert).toHaveBeenCalledWith("Failed to update simulation"),
+  );
+  expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument();
+  alert.mockRestore();
+});
+
 describe("a simulation that is already set up", () => {
   // The PUT is answered only when the test says so, to see the button while
   // the request is going.

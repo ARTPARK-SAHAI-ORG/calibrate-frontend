@@ -30,6 +30,9 @@ const config = {
     // it can be in, and it is not reachable from any E2E run, since joining
     // needs a real invite link.
     "src/app/invite/[[]token[]]/page.tsx",
+    // And the simulation page: its component test covers creating the setup
+    // and saving changes to it, which no E2E run edits.
+    "src/app/[[]org[]]/simulations/[[]uuid[]]/page.tsx",
     "!src/instrumentation*.ts",
     "!src/middleware.ts",
     // NextAuth v5 config — providers, callbacks, and the backend token
