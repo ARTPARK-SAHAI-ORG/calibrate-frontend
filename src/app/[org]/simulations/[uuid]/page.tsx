@@ -32,7 +32,10 @@ import {
 } from "@/components/simulation-tabs";
 import { LIMITS, showLimitToast } from "@/constants/limits";
 import { useSidebarState } from "@/lib/sidebar";
-import { readNameConflictMessage } from "@/lib/parseBackendError";
+import {
+  parseBackendErrorResponse,
+  readNameConflictMessage,
+} from "@/lib/parseBackendError";
 
 type PersonaData = {
   uuid: string;
@@ -86,6 +89,21 @@ type SimulationData = {
   scenarios?: ScenarioData[];
   evaluators?: EvaluatorData[];
 };
+
+/** One string per setup, so two setups compare equal when they choose the same things. */
+function setupKey(
+  agentUuid: string | undefined,
+  personaUuids: string[],
+  scenarioUuids: string[],
+  evaluatorUuids: string[],
+): string {
+  return JSON.stringify([
+    agentUuid ?? "",
+    [...personaUuids].sort(),
+    [...scenarioUuids].sort(),
+    [...evaluatorUuids].sort(),
+  ]);
+}
 
 export default function SimulationDetailPage() {
   const router = useRouter();
@@ -146,7 +164,15 @@ export default function SimulationDetailPage() {
 
   // Configuration state (whether config has been saved/created)
   const [isConfigured, setIsConfigured] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  // The setup as last saved, to tell whether Save has anything to send.
+  const [savedSetup, setSavedSetup] = useState("");
+  const currentSetup = setupKey(
+    selectedAgent?.uuid,
+    selectedPersonas.map((p) => p.uuid),
+    selectedScenarios.map((s) => s.uuid),
+    selectedMetricUuids,
+  );
 
   // Name editing state
   const [isEditNameDialogOpen, setIsEditNameDialogOpen] = useState(false);
@@ -244,11 +270,13 @@ export default function SimulationDetailPage() {
     }
   };
 
-  const handleCreate = async () => {
+  // Creates the setup the first time, and saves changes to it after that.
+  const handleSave = async () => {
     if (!simulation) return;
+    const saving = isConfigured;
 
     try {
-      setIsCreating(true);
+      setIsSaving(true);
       const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
       if (!backendUrl) {
         throw new Error("BACKEND_URL environment variable is not set");
@@ -285,15 +313,27 @@ export default function SimulationDetailPage() {
       }
 
       if (!response.ok) {
-        throw new Error("Failed to update simulation");
+        throw new Error(
+          saving
+            ? await parseBackendErrorResponse(
+                response,
+                "Error saving simulation",
+              )
+            : "Failed to update simulation",
+        );
       }
 
+      setSavedSetup(currentSetup);
       setIsConfigured(true);
+      if (saving) toast.success("Simulation saved");
     } catch (err) {
       reportError("Error updating simulation:", err);
-      alert(err instanceof Error ? err.message : "Failed to update simulation");
+      const message =
+        err instanceof Error ? err.message : "Failed to update simulation";
+      if (saving) toast.error(message);
+      else alert(message);
     } finally {
-      setIsCreating(false);
+      setIsSaving(false);
     }
   };
 
@@ -373,6 +413,14 @@ export default function SimulationDetailPage() {
           if (data.evaluators) {
             setSelectedMetricUuids(data.evaluators.map((m) => m.uuid));
           }
+          setSavedSetup(
+            setupKey(
+              data.agent?.uuid,
+              (data.personas ?? []).map((p) => p.uuid),
+              (data.scenarios ?? []).map((s) => s.uuid),
+              (data.evaluators ?? []).map((m) => m.uuid),
+            ),
+          );
         }
       } catch (err) {
         reportError("Error fetching simulation:", err);
@@ -606,13 +654,9 @@ export default function SimulationDetailPage() {
       ? []
       : [
           {
-            label: isLoading
-              ? "Loading..."
-              : simulation?.name || "Simulation",
-            onClick:
-              !isLoading && simulation ? handleOpenEditName : undefined,
-            title:
-              !isLoading && simulation ? "Click to edit name" : undefined,
+            label: isLoading ? "Loading..." : simulation?.name || "Simulation",
+            onClick: !isLoading && simulation ? handleOpenEditName : undefined,
+            title: !isLoading && simulation ? "Click to edit name" : undefined,
           },
         ]),
   ];
@@ -671,6 +715,8 @@ export default function SimulationDetailPage() {
           agent={selectedAgent}
           isLaunching={isLaunching}
           onLaunch={handleLaunch}
+          hasUnsavedChanges={currentSetup !== savedSetup}
+          hasNoEvaluators={selectedMetricUuids.length === 0}
         />
       </div>
     ) : null;
@@ -757,8 +803,9 @@ export default function SimulationDetailPage() {
                 evaluatorsLoading={metricsLoading}
                 onEvaluatorsRefresh={() => setMetricsReloadKey((k) => k + 1)}
                 isConfigured={isConfigured}
-                isCreating={isCreating}
-                onCreateClick={handleCreate}
+                hasChanges={currentSetup !== savedSetup}
+                isSaving={isSaving}
+                onSaveClick={handleSave}
                 isAgentConnection={selectedAgent?.type === "connection"}
               />
             )}

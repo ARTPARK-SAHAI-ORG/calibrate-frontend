@@ -5,6 +5,7 @@ import { AgentPicker, Agent } from "@/components/AgentPicker";
 import { MultiSelectPicker, PickerItem } from "@/components/MultiSelectPicker";
 import { RunEvaluatorsPanel } from "@/components/evaluations/RunEvaluatorsPanel";
 import { Link } from "@/lib/nav";
+import { Tooltip } from "@/components/Tooltip";
 import type { EvaluatorData } from "@/lib/evaluatorApi";
 
 type SimulationConfigTabProps = {
@@ -24,9 +25,12 @@ type SimulationConfigTabProps = {
   onEvaluatorsChange: (next: string[]) => void;
   evaluatorsLoading: boolean;
   onEvaluatorsRefresh: () => void;
+  /** The simulation exists, so the button saves changes instead of creating it. */
   isConfigured: boolean;
-  isCreating: boolean;
-  onCreateClick: () => void;
+  /** Something on the form differs from what is saved. */
+  hasChanges: boolean;
+  isSaving: boolean;
+  onSaveClick: () => void;
   // Used to show voice simulation restriction for agent connections
   isAgentConnection?: boolean;
 };
@@ -48,8 +52,9 @@ export function SimulationConfigTab({
   evaluatorsLoading,
   onEvaluatorsRefresh,
   isConfigured,
-  isCreating,
-  onCreateClick,
+  hasChanges,
+  isSaving,
+  onSaveClick,
   isAgentConnection,
 }: SimulationConfigTabProps) {
   // Only while the simulation is still being set up: an unverified agent then
@@ -64,15 +69,13 @@ export function SimulationConfigTab({
         onSelectAgent={onSelectAgent}
         label="Select agent"
         placeholder="Choose an agent for this simulation"
-        disabled={isConfigured}
         disableGeneralAgents
       />
 
       {/* An unverified agent stops the setup here: nothing below can be used
           until the connection works, so the rest of the form is replaced by
           the one thing left to do. Once the simulation is configured the form
-          is a record of what was chosen, so it stays on screen and the header
-          keeps its own Verify button. */}
+          stays on screen and the header keeps its own Verify button. */}
       {needsVerification && (
         <div className="space-y-3 p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
           <div className="flex items-start gap-2.5">
@@ -168,7 +171,6 @@ export function SimulationConfigTab({
             placeholder="Choose one or more personas"
             searchPlaceholder="Search personas"
             isLoading={personasLoading}
-            disabled={isConfigured}
           />
 
           {/* Scenarios Picker */}
@@ -180,7 +182,6 @@ export function SimulationConfigTab({
             placeholder="Choose one or more scenarios"
             searchPlaceholder="Search scenarios"
             isLoading={scenariosLoading}
-            disabled={isConfigured}
           />
 
           {/* Evaluators — the same add and create flow as the agent page. */}
@@ -195,24 +196,33 @@ export function SimulationConfigTab({
               selectedUuids={selectedEvaluatorUuids}
               onSelectedChange={onEvaluatorsChange}
               onRefresh={onEvaluatorsRefresh}
-              readOnly={isConfigured}
               description="These evaluators evaluate the agent's performance in each simulated conversation"
             />
           </div>
 
-          {/* Create Button - shown when not configured */}
-          {!isConfigured && (
+          {/* Create before the simulation exists, Save after */}
+          <Tooltip
+            content={
+              selectedEvaluatorUuids.length === 0
+                ? "Add at least one evaluator"
+                : ""
+            }
+            position="top"
+            className="w-fit"
+          >
             <button
-              onClick={onCreateClick}
+              onClick={onSaveClick}
               disabled={
-                isCreating ||
+                isSaving ||
+                (isConfigured && !hasChanges) ||
                 !selectedAgent ||
                 selectedPersonas.length === 0 ||
-                selectedScenarios.length === 0
+                selectedScenarios.length === 0 ||
+                selectedEvaluatorUuids.length === 0
               }
               className="h-10 px-5 rounded-md text-base font-medium bg-foreground text-background hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
             >
-              {isCreating ? (
+              {isSaving ? (
                 <>
                   <svg
                     className="w-4 h-4 animate-spin"
@@ -233,8 +243,10 @@ export function SimulationConfigTab({
                       d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                     ></path>
                   </svg>
-                  Creating...
+                  {isConfigured ? "Saving..." : "Creating..."}
                 </>
+              ) : isConfigured ? (
+                "Save"
               ) : (
                 <>
                   <svg
@@ -254,7 +266,7 @@ export function SimulationConfigTab({
                 </>
               )}
             </button>
-          )}
+          </Tooltip>
         </>
       )}
     </div>

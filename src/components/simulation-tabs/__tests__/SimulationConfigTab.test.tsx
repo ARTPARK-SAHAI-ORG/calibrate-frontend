@@ -98,8 +98,9 @@ function baseProps(
     evaluatorsLoading: false,
     onEvaluatorsRefresh: jest.fn(),
     isConfigured: false,
-    isCreating: false,
-    onCreateClick: jest.fn(),
+    hasChanges: false,
+    isSaving: false,
+    onSaveClick: jest.fn(),
     ...overrides,
   };
 }
@@ -256,22 +257,83 @@ describe("SimulationConfigTab", () => {
     ).toHaveTextContent("idle");
   });
 
-  it("disables all pickers and hides the Create button when isConfigured is true", () => {
+  it("keeps every control editable once the simulation is configured", () => {
     render(<SimulationConfigTab {...baseProps({ isConfigured: true })} />);
     expect(screen.getByTestId("agent-picker")).toHaveTextContent(
-      "agent-disabled",
+      "agent-enabled",
     );
     expect(screen.getByTestId("multiselect-Select personas")).toHaveTextContent(
-      "disabled",
+      "enabled",
     );
     expect(
       screen.getByTestId("multiselect-Select scenarios"),
-    ).toHaveTextContent("disabled");
-    // The evaluators panel has nothing to add or remove once configured.
+    ).toHaveTextContent("enabled");
     expect(
-      screen.queryByRole("button", { name: "Add evaluators" }),
+      screen.getByRole("button", { name: "Add evaluators" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create evaluator" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("Create")).not.toBeInTheDocument();
+  });
+
+  it("lets a configured simulation's evaluators be removed", async () => {
+    const user = setupUser();
+    const onEvaluatorsChange = jest.fn();
+    render(
+      <SimulationConfigTab
+        {...baseProps({
+          isConfigured: true,
+          selectedEvaluatorUuids: ["m1"],
+          onEvaluatorsChange,
+        })}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onEvaluatorsChange).toHaveBeenCalledWith([]);
+  });
+
+  it("greys out Save until something differs from what is saved", () => {
+    const filled = {
+      selectedEvaluatorUuids: ["m1"],
+      isConfigured: true,
+      selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
+      selectedPersonas: PERSONAS,
+      selectedScenarios: SCENARIOS,
+    };
+    const { rerender } = render(
+      <SimulationConfigTab
+        {...baseProps({
+          selectedEvaluatorUuids: ["m1"],
+          ...filled,
+          hasChanges: false,
+        })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    rerender(
+      <SimulationConfigTab {...baseProps({ ...filled, hasChanges: true })} />,
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("greys out Save while saving and says Saving...", () => {
+    render(
+      <SimulationConfigTab
+        {...baseProps({
+          isConfigured: true,
+          hasChanges: true,
+          isSaving: true,
+          selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
+          selectedPersonas: PERSONAS,
+          selectedScenarios: SCENARIOS,
+        })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
   });
 
   it("enables pickers and shows the Create button when not configured", () => {
@@ -291,6 +353,7 @@ describe("SimulationConfigTab", () => {
     render(
       <SimulationConfigTab
         {...baseProps({
+          selectedEvaluatorUuids: ["m1"],
           selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
           selectedPersonas: PERSONAS,
           selectedScenarios: SCENARIOS,
@@ -300,14 +363,33 @@ describe("SimulationConfigTab", () => {
     expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
   });
 
-  it("disables Create and shows a spinner + Creating... while isCreating", () => {
+  it("greys out Create with no evaluators, and says why on hover", async () => {
+    const user = setupUser();
+    render(
+      <SimulationConfigTab
+        {...baseProps({
+          selectedAgent: { uuid: "a1", name: "Agent", type: "agent" } as never,
+          selectedPersonas: [PERSONAS[0]],
+          selectedScenarios: [SCENARIOS[0]],
+        })}
+      />,
+    );
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    await user.hover(create.parentElement!);
+    expect(
+      await screen.findByText("Add at least one evaluator"),
+    ).toBeInTheDocument();
+  });
+
+  it("disables Create and shows a spinner + Creating... while saving", () => {
     render(
       <SimulationConfigTab
         {...baseProps({
           selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
           selectedPersonas: PERSONAS,
           selectedScenarios: SCENARIOS,
-          isCreating: true,
+          isSaving: true,
         })}
       />,
     );
@@ -316,20 +398,21 @@ describe("SimulationConfigTab", () => {
     expect(screen.getByText("Creating...")).toBeInTheDocument();
   });
 
-  it("calls onCreateClick when the Create button is clicked", async () => {
+  it("calls onSaveClick when the Create button is clicked", async () => {
     const user = setupUser();
-    const onCreateClick = jest.fn();
+    const onSaveClick = jest.fn();
     render(
       <SimulationConfigTab
         {...baseProps({
+          selectedEvaluatorUuids: ["m1"],
           selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
           selectedPersonas: PERSONAS,
           selectedScenarios: SCENARIOS,
-          onCreateClick,
+          onSaveClick,
         })}
       />,
     );
     await user.click(screen.getByRole("button", { name: "Create" }));
-    expect(onCreateClick).toHaveBeenCalledTimes(1);
+    expect(onSaveClick).toHaveBeenCalledTimes(1);
   });
 });

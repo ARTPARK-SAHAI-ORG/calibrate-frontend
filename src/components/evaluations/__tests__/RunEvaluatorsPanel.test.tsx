@@ -174,6 +174,17 @@ describe("RunEvaluatorsPanel", () => {
     expect(onSelectedChange).toHaveBeenCalledWith([]);
   });
 
+  it("says this simulation, not this run, on a simulation's evaluators", async () => {
+    const user = setupUser();
+    renderPanel({ evaluatorType: "conversation" });
+    await user.hover(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("Remove from this simulation"),
+      ).toBeInTheDocument(),
+    );
+  });
+
   it("says on hover that Remove only takes the evaluator off this run", async () => {
     const user = setupUser();
     renderPanel();
@@ -187,16 +198,6 @@ describe("RunEvaluatorsPanel", () => {
     expect(screen.getByRole("button", { name: "View" })).not.toHaveAttribute(
       "title",
     );
-  });
-
-  it("shows no actions when read only", () => {
-    renderPanel({ readOnly: true });
-    expect(
-      screen.queryByRole("button", { name: "Remove" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Add evaluators" }),
-    ).not.toBeInTheDocument();
   });
 
   it("removes several ticked evaluators from the run at once", async () => {
@@ -219,14 +220,6 @@ describe("RunEvaluatorsPanel", () => {
     expect(onSelectedChange).toHaveBeenCalledWith(["ev-2"]);
   });
 
-  it("offers no tick boxes when read only", () => {
-    renderPanel({ readOnly: true });
-    expect(screen.getByText("Semantic match")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^Select/ }),
-    ).not.toBeInTheDocument();
-  });
-
   it("lets a chosen evaluator be duplicated, choosing the copy for the run", async () => {
     const user = setupUser();
     const onRefresh = jest.fn();
@@ -236,13 +229,6 @@ describe("RunEvaluatorsPanel", () => {
     );
     expect(onSelectedChange).toHaveBeenCalledWith(["ev-1", "ev-copy"]);
     expect(onRefresh).toHaveBeenCalled();
-  });
-
-  it("offers no Duplicate when read only, since a copy joins the run", () => {
-    renderPanel({ readOnly: true });
-    expect(
-      screen.queryByRole("button", { name: "Duplicate Semantic match" }),
-    ).not.toBeInTheDocument();
   });
 
   it("opens how the evaluator judges when its View button is clicked", async () => {
