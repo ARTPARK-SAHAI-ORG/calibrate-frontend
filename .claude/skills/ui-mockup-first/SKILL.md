@@ -23,7 +23,7 @@ wrong thing. For every screen the change touches:
   memory. Examples that went wrong when drawn from memory: the Copy link
   button colour (it is amber in `ShareButton`), the selection bar above the
   traces table (`TracesTabContent`), the evaluator verdict card
-  (`EvaluatorVerdictCard`), and the workspace settings General tab.
+  (`EvaluatorVerdictCard`), and the Settings tab of Your workspace.
 - Reuse what exists. A share toggle is the existing `ShareButton` look, a
   verdict is the existing verdict card, a setting is the existing card style
   on that tab. Never invent a new design for something the app already has.

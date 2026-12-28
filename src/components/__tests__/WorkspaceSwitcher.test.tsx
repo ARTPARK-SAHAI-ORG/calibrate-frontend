@@ -108,7 +108,7 @@ describe("WorkspaceSwitcher", () => {
         screen.getByRole("button", { name: "Create workspace" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("link", { name: "Workspace settings" }),
+        screen.getByRole("link", { name: "Your workspace" }),
       ).toHaveAttribute(
         "href",
         `/${PERSONAL}/workspace-settings?tab=members`,
@@ -156,7 +156,7 @@ describe("WorkspaceSwitcher", () => {
       expect(pushMock).toHaveBeenCalledWith(`/${ACME}/agents`);
     });
 
-    it("stays on workspace settings when switching from there", async () => {
+    it("stays on Your workspace when switching from there", async () => {
       const user = setupUser();
       setLocation("/workspace-settings");
       render(<WorkspaceSwitcher collapsed={false} />);
@@ -270,7 +270,7 @@ describe("WorkspaceSwitcher", () => {
 
       await user.click(screen.getByRole("button", { name: /Personal/ }));
       await user.click(
-        screen.getByRole("link", { name: "Workspace settings" }),
+        screen.getByRole("link", { name: "Your workspace" }),
       );
 
       await waitFor(() =>
@@ -290,7 +290,7 @@ describe("WorkspaceSwitcher", () => {
       expect(screen.getByText("No workspaces yet.")).toBeInTheDocument();
       // With no active org, the settings and API keys links are hidden.
       expect(
-        screen.queryByRole("link", { name: "Workspace settings" }),
+        screen.queryByRole("link", { name: "Your workspace" }),
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("link", { name: "API keys" }),

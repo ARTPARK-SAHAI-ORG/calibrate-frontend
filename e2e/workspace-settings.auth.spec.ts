@@ -1,4 +1,4 @@
-// Backend-backed workspace-settings flows: rename the workspace (General tab),
+// Backend-backed workspace-settings flows: rename the workspace (Settings tab),
 // create + revoke an API key (API keys tab), and create a new workspace via the
 // sidebar switcher. Exercises useOrganizations, useWorkspaceApiKeys,
 // CreateApiKeyDialog, CreateWorkspaceDialog, and the settings tab layout. Run
@@ -6,9 +6,9 @@
 import { test, expect } from "./fixtures";
 import { openWorkspaceSettings, waitForOrgReady } from "./helpers";
 
-test.describe("Workspace settings (authenticated, real backend)", () => {
-  test("renames the active workspace on the General tab", async ({ page }) => {
-    await openWorkspaceSettings(page, "General");
+test.describe("Your workspace (authenticated, real backend)", () => {
+  test("renames the active workspace on the Settings tab", async ({ page }) => {
+    await openWorkspaceSettings(page, "Settings");
 
     // The "Name" input is pre-filled with the current name; the Save button
     // in the page header enables once it differs.
@@ -18,7 +18,7 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     // Success surfaces a confirmation toast.
-    await expect(page.getByText("Workspace settings saved")).toBeVisible({
+    await expect(page.getByText("Settings saved")).toBeVisible({
       timeout: 15000,
     });
   });
@@ -77,10 +77,10 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
     await dialog.getByRole("button", { name: "Revoke", exact: true }).click();
   });
 
-  test("the General tab says how the models run in a comparison", async ({
+  test("the Settings tab says how the models run in a comparison", async ({
     page,
   }) => {
-    await openWorkspaceSettings(page, "General");
+    await openWorkspaceSettings(page, "Settings");
 
     await expect(
       page.getByRole("heading", {

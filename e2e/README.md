@@ -46,7 +46,7 @@ Specs are split into two Playwright **projects** (see `playwright.config.ts`):
 | Project | Command | Backend | Specs |
 | --- | --- | --- | --- |
 | `public` | `npm run test:e2e` | none | `login.spec.ts`, `signup.spec.ts`, `landing.spec.ts` — public routes, client-side validation/behavior (any `*.spec.ts` that isn't `*.auth.spec.ts`) |
-| `authenticated` | `npm run test:e2e:integration` | self-booted (fake-AI) | `*.auth.spec.ts` — logged-in CRUD flows against a real backend (agents/agent detail, tools, evaluators, personas/scenarios, STT/TTS datasets, simulations, workspace settings, and cross-page navigation) |
+| `authenticated` | `npm run test:e2e:integration` | self-booted (fake-AI) | `*.auth.spec.ts` — logged-in CRUD flows against a real backend (agents/agent detail, tools, evaluators, personas/scenarios, STT/TTS datasets, simulations, Your workspace, and cross-page navigation) |
 
 `test:e2e:integration` boots its own backend (see below); use
 `test:e2e:authenticated` to run against one you already have up. The

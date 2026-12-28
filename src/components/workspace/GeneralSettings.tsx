@@ -188,10 +188,10 @@ export function GeneralSettings({
         setSaved(updated);
         setForm(formOf(updated));
       }
-      toast.success("Workspace settings saved");
+      toast.success("Settings saved");
     } catch (err) {
       toast.error(
-        parseBackendErrorMessage(err, "Failed to save the workspace settings"),
+        parseBackendErrorMessage(err, "Failed to save the settings"),
       );
     } finally {
       setIsSaving(false);

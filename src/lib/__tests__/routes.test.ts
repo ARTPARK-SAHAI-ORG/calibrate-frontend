@@ -150,7 +150,7 @@ describe("landingPathAfterSwitch", () => {
     expect(landingPathAfterSwitch("/analytics")).toBe(HOME_PATH);
   });
 
-  it("stays on workspace settings", () => {
+  it("stays on Your workspace", () => {
     expect(landingPathAfterSwitch("/workspace-settings")).toBe(
       "/workspace-settings",
     );

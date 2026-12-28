@@ -91,7 +91,7 @@ beforeEach(() => {
   (toast.success as jest.Mock).mockReset();
 });
 
-it("opens the General tab from the address", () => {
+it("opens the Settings tab from the address", () => {
   openSettingsTab();
 
   expect(
@@ -102,12 +102,12 @@ it("opens the General tab from the address", () => {
   expect(screen.getByRole("radio", { name: "Parallel" })).toBeChecked();
 });
 
-it("has a General tab that opens from a click", async () => {
+it("has a Settings tab that opens from a click", async () => {
   const user = setupUser();
   window.history.replaceState(null, "", "/");
   render(<WorkspaceSettingsPage />);
 
-  await user.click(screen.getByRole("button", { name: "General" }));
+  await user.click(screen.getByRole("button", { name: "Settings" }));
 
   expect(
     screen.getByRole("heading", {
@@ -116,7 +116,7 @@ it("has a General tab that opens from a click", async () => {
   ).toBeInTheDocument();
 });
 
-it("opens on the Members tab, with the name kept to General", () => {
+it("opens on the Members tab, with the name kept to Settings", () => {
   window.history.replaceState(null, "", "/");
   render(<WorkspaceSettingsPage />);
 
@@ -124,7 +124,7 @@ it("opens on the Members tab, with the name kept to General", () => {
   expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 });
 
-it("saves the General tab from the Save button in the header", async () => {
+it("saves the Settings tab from the Save button in the header", async () => {
   const user = setupUser();
   updateOrganizationMock.mockResolvedValue(makeOrg({ name: "Acme Clinics" }));
   openSettingsTab();
@@ -140,11 +140,11 @@ it("saves the General tab from the Save button in the header", async () => {
     expect.objectContaining({ name: "Acme Clinics" }),
   );
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Workspace settings saved"),
+    expect(toast.success).toHaveBeenCalledWith("Settings saved"),
   );
 });
 
-it("shows the Save button on the General tab only", async () => {
+it("shows the Save button on the Settings tab only", async () => {
   const user = setupUser();
   openSettingsTab();
   // Nothing has changed yet, the welcome description editor included.
@@ -153,7 +153,7 @@ it("shows the Save button on the General tab only", async () => {
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 });
 
-it("keeps what was typed on the General tab while another tab is open", async () => {
+it("keeps what was typed on the Settings tab while another tab is open", async () => {
   const user = setupUser();
   openSettingsTab();
 
@@ -162,7 +162,7 @@ it("keeps what was typed on the General tab while another tab is open", async ()
   await user.type(nameInput, "Acme Clinics");
   await user.click(screen.getByRole("button", { name: "Members" }));
   expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "General" }));
+  await user.click(screen.getByRole("button", { name: "Settings" }));
 
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
     "Acme Clinics",

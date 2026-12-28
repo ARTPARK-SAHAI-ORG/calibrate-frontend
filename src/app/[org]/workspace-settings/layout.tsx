@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Workspace settings | Calibrate",
+  title: "Your workspace | Calibrate",
 };
 
 export default function WorkspaceSettingsLayout({

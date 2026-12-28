@@ -60,7 +60,7 @@ export async function waitForOrgReady(page: Page): Promise<void> {
  */
 export async function openWorkspaceSettings(
   page: Page,
-  tab: "Members" | "API keys" | "General" = "Members",
+  tab: "Members" | "API keys" | "Settings" = "Members",
 ): Promise<void> {
   await page.goto("/workspace-settings");
   await waitForOrgReady(page);

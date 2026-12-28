@@ -38,7 +38,7 @@ const SETTINGS_TABS = [
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys" },
   { id: "provider-keys", label: "Bring your own keys (BYOK)" },
-  { id: "general", label: "General" },
+  { id: "general", label: "Settings" },
 ] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
@@ -50,7 +50,7 @@ export default function WorkspaceSettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTab>("members");
 
   useEffect(() => {
-    document.title = "Workspace settings | Calibrate";
+    document.title = "Your workspace | Calibrate";
   }, []);
 
   // Open the tab named by `?tab=`, so a reload or a shared link keeps the user
@@ -110,7 +110,7 @@ export default function WorkspaceSettingsPage() {
       onSidebarToggle={() => setSidebarOpen(!sidebarOpen)}
       customHeader={
         <h1 className="text-base md:text-lg font-semibold text-foreground">
-          Workspace settings
+          Your workspace
         </h1>
       }
       headerActions={
