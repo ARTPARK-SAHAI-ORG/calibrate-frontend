@@ -55,3 +55,6 @@ next-env.d.ts
 
 # Playwright auth state (backend-backed E2E)
 e2e/.auth/
+
+# docs videos made by npm run docs:videos
+/docs-videos/
