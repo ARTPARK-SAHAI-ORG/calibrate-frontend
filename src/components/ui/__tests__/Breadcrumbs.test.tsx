@@ -5,10 +5,7 @@ describe("Breadcrumbs", () => {
   it("links every step except the one you are on", () => {
     render(
       <Breadcrumbs
-        items={[
-          { label: "Agents", href: "/agents" },
-          { label: "Support bot" },
-        ]}
+        items={[{ label: "Agents", href: "/agents" }, { label: "Support bot" }]}
       />,
     );
 
@@ -64,6 +61,24 @@ describe("Breadcrumbs", () => {
 
     await user.click(screen.getByRole("button", { name: "Support bot" }));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("cuts a long editable name short inside its box, so it never runs over what follows", () => {
+    render(
+      <Breadcrumbs
+        items={[
+          { label: "Agents", href: "/agents" },
+          {
+            label: "A very long agent name",
+            onClick: jest.fn(),
+            title: "Click to edit name",
+          },
+        ]}
+      />,
+    );
+    // jsdom draws no layout, so this checks the classes that make the cut.
+    const name = screen.getByRole("button", { name: "A very long agent name" });
+    expect(name).toHaveClass("block", "max-w-full", "truncate");
   });
 
   it("puts a step's own hover text in the app's box, not the browser's", async () => {

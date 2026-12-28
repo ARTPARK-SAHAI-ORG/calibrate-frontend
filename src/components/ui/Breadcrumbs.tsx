@@ -73,7 +73,7 @@ export function Breadcrumbs({
                   type="button"
                   onClick={item.onClick}
                   aria-current={isLast ? "page" : undefined}
-                  className="font-semibold text-foreground truncate cursor-pointer hover:opacity-70 transition-opacity"
+                  className="block max-w-full font-semibold text-foreground truncate cursor-pointer hover:opacity-70 transition-opacity"
                 >
                   {item.label}
                 </button>,
