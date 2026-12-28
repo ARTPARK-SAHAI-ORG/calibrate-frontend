@@ -2320,9 +2320,51 @@ describe("AddLlmGeneralItemsDialog headings and versions", () => {
       onNext,
       hasNext: true,
     });
-    await user.click(screen.getAllByRole("button", { name: "Remove version" })[0]);
+    await user.click(screen.getByRole("button", { name: "Remove Hindi" }));
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
     expect(onNext).not.toHaveBeenCalled();
+  });
+
+  it("renames and removes a version in both the input and the output", async () => {
+    const user = setupUser();
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    renderDialog({
+      mode: "edit",
+      initialRows: [
+        {
+          ...versioned,
+          outputExtras: { versions: { Hindi: "एक सार", Nurse: "ठीक" } },
+        },
+      ],
+      onSubmit,
+    });
+    await user.click(screen.getByRole("button", { name: "Rename Hindi" }));
+    await user.clear(screen.getByLabelText("Version name"));
+    await user.type(screen.getByLabelText("Version name"), "Translation{Enter}");
+    await user.click(screen.getByRole("button", { name: "Remove Nurse" }));
+    expect(
+      screen.getByText('Remove "Nurse" from the input and the output?'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+
+    await user.click(screen.getByRole("button", { name: "Save item" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [row] = onSubmit.mock.calls[0][0];
+    expect(row.inputExtras).toEqual({
+      label: "English",
+      versions: { Translation: "इसका सार दो" },
+    });
+    expect(row.outputExtras).toEqual({ versions: { Translation: "एक सार" } });
+  });
+
+  it("asks before closing when a version name was typed but not confirmed", async () => {
+    const user = setupUser();
+    const { onClose } = renderDialog({ mode: "edit", initialRows: [versioned] });
+    await user.click(screen.getByRole("button", { name: "Rename Hindi" }));
+    await user.type(screen.getByLabelText("Version name"), "X");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Discard changes?")).toBeInTheDocument();
   });
 
   it("asks before closing when a heading was typed but not confirmed", async () => {

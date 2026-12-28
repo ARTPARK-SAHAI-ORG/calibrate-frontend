@@ -24,11 +24,7 @@ import {
   type RunSummaryRow,
 } from "@/components/human-labelling/AgreementOverviewTable";
 import { summariseValues } from "@/lib/evaluatorResultStat";
-import {
-  exportTextOf,
-  payloadHasVersions,
-  payloadHasVoiceNote,
-} from "@/lib/messageVersions";
+import { exportTextOf, payloadHasVoiceNote } from "@/lib/messageVersions";
 import {
   DID_NOT_RUN_CARD,
   DID_NOT_RUN_TEXT,
@@ -1505,13 +1501,10 @@ export function ItemDetailPane({
   singleAnnotatorFiltered = false,
   itemComments = [],
   cannotRate = [],
-  showJudgeNote = false,
 }: {
   /** Draw the description and metadata in a column of their own on the
    *  left, instead of above the evaluator results. */
   itemDetailsInOwnColumn?: boolean;
-  /** Say that the evaluator read only the default text. Only on an evaluator run. */
-  showJudgeNote?: boolean;
   item: Item;
   taskType: LabellingTaskFull["type"];
   evaluators: {
@@ -1561,10 +1554,12 @@ export function ItemDetailPane({
   // pane drops it for those types (same as the annotation job view).
   const paneHasOwnPadding = itemPaneHasOwnPadding(taskType);
   const topMargin = paneHasOwnPadding ? "mt-4 md:mt-6" : "";
-  const judgedTranscript =
-    showJudgeNote &&
-    payloadHasVoiceNote(item.payload) &&
-    runs.some((r) => r.value?.value !== null && r.value?.value !== undefined);
+  // An evaluator that did not run leaves a reason and no score, so it read
+  // nothing.
+  const scored = runs.some(
+    (r) => r.value?.value !== null && r.value?.value !== undefined,
+  );
+  const judgedTranscript = scored && payloadHasVoiceNote(item.payload);
 
   return (
     <div className="flex flex-col md:flex-row min-h-0 flex-1 md:overflow-hidden">
@@ -1587,20 +1582,16 @@ export function ItemDetailPane({
           paneHasOwnPadding ? "pb-4 md:pb-6" : "py-4 md:py-6"
         }`}
       >
-        {showJudgeNote && payloadHasVersions(item.payload) && (
-          <div
-            className={`mb-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground ${topMargin}`}
-          >
-            The evaluator read the default text of each message. Other
-            versions are shown for comparison and were not sent to it
-          </div>
-        )}
         {judgedTranscript && (
           <InfoNote className={`mb-3 ${topMargin}`}>
             The evaluator read the transcript of the voice note, not the audio
           </InfoNote>
         )}
-        <ItemPane item={item} taskType={taskType} />
+        <ItemPane
+          item={item}
+          taskType={taskType}
+          markEvaluatorText={scored}
+        />
       </div>
       <div className="md:flex-[3] md:min-h-0 md:overflow-y-auto p-4 md:p-6 space-y-3">
         {cannotRate.length > 0 && <CannotRateCard entries={cannotRate} />}
@@ -2266,7 +2257,6 @@ export function EvaluatorRunDetailView({
                   </div>
                 ) : (
                   <ItemDetailPane
-                    showJudgeNote
                     item={currentItem}
                     taskType={task.type}
                     evaluators={evaluatorsForItem(currentItem)}

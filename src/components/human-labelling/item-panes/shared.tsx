@@ -8,12 +8,10 @@ import { readTurnExtras } from "@/lib/messageVersions";
 export function Section({
   title,
   subtitle,
-  subtitleColor = "",
   children,
 }: {
   title: string;
   subtitle?: string;
-  subtitleColor?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -25,7 +23,7 @@ export function Section({
       <div>
         <h3 className="text-sm font-semibold">{title}</h3>
         {subtitle && (
-          <span className={`mt-3 ${PILL_CLASS} ${subtitleColor}`}>
+          <span className={`mt-3 ${PILL_CLASS}`}>
             {subtitle}
           </span>
         )}

@@ -179,4 +179,14 @@ describe("MessageContent", () => {
     rerender(<MessageContent text="Hello" />);
     expect(screen.getByText("Hello")).toBeInTheDocument();
   });
+
+  it("marks the text, not the file, as what the evaluator read", () => {
+    render(<MessageContent file={image} text="A rash" readByEvaluator />);
+    const mark = screen.getByText("Read by the evaluator");
+    expect(mark.nextElementSibling).toHaveTextContent("A rash");
+    expect(
+      thumbnail().compareDocumentPosition(mark) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });

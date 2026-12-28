@@ -132,6 +132,27 @@ async function waitForHistory() {
   );
 }
 
+// The names in the row at the top, read off their buttons.
+const versionNames = () =>
+  screen
+    .queryAllByRole("button", { name: /^Rename / })
+    .map((b) => b.getAttribute("aria-label")!.replace("Rename ", ""));
+const versionTexts = () =>
+  screen
+    .getAllByLabelText("Version text")
+    .map((t) => (t as HTMLTextAreaElement).value);
+
+async function renameVersion(
+  user: ReturnType<typeof setupUser>,
+  from: string,
+  to: string,
+) {
+  await user.click(screen.getByRole("button", { name: `Rename ${from}` }));
+  const input = screen.getByLabelText("Version name");
+  await user.clear(input);
+  await user.type(input, to);
+}
+
 describe("AddTestDialog labelling item headings and versions", () => {
   it("shows labels and versions from the history and writes them back on save", async () => {
     const user = setupUser();
@@ -140,16 +161,8 @@ describe("AddTestDialog labelling item headings and versions", () => {
 
     expect(userHeadings().map((i) => i.value)).toEqual(["Mother", ""]);
     expect(agentHeadings().map((i) => i.value)).toEqual(["Nurse", ""]);
-    expect(
-      screen
-        .getAllByLabelText("Version name")
-        .map((i) => (i as HTMLInputElement).value),
-    ).toEqual(["English", "English", "Hinglish"]);
-    expect(
-      screen
-        .getAllByLabelText("Version text")
-        .map((t) => (t as HTMLTextAreaElement).value),
-    ).toEqual(["Hello", "How are you?", "Kaise ho"]);
+    expect(versionNames()).toEqual(["English", "Hinglish"]);
+    expect(versionTexts()).toEqual(["Hello", "How are you?", "Kaise ho"]);
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -180,7 +193,7 @@ describe("AddTestDialog labelling item headings and versions", () => {
 
     await user.clear(userHeadings()[0]);
     await user.click(screen.getByRole("button", { name: "Confirm heading" }));
-    await user.click(screen.getAllByLabelText("Remove version")[0]);
+    await user.click(screen.getByRole("button", { name: "Remove English" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -251,63 +264,75 @@ describe("AddTestDialog labelling item headings and versions", () => {
     expect(screen.queryByText(/on all (agent|user) messages\?/)).not.toBeInTheDocument();
   });
 
-  it("renames a version and edits its text, keeping the order", async () => {
+  it("renames a version on every message, user's and agent's, and edits its text", async () => {
     const user = setupUser();
     const onSubmit = renderDialog();
     await waitForHistory();
 
-    const names = screen.getAllByLabelText("Version name");
-    await user.clear(names[1]);
-    await user.type(names[1], "Translation");
-    await user.click(screen.getByRole("button", { name: "Confirm version name" }));
-    const texts = screen.getAllByLabelText("Version text");
-    await user.clear(texts[1]);
-    await user.type(texts[1], "How are you doing?");
+    await renameVersion(user, "English", "Translation{Enter}");
+    expect(versionNames()).toEqual(["Translation", "Hinglish"]);
+    const text = screen.getAllByLabelText("Version text")[1];
+    await user.clear(text);
+    await user.type(text, "How are you doing?");
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     const [config] = onSubmit.mock.calls[0];
+    expect(config.history[0].versions).toEqual({ Translation: "Hello" });
     expect(Object.entries(config.history[1].versions)).toEqual([
       ["Translation", "How are you doing?"],
       ["Hinglish", "Kaise ho"],
     ]);
   });
 
-  it("asks before removing a version; Cancel keeps it and Remove deletes it", async () => {
+  it("asks before removing a version from every message; Cancel keeps it", async () => {
     const user = setupUser();
     const onSubmit = renderDialog();
     await waitForHistory();
 
-    await user.click(screen.getAllByLabelText("Remove version")[2]);
+    await user.click(screen.getByRole("button", { name: "Remove English" }));
     expect(
-      screen.getByText('Remove "Hinglish" from all agent messages?'),
+      screen.getByText('Remove "English" from every message?'),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(
-      screen.queryByText('Remove "Hinglish" from all agent messages?'),
-    ).not.toBeInTheDocument();
-    expect(screen.getAllByLabelText("Version text")).toHaveLength(3);
+    expect(versionTexts()).toHaveLength(3);
 
-    await user.click(screen.getAllByLabelText("Remove version")[2]);
+    await user.click(screen.getByRole("button", { name: "Remove English" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.getAllByLabelText("Version text")).toHaveLength(2);
+    expect(versionTexts()).toEqual(["Kaise ho"]);
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     const [config] = onSubmit.mock.calls[0];
-    expect(config.history[1].versions).toEqual({ English: "How are you?" });
+    expect(config.history[0]).not.toHaveProperty("versions");
+    expect(config.history[1].versions).toEqual({ Hinglish: "Kaise ho" });
   });
 
-  it("closes the remove prompt when the backdrop is clicked", async () => {
+  it("joins two versions into one when no message has both", async () => {
     const user = setupUser();
-    renderDialog();
+    const onSubmit = renderDialog(jest.fn(), {
+      initialConfig: {
+        history: [
+          { role: "user", content: "Namaste", versions: { English: "Hello" } },
+          { role: "assistant", content: "Kaise ho?", versions: { Eng: "Hi" } },
+        ],
+        evaluation: { type: "response" },
+      },
+    });
     await waitForHistory();
-    await user.click(screen.getAllByLabelText("Remove version")[0]);
-    await user.click(
-      document.querySelector(".z-\\[60\\] .bg-black\\/30") as HTMLElement,
-    );
-    expect(
-      screen.queryByText(/from all agent messages\?/),
-    ).not.toBeInTheDocument();
+    await renameVersion(user, "Eng", "English{Enter}");
+    expect(versionNames()).toEqual(["English"]);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const [config] = onSubmit.mock.calls[0];
+    expect(config.history[1].versions).toEqual({ English: "Hi" });
   });
+
+  it("stops the evaluation target line where the versions start", async () => {
+    renderDialog(jest.fn(), { initialConfig: SHARED });
+    await waitForHistory();
+    const main = screen.getByTestId("eval-target-line").parentElement;
+    expect(main).toContainElement(screen.getAllByDisplayValue("Accha")[0]);
+    expect(main).not.toContainElement(screen.getByDisplayValue("Good"));
+  });
+
 
   it("renders none of the heading or version inputs for a plain test", async () => {
     renderDialog(jest.fn(), {
@@ -324,7 +349,7 @@ describe("AddTestDialog labelling item headings and versions", () => {
       screen.queryByLabelText("Heading for this user message"),
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Version text")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Remove version")).not.toBeInTheDocument();
+    expect(screen.queryByText("Versions")).not.toBeInTheDocument();
   });
 
   it("lets a version take a name that exists on every object, such as toString", async () => {
@@ -332,13 +357,8 @@ describe("AddTestDialog labelling item headings and versions", () => {
     const onSubmit = renderDialog();
     await waitForHistory();
 
-    const hinglish = screen.getAllByLabelText(
-      "Version name",
-    )[2] as HTMLInputElement;
-    await user.clear(hinglish);
-    await user.type(hinglish, "toString");
-    await user.click(screen.getByRole("button", { name: "Confirm version name" }));
-    expect(hinglish.value).toBe("toString");
+    await renameVersion(user, "Hinglish", "toString{Enter}");
+    expect(versionNames()).toEqual(["English", "toString"]);
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     const [config] = onSubmit.mock.calls[0];
@@ -382,74 +402,6 @@ describe("AddTestDialog labelling item headings and versions", () => {
     evaluation: { type: "response" },
   };
 
-  const versionNames = () =>
-    screen
-      .getAllByLabelText("Version name")
-      .map((i) => (i as HTMLInputElement).value);
-
-  it("renames a version on every agent message or puts the old name back", async () => {
-    const user = setupUser();
-    const onSubmit = renderDialog(jest.fn(), { initialConfig: SHARED });
-    await waitForHistory();
-
-    const first = screen.getAllByLabelText("Version name")[0];
-    await user.clear(first);
-    await user.type(first, "Translation");
-    expect(versionNames()[0]).toBe("Translation");
-    expect(screen.queryByText(/on all agent messages\?/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Confirm version name" }));
-    expect(
-      screen.getByText('Rename "English" to "Translation" on all agent messages?'),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(versionNames()).toEqual(["English", "Hinglish", "English", "Hinglish"]);
-
-    await user.clear(first);
-    await user.type(first, "Translation");
-    await user.click(screen.getByRole("button", { name: "Confirm version name" }));
-    await user.click(screen.getByRole("button", { name: "Rename all" }));
-    expect(versionNames()).toEqual([
-      "Translation",
-      "Hinglish",
-      "Translation",
-      "Hinglish",
-    ]);
-
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    const [config] = onSubmit.mock.calls[0];
-    expect(Object.keys(config.history[1].versions)).toEqual(["Translation", "Hinglish"]);
-    expect(Object.keys(config.history[3].versions)).toEqual(["Translation", "Hinglish"]);
-  });
-
-  it("removes a version from every agent message", async () => {
-    const user = setupUser();
-    const onSubmit = renderDialog(jest.fn(), { initialConfig: SHARED });
-    await waitForHistory();
-
-    await user.click(screen.getAllByLabelText("Remove version")[1]);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(versionNames()).toEqual(["English", "English"]);
-
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    const [config] = onSubmit.mock.calls[0];
-    expect(config.history[1].versions).toEqual({ English: "How are you?" });
-    expect(config.history[3].versions).toEqual({ English: "Good" });
-  });
-
-  it("puts a version name back when it is left blank", async () => {
-    const user = setupUser();
-    renderDialog(jest.fn(), { initialConfig: SHARED });
-    await waitForHistory();
-
-    const first = screen.getAllByLabelText("Version name")[0];
-    await user.clear(first);
-    await user.click(screen.getByRole("button", { name: "Confirm version name" }));
-    expect(versionNames()[0]).toBe("English");
-    expect(
-      screen.queryByText('Rename "English" to "Translation" on all agent messages?'),
-    ).not.toBeInTheDocument();
-  });
-
   it("gives a new message the role's heading and version names, and needs every version filled", async () => {
     const user = setupUser();
     const onSubmit = renderDialog(jest.fn(), { initialConfig: SHARED });
@@ -461,13 +413,13 @@ describe("AddTestDialog labelling item headings and versions", () => {
     expect(document.body.contains(menu)).toBe(true);
     await user.click(menu);
 
-    expect(versionNames()).toEqual([
-      "English",
-      "Hinglish",
-      "English",
-      "Hinglish",
-      "English",
-      "Hinglish",
+    expect(versionTexts()).toEqual([
+      "How are you?",
+      "Kaise ho",
+      "Good",
+      "Accha",
+      "",
+      "",
     ]);
     const texts = screen.getAllByLabelText("Version text") as HTMLTextAreaElement[];
     expect(texts[4].value).toBe("");
@@ -535,20 +487,6 @@ describe("AddTestDialog labelling item headings and versions", () => {
     expect(config.history[3]).toEqual({ role: "assistant", content: "Accha" });
   });
 
-  it("drops a typed version name on Escape or its cross", async () => {
-    const user = setupUser();
-    renderDialog();
-    await waitForHistory();
-
-    const first = screen.getAllByLabelText("Version name")[0];
-    await user.type(first, "X");
-    expect(versionNames()[0]).toBe("EnglishX");
-    await user.click(screen.getByRole("button", { name: "Cancel version name" }));
-    expect(versionNames()[0]).toBe("English");
-
-    await user.type(first, "Y{Escape}");
-    expect(versionNames()[0]).toBe("English");
-  });
 
   it("drops a typed heading on its cross and applies it with Enter", async () => {
     const user = setupUser();
@@ -580,38 +518,16 @@ describe("AddTestDialog labelling item headings and versions", () => {
     expect(screen.getAllByRole("button", { name: "Confirm heading" })).toHaveLength(1);
   });
 
-  it("applies Enter only to the version name it was pressed in", async () => {
-    const user = setupUser();
-    const onSubmit = renderDialog();
-    await waitForHistory();
-
-    const names = screen.getAllByLabelText("Version name") as HTMLInputElement[];
-    await user.clear(names[1]);
-    await user.type(names[1], "Translation");
-    await user.click(names[2]);
-    await user.keyboard("{Enter}");
-    expect(names[1].value).toBe("Translation");
-    expect(screen.getAllByRole("button", { name: "Confirm version name" })).toHaveLength(1);
-
-    await user.click(screen.getByRole("button", { name: "Cancel version name" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    const [config] = onSubmit.mock.calls[0];
-    expect(Object.keys(config.history[1].versions)).toEqual(["English", "Hinglish"]);
-  });
 
   it("says a version name is taken and will not apply it", async () => {
     const user = setupUser();
     renderDialog(jest.fn(), { initialConfig: SHARED });
     await waitForHistory();
 
-    const first = screen.getAllByLabelText("Version name")[0];
-    await user.clear(first);
-    await user.type(first, "Hinglish");
+    await renameVersion(user, "English", "Hinglish{Enter}");
     expect(screen.getByText("The heading or another version already has this name")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm version name" })).toBeDisabled();
-    await user.keyboard("{Enter}");
-    expect(screen.queryByText(/on all agent messages\?/)).not.toBeInTheDocument();
-    expect(versionNames()).toEqual(["Hinglish", "Hinglish", "English", "Hinglish"]);
+    expect(screen.getByLabelText("Version name")).toHaveValue("Hinglish");
   });
 
   it("gives a new message the role's heading and every version name used on that role", async () => {
@@ -632,7 +548,7 @@ describe("AddTestDialog labelling item headings and versions", () => {
     await user.click(screen.getByRole("button", { name: /Agent message/ }));
     const headings = agentHeadings();
     expect(headings[headings.length - 1].value).toBe("Doctor");
-    expect(versionNames()).toEqual(["Hindi", "Hindi"]);
+    expect(versionTexts()).toEqual(["अच्छा", ""]);
   });
 
   it("ignores Enter while a word is still being typed with an input method", async () => {
@@ -673,7 +589,7 @@ describe("AddTestDialog labelling item headings and versions", () => {
     renderDialog(jest.fn(), { onClose });
     await waitForHistory();
 
-    await user.type(screen.getAllByLabelText("Version name")[0], "X");
+    await renameVersion(user, "English", "X");
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByText("Discard changes?")).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();

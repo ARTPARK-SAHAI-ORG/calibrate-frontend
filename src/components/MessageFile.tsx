@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { LazyAudioPlayer } from "@/components/evaluations/LazyAudioPlayer";
 import { CloseIcon, WarningTriangleIcon } from "@/components/icons";
+import { ReadByEvaluator } from "@/components/VersionTags";
 import { FILE_NOUN, type TurnFile } from "@/lib/messageVersions";
 
 // The same box whether the file loads or not, so a file that arrives late
@@ -171,14 +172,20 @@ function BrokenImageIcon() {
 export function MessageContent({
   file,
   text,
+  readByEvaluator = false,
 }: {
   file?: TurnFile;
   text?: string;
+  /** Say above the text that it is the part the evaluator read. */
+  readByEvaluator?: boolean;
 }) {
   const body = (
-    <p className="text-sm text-foreground whitespace-pre-wrap break-words">
-      {text}
-    </p>
+    <div>
+      {readByEvaluator && <ReadByEvaluator />}
+      <p className="text-sm text-foreground whitespace-pre-wrap break-words">
+        {text}
+      </p>
+    </div>
   );
   if (!file) return body;
   const hasText = !!text?.trim();
