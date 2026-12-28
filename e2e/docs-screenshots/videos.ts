@@ -450,6 +450,8 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       section: "Say whether a reply was good",
       title: "Rate a reply and add it to tests",
       warm: [`${agent}?tab=agent`],
+      // Preview is a link only once the chat link video has shared the agent.
+      needs: "app-agents-chat-link",
       run: async (r) => {
         const g = r.page;
         await r.go(`${agent}?tab=agent`);
