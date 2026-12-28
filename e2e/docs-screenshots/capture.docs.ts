@@ -53,7 +53,7 @@ test("docs screenshots", async ({ page, browser, request, baseURL }) => {
       // Let fetched data and fonts settle after the awaited element appears.
       await p.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
       // Move the pointer off any button so no hover tooltip shows.
-      await p.mouse.move(720, 899);
+      if (!shot.keepPointer) await p.mouse.move(720, 899);
       // The dev server's own badge is not part of the app.
       await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
       // Show the app's public addresses in place of this machine's.

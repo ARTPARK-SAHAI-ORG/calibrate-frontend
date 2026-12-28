@@ -12,6 +12,8 @@ export type Shot = {
   file: string;
   path: string;
   waitFor: (page: Page) => Locator;
+  /** Leave the pointer where the action put it, so a hover box stays open. */
+  keepPointer?: boolean;
   /** Only this part of the page, in pixels, for a small marked picture. */
   clip?: { x: number; y: number; width: number; height: number };
   action?: (page: Page) => Promise<void>;
@@ -430,6 +432,15 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     {
       file: "simulations-text-run",
       path: `/simulations/${s.simulationId}/runs/${s.textRunId}`,
+      // The judge's reasoning shows on hover, so the picture shows one open.
+      action: async (page) => {
+        await page.getByText(d.personas[0].name).first().waitFor();
+        // The conversation that failed, and its circle in the last column.
+        const failed = page.locator("tr", { hasText: "Fail" }).first();
+        await failed.locator("svg").last().hover();
+        await page.waitForTimeout(900);
+      },
+      keepPointer: true,
       waitFor: text(d.personas[0].name),
     },
     {
