@@ -53,6 +53,8 @@ export function RunEvaluatorsPanel({
   description,
   beforeList,
 }: RunEvaluatorsPanelProps) {
+  // A simulation keeps its evaluators; the speech pages pick them for one run.
+  const target = evaluatorType === "conversation" ? "simulation" : "run";
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [createFlowOpen, setCreateFlowOpen] = useState(false);
 
@@ -149,7 +151,7 @@ export function RunEvaluatorsPanel({
                   onRefresh();
                 }}
               />
-              <Tooltip content="Remove from this run" position="top">
+              <Tooltip content={`Remove from this ${target}`} position="top">
                 <button
                   type="button"
                   onClick={() =>
@@ -174,7 +176,7 @@ export function RunEvaluatorsPanel({
         // Deleted from the workspace, so re-read the library rather than
         // leaving a row that opens nothing.
         onEvaluatorDeleted={onRefresh}
-        description="Choose evaluators from your library to use in this run"
+        description={`Choose evaluators from your library to use in this ${target}`}
         allowConversationType={evaluatorType === "conversation"}
         onClose={() => setAddDialogOpen(false)}
         onCreateEvaluator={() => setCreateFlowOpen(true)}

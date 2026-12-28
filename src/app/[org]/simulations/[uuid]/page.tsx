@@ -716,6 +716,7 @@ export default function SimulationDetailPage() {
           isLaunching={isLaunching}
           onLaunch={handleLaunch}
           hasUnsavedChanges={currentSetup !== savedSetup}
+          hasNoEvaluators={selectedMetricUuids.length === 0}
         />
       </div>
     ) : null;

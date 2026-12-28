@@ -298,13 +298,20 @@ describe("SimulationConfigTab", () => {
 
   it("greys out Save until something differs from what is saved", () => {
     const filled = {
+      selectedEvaluatorUuids: ["m1"],
       isConfigured: true,
       selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
       selectedPersonas: PERSONAS,
       selectedScenarios: SCENARIOS,
     };
     const { rerender } = render(
-      <SimulationConfigTab {...baseProps({ ...filled, hasChanges: false })} />,
+      <SimulationConfigTab
+        {...baseProps({
+          selectedEvaluatorUuids: ["m1"],
+          ...filled,
+          hasChanges: false,
+        })}
+      />,
     );
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     rerender(
@@ -346,6 +353,7 @@ describe("SimulationConfigTab", () => {
     render(
       <SimulationConfigTab
         {...baseProps({
+          selectedEvaluatorUuids: ["m1"],
           selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
           selectedPersonas: PERSONAS,
           selectedScenarios: SCENARIOS,
@@ -353,6 +361,25 @@ describe("SimulationConfigTab", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+  });
+
+  it("greys out Create with no evaluators, and says why on hover", async () => {
+    const user = setupUser();
+    render(
+      <SimulationConfigTab
+        {...baseProps({
+          selectedAgent: { uuid: "a1", name: "Agent", type: "agent" } as never,
+          selectedPersonas: [PERSONAS[0]],
+          selectedScenarios: [SCENARIOS[0]],
+        })}
+      />,
+    );
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    await user.hover(create.parentElement!);
+    expect(
+      await screen.findByText("Add at least one evaluator"),
+    ).toBeInTheDocument();
   });
 
   it("disables Create and shows a spinner + Creating... while saving", () => {
@@ -377,6 +404,7 @@ describe("SimulationConfigTab", () => {
     render(
       <SimulationConfigTab
         {...baseProps({
+          selectedEvaluatorUuids: ["m1"],
           selectedAgent: { uuid: "a1", name: "Agent One", verified: true },
           selectedPersonas: PERSONAS,
           selectedScenarios: SCENARIOS,

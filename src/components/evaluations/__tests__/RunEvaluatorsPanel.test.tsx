@@ -174,6 +174,17 @@ describe("RunEvaluatorsPanel", () => {
     expect(onSelectedChange).toHaveBeenCalledWith([]);
   });
 
+  it("says this simulation, not this run, on a simulation's evaluators", async () => {
+    const user = setupUser();
+    renderPanel({ evaluatorType: "conversation" });
+    await user.hover(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("Remove from this simulation"),
+      ).toBeInTheDocument(),
+    );
+  });
+
   it("says on hover that Remove only takes the evaluator off this run", async () => {
     const user = setupUser();
     renderPanel();

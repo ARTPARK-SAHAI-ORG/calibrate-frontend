@@ -10,19 +10,24 @@ export function LaunchSimulationMenu({
   isLaunching,
   onLaunch,
   hasUnsavedChanges = false,
+  hasNoEvaluators = false,
 }: {
   agent: { type?: string; verified?: boolean } | null;
   isLaunching: boolean;
   onLaunch: (type: "text" | "voice") => void;
   /** A run uses the saved setup, so Launch waits until changes are saved. */
   hasUnsavedChanges?: boolean;
+  /** A run needs something to score its conversations. */
+  hasNoEvaluators?: boolean;
 }) {
   const isAgentUnverified = agent?.verified === false;
   const blockedReason = hasUnsavedChanges
     ? "Save your changes first"
-    : isAgentUnverified
-      ? "Agent must be verified before launching a simulation"
-      : "";
+    : hasNoEvaluators
+      ? "Add at least one evaluator"
+      : isAgentUnverified
+        ? "Agent must be verified before launching a simulation"
+        : "";
   const voiceUnsupported = agent?.type === "connection";
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);

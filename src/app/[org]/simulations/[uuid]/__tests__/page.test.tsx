@@ -43,6 +43,19 @@ jest.mock("../../../../../hooks", () => ({
   useOpenRouterModels: () => ({ providers: [], availability: null }),
 }));
 
+// The real window lists the library; the page only needs an evaluator chosen.
+jest.mock("../../../../../components/agent-tabs/AddEvaluatorsDialog", () => ({
+  AddEvaluatorsDialog: ({
+    isOpen,
+    onAdd,
+  }: {
+    isOpen: boolean;
+    onAdd: (uuids: string[]) => void;
+  }) =>
+    isOpen ? (
+      <button onClick={() => onAdd(["e-1"])}>Add Goal Completion</button>
+    ) : null,
+}));
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
@@ -60,6 +73,15 @@ const ok = (body: unknown) => ({
   json: async () => body,
 });
 
+const GOAL = {
+  uuid: "e-1",
+  name: "Goal Completion",
+  description: "",
+  evaluator_type: "conversation",
+  created_at: "2024-01-01",
+  updated_at: "2024-01-01",
+};
+
 const AGENT = {
   uuid: "agent-1",
   name: "Clinic Bot",
@@ -69,6 +91,14 @@ const AGENT = {
 };
 
 let fetchMock: jest.Mock;
+
+/** Adds the one evaluator a new simulation needs, through the Add evaluators window. */
+const addGoalCompletion = async (user: ReturnType<typeof setupUser>) => {
+  await user.click(screen.getByRole("button", { name: "Add evaluators" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Add Goal Completion" }),
+  );
+};
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_BACKEND_URL = BACKEND;
@@ -84,6 +114,7 @@ beforeEach(() => {
     if (path === "/simulations/sim-1" && init?.method === "PUT") return ok({});
     if (path === "/simulations/sim-1/run") return ok({ task_id: "run-1" });
     if (path === "/agents") return ok([AGENT]);
+    if (path.startsWith("/evaluators")) return ok([GOAL]);
     if (path === "/personas")
       return ok([{ uuid: "p-1", name: "Anxious parent", description: "" }]);
     if (path === "/scenarios")
@@ -113,6 +144,7 @@ it("picks a connection agent with custom fields and launches a text simulation",
   await user.click(await screen.findByText("Anxious parent"));
   await user.click(screen.getByText("Choose one or more scenarios"));
   await user.click(await screen.findByText("Book a visit"));
+  await addGoalCompletion(user);
 
   await user.click(screen.getByRole("button", { name: "Create" }));
   await user.click(await screen.findByRole("button", { name: "Launch" }));
@@ -152,6 +184,7 @@ it("says so in an alert when the first Create is refused", async () => {
   await user.click(await screen.findByText("Anxious parent"));
   await user.click(screen.getByText("Choose one or more scenarios"));
   await user.click(await screen.findByText("Book a visit"));
+  await addGoalCompletion(user);
   await user.click(screen.getByRole("button", { name: "Create" }));
 
   await waitFor(() =>
@@ -185,13 +218,15 @@ describe("a simulation that is already set up", () => {
           },
           personas: [{ uuid: "p-1", name: "Anxious parent", description: "" }],
           scenarios: [{ uuid: "s-1", name: "Book a visit", description: "" }],
-          evaluators: [],
+          evaluators: [GOAL],
         });
       if (path === "/simulations/sim-1" && init?.method === "PUT")
         return new Promise((resolve) => {
           answerPut = resolve;
         });
       if (path === "/agents") return ok([AGENT]);
+      if (path.startsWith("/evaluators")) return ok([GOAL]);
+      if (path.startsWith("/evaluators")) return ok([GOAL]);
       if (path === "/personas")
         return ok([
           { uuid: "p-1", name: "Anxious parent", description: "" },
@@ -244,7 +279,7 @@ describe("a simulation that is already set up", () => {
       agent_uuid: "agent-1",
       persona_uuids: ["p-1", "p-2"],
       scenario_uuids: ["s-1"],
-      evaluators: [],
+      evaluators: [{ evaluator_uuid: "e-1" }],
     });
     expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
     expect(toast.success).not.toHaveBeenCalled();

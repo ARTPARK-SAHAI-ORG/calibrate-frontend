@@ -69,6 +69,15 @@ describe("LaunchSimulationMenu", () => {
     ).toBeInTheDocument();
   });
 
+  it("cannot launch with no evaluators, and says why on hover", async () => {
+    const { user } = setup({ hasNoEvaluators: true });
+    expect(launchButton()).toBeDisabled();
+    await user.hover(launchButton().parentElement!);
+    expect(
+      await screen.findByText("Add at least one evaluator"),
+    ).toBeInTheDocument();
+  });
+
   it("offers a connected agent text only, and says why on hover", async () => {
     const { user } = setup({ agent: { type: "connection", verified: true } });
     await user.click(launchButton());
