@@ -1,5 +1,6 @@
 ## December 2026
 
+- The coding agents section on the landing page now lists Antigravity in place of Windsurf ([#1032](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1032))
 - You can now change a simulation's agent, personas, scenarios and evaluators after it is created, and past runs keep the setup they ran with ([#1027](https://github.com/ARTPARK-SAHAI-ORG/calibrate-frontend/pull/1027))
 - A recording can now be added to a dataset or used in an evaluation only if it was uploaded to the same workspace ([#359](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/359))
 - A single upload can now add a text-to-speech item to a dataset using only its text ([#358](https://github.com/ARTPARK-SAHAI-ORG/calibrate-backend/pull/358))
