@@ -9,6 +9,7 @@ import {
   restoreToolCalls,
   payloadToHistory,
   textFieldsToPayload,
+  turnsToSave,
   type HistoryItem,
 } from "../itemConversation";
 
@@ -894,5 +895,49 @@ describe("historyToPayloadFields with a stored tool reply", () => {
     expect(
       historyToPayloadFields(replyAs(withOutput(1), "43"), "llm", withOutput(1)),
     ).toEqual(withOutput(43));
+  });
+});
+
+describe("messages with a file", () => {
+  const file = { type: "image" as const, path: "p/1.png", url: "https://x/1" };
+
+  it("keeps a file with no text on every turn and on the reply", () => {
+    const payload = {
+      chat_history: [
+        { role: "user", content: "", file },
+        { role: "assistant", content: "", file },
+      ],
+      agent_response: { content: "", file },
+    };
+    const history = turnsToSave(payloadToHistory(payload, "llm"));
+    expect(history).toHaveLength(3);
+    expect(historyToPayloadFields(history, "llm")).toEqual(
+      expect.objectContaining(payload),
+    );
+    const transcript = { transcript: payload.chat_history };
+    expect(
+      historyToPayloadFields(
+        payloadToHistory(transcript, "conversation"),
+        "conversation",
+      ),
+    ).toEqual(expect.objectContaining(transcript));
+  });
+
+  it("drops only turns with neither text, a file nor a tool call", () => {
+    const kept: HistoryItem[] = [
+      { role: "user", content: "hi" },
+      { role: "user", content: "", file },
+      { role: "assistant", tool_calls: [toolCall] },
+      { role: "tool", content: "", tool_call_id: "c1" },
+    ];
+    expect(
+      turnsToSave([
+        ...kept,
+        { role: "user", content: "" },
+        { role: "assistant", content: "", tool_calls: [] },
+        { role: "tool" },
+      ]),
+    ).toEqual(kept);
+    expect(turnsToSave(undefined)).toEqual([]);
   });
 });

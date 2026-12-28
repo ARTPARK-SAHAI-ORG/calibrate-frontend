@@ -2,7 +2,7 @@ import {
   TestDetailView,
   type TestCaseHistory,
 } from "@/components/test-results/shared";
-import { readTextField } from "@/lib/messageVersions";
+import { hasTextOrFile, readTextField } from "@/lib/messageVersions";
 import { ExpectedToolCalls } from "./ExpectedToolCalls";
 import { agentToolCalls } from "@/lib/labellingItem";
 import { normaliseHistoryItem } from "./shared";
@@ -33,7 +33,7 @@ export function ToolCallItemPane({
   }
 
   const agentResponse = readTextField(payload.agent_response);
-  const hasReply = !!agentResponse && agentResponse.content.length > 0;
+  const hasReply = hasTextOrFile(agentResponse);
   const actualToolCalls = agentToolCalls(payload) as NonNullable<
     TestCaseHistory["tool_calls"]
   >;

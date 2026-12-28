@@ -1,6 +1,6 @@
 import type { ExportColumn } from "@/components/ExportResultsButton";
 import type { MetadataEntry } from "@/components/ui";
-import { textOf } from "@/lib/messageVersions";
+import { exportTextOf } from "@/lib/messageVersions";
 import { agentToolCalls } from "@/lib/labellingItem";
 
 // Denormalized one-row-per-(item × linked evaluator) view from
@@ -238,9 +238,7 @@ export function buildItemsCsv(
       out.description = typeof p.description === "string" ? p.description : "";
     }
     if (taskType === "conversation") {
-      out.conversation_history = Array.isArray(p.transcript)
-        ? JSON.stringify(p.transcript)
-        : "";
+      out.conversation_history = turnsCell(p.transcript);
     } else if (taskType === "stt") {
       out.reference_transcript =
         typeof p.reference_transcript === "string"
@@ -254,13 +252,11 @@ export function buildItemsCsv(
       out.text = typeof p.text === "string" ? p.text : "";
       out.audio_path = typeof p.audio_path === "string" ? p.audio_path : "";
     } else if (taskType === "llm") {
-      out.conversation_history = Array.isArray(p.chat_history)
-        ? JSON.stringify(p.chat_history)
-        : "";
-      out.agent_response = textOf(p.agent_response);
+      out.conversation_history = turnsCell(p.chat_history);
+      out.agent_response = exportTextOf(p.agent_response);
     } else if (taskType === "llm-general") {
-      out.input = textOf(p.input);
-      out.output = textOf(p.output);
+      out.input = exportTextOf(p.input);
+      out.output = exportTextOf(p.output);
     }
     if (taskType === "llm" || taskType === "llm-general") {
       out.actual_tool_calls = actualToolCallsCell(p);
@@ -316,6 +312,17 @@ export function buildItemsCsv(
   });
 
   return { columns, rows };
+}
+
+// A file's address works for 12 hours, so only its stored path goes in the
+// file. Bulk upload takes the path back.
+function turnsCell(turns: unknown): string {
+  if (!Array.isArray(turns)) return "";
+  return JSON.stringify(turns, (key, value) =>
+    key === "file" && value && typeof value === "object"
+      ? { ...value, url: undefined }
+      : value,
+  );
 }
 
 // An empty list is kept as `[]`, since on re-upload it still marks a

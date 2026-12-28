@@ -69,7 +69,6 @@ export function normaliseHistoryItem(raw: unknown): TestCaseHistory | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   const role = obj.role;
-  const content = typeof obj.content === "string" ? obj.content : undefined;
   const toolCalls = obj.tool_calls;
   const toolCallId =
     typeof obj.tool_call_id === "string" ? obj.tool_call_id : undefined;
@@ -77,6 +76,12 @@ export function normaliseHistoryItem(raw: unknown): TestCaseHistory | null {
     typeof obj.created_at === "string" ? obj.created_at : undefined;
   const tsField = createdAt ? { created_at: createdAt } : {};
   const extras = readTurnExtras(obj);
+  const content =
+    typeof obj.content === "string"
+      ? obj.content
+      : extras.file
+        ? ""
+        : undefined;
   if (role === "assistant") {
     if (Array.isArray(toolCalls) && toolCalls.length > 0) {
       return {

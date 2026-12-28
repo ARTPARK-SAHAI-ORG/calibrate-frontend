@@ -447,6 +447,8 @@ export function ItemDetailDialog({
             : {
                 value: effectiveValue,
                 reasoning: effectiveReasoning ?? null,
+                // A reason with no score is why the evaluator could not run.
+                ...(effectiveValue === null ? { skipped: true } : {}),
               },
         status: effectiveValue !== null ? "completed" : "pending",
         created_at: "",

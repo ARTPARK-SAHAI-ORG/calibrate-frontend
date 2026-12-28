@@ -198,3 +198,16 @@ describe("LlmItemPane", () => {
     expect(screen.queryByText("English")).not.toBeInTheDocument();
   });
 });
+
+it("shows a turn and a reply that are only a file", () => {
+  const file = { type: "image", path: "p", url: "https://x/1" };
+  render(
+    <LlmItemPane
+      payload={{
+        chat_history: [{ role: "user", file }],
+        agent_response: { content: "", file },
+      }}
+    />,
+  );
+  expect(screen.getAllByAltText("Image sent in the chat")).toHaveLength(2);
+});

@@ -1,5 +1,6 @@
 import type { TestConfig } from "@/components/AddTestDialog";
 import {
+  hasTextOrFile,
   readTextField,
   writeTextField,
   type TextField,
@@ -19,6 +20,17 @@ function parseHistory(raw: unknown): HistoryItem[] {
   return raw
     .map(normaliseHistoryItem)
     .filter((turn) => turn !== null) as HistoryItem[];
+}
+
+/** The dialog's turns worth saving: a message with neither text nor a file is
+ * dropped, and so is an agent turn with no tool call either. */
+export function turnsToSave(history: TestConfig["history"]): HistoryItem[] {
+  return (history ?? []).filter((h) =>
+    h.role === "tool"
+      ? typeof h.content === "string"
+      : (h.role === "assistant" && (h.tool_calls?.length ?? 0) > 0) ||
+        hasTextOrFile(h),
+  );
 }
 
 /** The id every tool call taken from `actual_tool_calls` starts with, which
@@ -81,7 +93,7 @@ export function payloadToHistory(
   if (taskType === "conversation") return parseHistory(payload.transcript);
   const history = parseHistory(payload.chat_history);
   const reply = readTextField(payload.agent_response);
-  if (reply && reply.content.length > 0) {
+  if (hasTextOrFile(reply)) {
     const { content, ...extras } = reply;
     history.push({ role: "assistant", content, ...extras });
   }
@@ -399,6 +411,7 @@ export function historyToPayloadFields(
     ? writeTextField(reply.content as string, {
         label: reply.label,
         versions: reply.versions,
+        file: reply.file,
       })
     : "";
   const before = agentToolCalls(previous ?? {});

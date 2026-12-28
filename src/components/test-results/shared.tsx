@@ -25,7 +25,8 @@ import {
   toRatingScale,
 } from "@/lib/binaryLabels";
 import { copyToClipboard } from "@/lib/clipboard";
-import { readTurnExtras } from "@/lib/messageVersions";
+import { MessageContent } from "@/components/MessageFile";
+import { readTurnExtras, type TurnFile } from "@/lib/messageVersions";
 
 // Re-export icons for backwards compatibility
 export { CheckIcon, XIcon, SpinnerIcon, ToolIcon, CloseIcon, DocumentIcon };
@@ -71,6 +72,8 @@ export type TestCaseHistory = {
   label?: string;
   /** Other forms of the same text, keyed by the name shown above each. */
   versions?: Record<string, string>;
+  /** The image, video or voice note sent with this turn. */
+  file?: TurnFile;
 };
 
 export type TestCaseEvaluation = {
@@ -1128,7 +1131,7 @@ export function TestDetailView({
               {history.map((message, index) => {
                 const isEvalTarget =
                   index >= evalTarget.start && index <= evalTarget.last;
-                const turnLabel = readTurnExtras(message).label;
+                const { label: turnLabel, file } = readTurnExtras(message);
                 const timestamp = formatTurnTimestamp(message.created_at);
                 // Tool-response entries are surfaced inline on their parent
                 // tool_call card via the `output` prop — skip them here so
@@ -1155,9 +1158,10 @@ export function TestDetailView({
                         )}
                         <div className="max-w-[88%] md:max-w-3/4 w-fit flex flex-col">
                           <div className={`${TURN_BUBBLE_CLASS} bg-muted`}>
-                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                              {message.content}
-                            </p>
+                            <MessageContent
+                              file={file}
+                              text={message.content}
+                            />
                           </div>
                           {timestamp && (
                             <span className="self-start text-[11px] text-muted-foreground tabular-nums mt-1">
@@ -1187,9 +1191,10 @@ export function TestDetailView({
                         </div>
                         <div className="max-w-[88%] md:max-w-3/4 w-fit flex flex-col">
                           <div className={`${TURN_BUBBLE_CLASS} bg-background`}>
-                            <p className="text-sm text-foreground whitespace-pre-wrap">
-                              {message.content}
-                            </p>
+                            <MessageContent
+                              file={file}
+                              text={message.content}
+                            />
                           </div>
                           {timestamp && (
                             <span className="self-end text-[11px] text-muted-foreground tabular-nums mt-1">

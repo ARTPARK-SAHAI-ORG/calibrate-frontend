@@ -357,3 +357,22 @@ describe("TextVersionsEditor heading and version names stay apart", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+it("keeps the file when a heading or a version changes", async () => {
+  const user = setupUser();
+  const onChange = jest.fn();
+  const file = { type: "image" as const, path: "p" };
+  render(<Harness initial={{ ...START, file }} onChange={onChange} />);
+  fireEvent.change(screen.getAllByLabelText("Version text")[0], {
+    target: { value: "new" },
+  });
+  expect(onChange.mock.lastCall[0].file).toEqual(file);
+  const heading = screen.getByLabelText("Heading for the input");
+  await user.clear(heading);
+  await user.type(heading, "Mother{Enter}");
+  expect(onChange.mock.lastCall[0]).toEqual({
+    label: "Mother",
+    versions: expect.any(Object),
+    file,
+  });
+});

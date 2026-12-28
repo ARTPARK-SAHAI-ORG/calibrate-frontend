@@ -69,7 +69,12 @@ import {
   ResizeHandle,
 } from "@/components/test-results/shared";
 import { useSavedColumnWidth } from "@/hooks/useSavedColumnWidth";
-import { readTurnExtras } from "@/lib/messageVersions";
+import { MessageFile } from "@/components/MessageFile";
+import {
+  filePlaceholder,
+  readTurnExtras,
+  type TurnFile,
+} from "@/lib/messageVersions";
 import {
   CustomFieldsEditor,
   deriveInputs,
@@ -87,6 +92,14 @@ import { CreateEvaluatorFlow } from "@/components/evaluators/CreateEvaluatorFlow
 import { sampleTest } from "@/lib/testSamples";
 import { EvaluatorPreviewModal } from "@/components/evaluators/EvaluatorPreviewModal";
 import { CheckboxInput } from "@/components/ui/SelectCheckbox";
+import {
+  AttachedFile,
+  AttachFileButton,
+  AttachFileError,
+  UploadingFile,
+  type UploadItemFile,
+} from "@/components/human-labelling/ItemFileControls";
+import { itemFileProblem, uploadFailedMessage } from "@/lib/itemFiles";
 
 const RESPONSE_PLACEHOLDER = `// any valid JSON value\n${DEFAULT_WEBHOOK_RESPONSE}`;
 
@@ -99,6 +112,14 @@ const chatActualCallsStart = (messages: ChatTurn[]) =>
   actualToolCallsStart(messages, chatCallId, isChatResponse);
 
 let newCallCounter = 0;
+
+// A file stands on its own, but versions are other forms of a text, so a
+// message with versions still needs one.
+const needsText = (m: {
+  content: string;
+  file?: TurnFile;
+  versions?: Record<string, string>;
+}) => !m.content.trim() && (!m.file || !!m.versions);
 
 export type TestConfig = {
   /** Absent for a general test — see `input` below instead. */
@@ -122,6 +143,8 @@ export type TestConfig = {
     label?: string;
     /** Other forms of the same text, keyed by the name shown above each. */
     versions?: Record<string, string>;
+    /** The image, video or voice note sent with this turn. */
+    file?: TurnFile;
   }>;
   /** A general test has no conversation history — just this plain input string. */
   input?: string;
@@ -314,6 +337,9 @@ type AddTestDialogProps = {
   /** Opens the same item in the item view window, behind the same discard
    * prompt. No button when left out. */
   onView?: () => void;
+  /** Stores a file picked for a message. Given only by the labelling task
+   * page; without it a message's file can be seen but not added or removed. */
+  uploadFile?: UploadItemFile;
 };
 
 export function AddTestDialog({
@@ -353,6 +379,7 @@ export function AddTestDialog({
   hasNext,
   position,
   onView,
+  uploadFile,
 }: AddTestDialogProps) {
   // Hide the floating "Talk to Us" button when this dialog is open
   useHideFloatingButton(isOpen);
@@ -576,6 +603,7 @@ export function AddTestDialog({
           createdAt?: string;
           label?: string;
           versions?: Record<string, string>;
+          file?: TurnFile;
         }> = [];
 
         // Track tool call IDs for linking tool responses
@@ -803,6 +831,7 @@ export function AddTestDialog({
       createdAt?: string;
       label?: string;
       versions?: Record<string, string>;
+      file?: TurnFile;
     }>
   >(() => {
     const u = (id: string) => ({
@@ -951,6 +980,60 @@ export function AddTestDialog({
   };
 
   type ChatMessage = (typeof chatMessages)[number];
+
+  // Files can be added only to a labelling item, and only when the page can
+  // store them. Per message: the name of the file on its way, and why the
+  // last one could not be added. Same steps as `useAttachFile`, kept here
+  // because a hook cannot be called once per message.
+  const canAttachFiles = isLabelItem && !!uploadFile;
+  type FileUpload = { uploading?: string; error?: string | null };
+  const [fileUploads, setFileUploads] = useState<Record<string, FileUpload>>(
+    {},
+  );
+  // Counts closes, so an upload still on its way when the dialog closes is
+  // dropped rather than landing on the next item opened in it.
+  const fileRound = useRef(0);
+  useEffect(() => {
+    if (!isOpen) {
+      fileRound.current += 1;
+      setFileUploads({});
+    }
+  }, [isOpen]);
+  const setFileUpload = (id: string, patch: FileUpload) =>
+    setFileUploads((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  const anyFileUploading = Object.values(fileUploads).some((u) => u.uploading);
+  const setMessageFile = (id: string, file: TurnFile | undefined) =>
+    setChatMessages((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, file } : m)),
+    );
+  const attachFile = async (id: string, file: File) => {
+    const problem = itemFileProblem(file);
+    setFileUpload(id, { error: problem });
+    if (problem || !uploadFile) return;
+    const round = fileRound.current;
+    setFileUpload(id, { uploading: file.name });
+    try {
+      const stored = await uploadFile(file);
+      if (round === fileRound.current) setMessageFile(id, stored);
+    } catch {
+      if (round === fileRound.current)
+        setFileUpload(id, { error: uploadFailedMessage(file.name) });
+    } finally {
+      if (round === fileRound.current)
+        setFileUpload(id, { uploading: undefined });
+    }
+  };
+  // The paperclip goes under the message's remove button, and only on a
+  // message with no file yet: one file per message.
+  const attachButton = (message: ChatMessage) =>
+    canAttachFiles &&
+    (message.role === "user" || message.role === "agent") &&
+    !message.file ? (
+      <AttachFileButton
+        disabled={!!fileUploads[message.id]?.uploading}
+        onPick={(file) => attachFile(message.id, file)}
+      />
+    ) : null;
 
   type MessageRole = "agent" | "user";
   const isTextRole = (
@@ -1805,6 +1888,7 @@ export function AddTestDialog({
       const extras = {
         ...(label ? { label } : {}),
         ...(Object.keys(versions).length > 0 ? { versions } : {}),
+        ...(message.file ? { file: message.file } : {}),
       };
       if (message.role === "agent") {
         history.push({
@@ -2040,9 +2124,9 @@ export function AddTestDialog({
     // A general agent's tabs have no conversation history to validate — the
     // "empty input" check below runs instead.
     if (!usesPlainInput) {
-      // Every user/agent message must have non-empty content.
+      // Every user/agent message must have text or a file.
       const hasEmptyChatMessage = chatMessages.some(
-        (m) => (m.role === "user" || m.role === "agent") && !m.content.trim(),
+        (m) => (m.role === "user" || m.role === "agent") && needsText(m),
       );
       if (hasEmptyChatMessage) {
         return;
@@ -3427,8 +3511,7 @@ export function AddTestDialog({
                             message.role === "user") &&
                             (() => {
                               const isEmpty =
-                                localValidationAttempted &&
-                                !message.content.trim();
+                                localValidationAttempted && needsText(message);
                               const inlineDeleteBtn = showInlineDelete ? (
                                 <Tooltip
                                   content="Remove message"
@@ -3465,7 +3548,12 @@ export function AddTestDialog({
                                       : ""
                                   }`}
                                 >
-                                  {inlineDeleteBtn}
+                                  {inlineDeleteBtn && (
+                                    <div className="flex flex-col gap-2 flex-shrink-0">
+                                      {inlineDeleteBtn}
+                                      {attachButton(message)}
+                                    </div>
+                                  )}
                                   <div className="w-fit max-w-[50%] min-w-[180px] flex flex-col">
                                     {message.role === "user" &&
                                       isLabelItem && (
@@ -3478,12 +3566,41 @@ export function AddTestDialog({
                                           {isEvalTarget && evalTargetPill}
                                         </div>
                                       )}
+                                    {fileUploads[message.id]?.uploading ? (
+                                      <div className="mb-2">
+                                        <UploadingFile
+                                          name={
+                                            fileUploads[message.id].uploading!
+                                          }
+                                        />
+                                      </div>
+                                    ) : (
+                                      message.file && (
+                                        <div className="mb-2">
+                                          {canAttachFiles ? (
+                                            <AttachedFile
+                                              file={message.file}
+                                              onRemove={() =>
+                                                setMessageFile(
+                                                  message.id,
+                                                  undefined,
+                                                )
+                                              }
+                                            />
+                                          ) : (
+                                            <MessageFile file={message.file} />
+                                          )}
+                                        </div>
+                                      )
+                                    )}
                                     <textarea
                                       value={message.content}
                                       placeholder={
-                                        message.role === "agent"
-                                          ? "Enter agent message"
-                                          : "Enter user message"
+                                        message.file
+                                          ? filePlaceholder(message.file)
+                                          : message.role === "agent"
+                                            ? "Enter agent message"
+                                            : "Enter user message"
                                       }
                                       onChange={(e) => {
                                         updateChatMessage(
@@ -3518,6 +3635,11 @@ export function AddTestDialog({
                                         Message cannot be empty
                                       </p>
                                     )}
+                                    <AttachFileError
+                                      message={
+                                        fileUploads[message.id]?.error ?? null
+                                      }
+                                    />
                                     {turnTimestamp && (
                                       <span
                                         className={`text-[11px] text-muted-foreground tabular-nums mt-1 ${
@@ -3890,6 +4012,7 @@ export function AddTestDialog({
                                   </button>
                                 </Tooltip>
                               )}
+                            {isLastNonToolResponse && attachButton(message)}
                             {message.role !== "tool_response" &&
                               index ===
                                 chatMessages.length -
@@ -4293,7 +4416,10 @@ export function AddTestDialog({
                   ? "Add the agent's answer at the end of the conversation: a reply, or the tool calls the agent made. Tool calls earlier in the conversation do not count as the agent's answer."
                   : `The conversation history should end with a user message, not an agent message`;
                 const isButtonDisabled =
-                  isCreating || isLoading || isLastMessageInvalid;
+                  isCreating ||
+                  isLoading ||
+                  isLastMessageInvalid ||
+                  anyFileUploading;
                 // The "Save and run" shortcut is only offered in the default
                 // test flow (not labelling items) when the parent can run.
                 const canRunAfterSave = showRunAfterSave && !isLabelItem;
