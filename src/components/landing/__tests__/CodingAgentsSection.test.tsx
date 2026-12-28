@@ -68,8 +68,8 @@ describe("CodingAgentsSection", () => {
     render(<CodingAgentsSection />);
     // One window per example, each titled with the agent the reader picked.
     expect(screen.getAllByText("Claude Code")).toHaveLength(4); // 3 windows + the picker
-    await user.click(screen.getByRole("button", { name: "Windsurf" }));
-    expect(screen.getAllByText("Windsurf")).toHaveLength(4);
+    await user.click(screen.getByRole("button", { name: "Antigravity" }));
+    expect(screen.getAllByText("Antigravity")).toHaveLength(4);
   });
 
   it("links to the agents documentation", () => {
@@ -141,7 +141,7 @@ describe("CodingAgentsSection", () => {
     await user.click(screen.getByRole("button", { name: "Copy" }));
     await screen.findByRole("button", { name: "Copied" });
 
-    await user.click(screen.getByRole("button", { name: "Windsurf" }));
+    await user.click(screen.getByRole("button", { name: "Antigravity" }));
 
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
   });

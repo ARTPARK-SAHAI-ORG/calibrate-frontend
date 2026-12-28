@@ -9,7 +9,7 @@ const AGENTS: { id: string; label: string; flag: string }[] = [
   { id: "claude-code", label: "Claude Code", flag: "claude-code" },
   { id: "cursor", label: "Cursor", flag: "cursor" },
   { id: "codex", label: "Codex", flag: "codex" },
-  { id: "windsurf", label: "Windsurf", flag: "windsurf" },
+  { id: "antigravity", label: "Antigravity", flag: "antigravity" },
 ];
 
 /** The recording of the same walkthrough that /learn shows under
