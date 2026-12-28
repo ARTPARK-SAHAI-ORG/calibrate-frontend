@@ -572,8 +572,8 @@ export function AgentConnectionTabContent({
                   Support benchmarking different models
                 </label>
                 <p className="text-xs text-foreground/80">
-                  Calibrate sends a model name with every request, so the same
-                  tests can be run on several models
+                  When you compare models, Calibrate sends a model name with each
+                  request, so the same tests can be run on several models
                 </p>
               </div>
               <button
