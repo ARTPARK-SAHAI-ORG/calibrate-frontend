@@ -333,7 +333,7 @@ describe("SettingsTabContent", () => {
     ).toBeTruthy();
   });
 
-  describe("Talk to agent", () => {
+  describe("Agent chats", () => {
     const renderCard = (messagesPerDay: number, maximum: number | null) => {
       const setMessagesPerDay = jest.fn();
       render(
@@ -358,7 +358,7 @@ describe("SettingsTabContent", () => {
     it("shows the number and passes every whole number typed, including 0", () => {
       const { setMessagesPerDay, box } = renderCard(200, 300);
       expect(box).toHaveValue(200);
-      expect(screen.getByText("Talk to agent")).toBeInTheDocument();
+      expect(screen.getByText("Agent chats")).toBeInTheDocument();
       fireEvent.change(box, { target: { value: "0" } });
       expect(setMessagesPerDay).toHaveBeenCalledWith(0);
       setMessagesPerDay.mockClear();

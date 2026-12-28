@@ -208,7 +208,7 @@ export function SettingsTabContent({
 
       <div className="space-y-3 md:space-y-4">
         <h2 className="text-sm md:text-base font-semibold text-foreground">
-          Talk to agent
+          Agent chats
         </h2>
         <div
           data-testid="messages-per-day-box"
