@@ -19,6 +19,12 @@ type DemoTest = {
   demo: { reply: string; passed: boolean; reasoning: string };
 };
 export type Demo = {
+  quickstart: {
+    agent_name: string;
+    system_prompt: string;
+    fix_line: string;
+    messages: { user_message: string; leak_reply: string; hint_reply: string }[];
+  };
   agent: {
     name: string;
     system_prompt: string;
@@ -114,7 +120,7 @@ const toolParams = (params: Param[]) =>
 export async function seed(request: APIRequestContext, d: Demo) {
   // The backend has no call that renames a user, so only the workspace is named.
   const [org] = await api<{ uuid: string }[]>(request, "/organizations");
-  await api(request, `/organizations/${org.uuid}`, { name: "Maths tutor team" }, "PATCH");
+  await api(request, `/organizations/${org.uuid}`, { name: "Math tutor team" }, "PATCH");
   // A second member, so the Members tab shows a Remove button. Added the way
   // the Invite dialog's By email option adds someone.
   const kabir = "kabir@example.org";
@@ -127,6 +133,23 @@ export async function seed(request: APIRequestContext, d: Demo) {
   await api(request, `/organizations/${org.uuid}/members`, { email: kabir });
   // A second workspace, so the workspace menu lists more than one.
   await api(request, "/organizations", { name: "English tutor team" });
+  // A workspace someone else owns, with Priya added the way the Invite
+  // dialog's By email option adds someone, so her own row there shows Leave.
+  const arjun = await api<{ access_token: string }>(request, "/auth/signup", {
+    email: "arjun@example.org",
+    password: "test123456",
+    first_name: "Arjun",
+    last_name: "Mehta",
+  });
+  const asArjun = { headers: { Authorization: `Bearer ${arjun.access_token}` } };
+  const hindi = await request.post(`${BACKEND_URL}/organizations`, { ...asArjun, data: { name: "Hindi tutor team" } });
+  expect(hindi.ok(), `creating Arjun's workspace failed: ${await hindi.text()}`).toBeTruthy();
+  const { uuid: memberWorkspaceId } = (await hindi.json()) as { uuid: string };
+  const added = await request.post(`${BACKEND_URL}/organizations/${memberWorkspaceId}/members`, {
+    ...asArjun,
+    data: { email: process.env.E2E_EMAIL },
+  });
+  expect(added.ok(), `adding Priya to Arjun's workspace failed: ${await added.text()}`).toBeTruthy();
 
   // Agent built in Calibrate, plus a connected one for the Connection pictures.
   const { uuid: agentId } = await api<{ uuid: string }>(request, "/agents", {
@@ -404,6 +427,7 @@ export async function seed(request: APIRequestContext, d: Demo) {
 
   return {
     workspaceId: org.uuid,
+    memberWorkspaceId,
     agentId,
     connectionAgentId,
     testRunId,

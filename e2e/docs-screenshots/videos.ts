@@ -17,12 +17,14 @@ export type Recorder = {
   /** Click a box, clear it and type into it, one key at a time. */
   type: (target: Locator, text: string, ms?: number) => Promise<void>;
   wait: (ms: number) => Promise<void>;
+  /** Save a docs picture of the page as it is, without the caption or pointer. */
+  shot: (file: string) => Promise<void>;
 };
 
 export type Video = {
   /** The MP4's name without ".mp4". */
   file: string;
-  /** The docs page it belongs on, such as "app/agents/tests". */
+  /** The docs page it belongs on, such as "llm-evaluation/tests". */
   page: string;
   /** The section heading it belongs under, or null for the page's own video. */
   section: string | null;
@@ -83,15 +85,17 @@ const MEDIA = path.join(__dirname, "media");
 
 /**
  * Send one message on the chat page and wait for the reply's thumbs. The test
- * backend answers chat messages with a stock line, so the reply shown is the
- * example's own reply to that message.
+ * backend answers most chat messages with a stock line, so `reply`, when
+ * given, is shown in its place. The Quickstart's messages get their own reply.
  */
-async function chatOnce(r: Recorder, message: string, reply: string) {
+async function chatOnce(r: Recorder, message: string, reply?: string) {
   const g = r.page;
-  await g.route("**/public/agent-chat/*/messages", async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), reply } });
-  });
+  if (reply) {
+    await g.route("**/public/agent-chat/*/messages", async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), reply } });
+    });
+  }
   await r.type(g.getByPlaceholder("Type a message"), message);
   await r.say("Click Send, or press Enter", 1000);
   await r.click(button(g, "Send"), 500);
@@ -126,7 +130,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
   /** Open the tutor from the agents list, then one of its tabs. */
   const openAgent = async (r: Recorder, tab?: string) => {
     await r.go("/agents");
-    await r.say("In the sidebar, click Agents, then click Maths homework tutor", 1800);
+    await r.say(`In the sidebar, click Agents, then click ${d.agent.name}`, 1800);
     await r.click(r.page.getByRole("link", { name: d.agent.name, exact: true }), 1500);
     if (tab) {
       await r.say(`Click the ${tab} tab`, 1000);
@@ -138,7 +142,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     // agents
     {
       file: "app-agents-overview",
-      page: "app/agents/overview",
+      page: "add-agent/overview",
       section: null,
       title: "Agents overview",
       warm: ["/agents", `${agent}?tab=agent`, `${agent}?tab=settings`],
@@ -182,7 +186,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-tests",
-      page: "app/agents/tests",
+      page: "llm-evaluation/tests",
       section: null,
       title: "Create unit tests",
       warm: [`${agent}?tab=tests`],
@@ -234,7 +238,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-tests-run-unit-tests",
-      page: "app/agents/tests",
+      page: "llm-evaluation/tests",
       section: "Run unit tests",
       title: "Run unit tests",
       warm: [`${agent}?tab=tests`, `${agent}?tab=runs&runId=${s.testRunId}`],
@@ -267,7 +271,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-compare-models",
-      page: "app/agents/compare-models",
+      page: "llm-evaluation/compare-models",
       section: null,
       title: "Compare models on your tests",
       warm: [`${agent}?tab=tests`],
@@ -298,7 +302,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-evaluators",
-      page: "app/agents/evaluators",
+      page: "llm-evaluation/evaluators",
       section: null,
       title: "Choose the evaluators for an agent",
       warm: [`${agent}?tab=evaluators`],
@@ -325,7 +329,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-evaluators-configure-for-traces",
-      page: "app/agents/evaluators",
+      page: "llm-evaluation/evaluators",
       section: "Choose the values an evaluator uses on traces",
       title: "Choose the values an evaluator uses on traces",
       warm: [`${agent}?tab=evaluators`],
@@ -357,7 +361,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-monitoring",
-      page: "app/agents/monitoring",
+      page: "llm-evaluation/monitoring",
       section: null,
       title: "Monitor your agent in production",
       warm: [`${agent}?tab=monitoring`, `${connected}?tab=monitoring`],
@@ -390,7 +394,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-monitoring-find-traces",
-      page: "app/agents/monitoring",
+      page: "llm-evaluation/monitoring",
       section: "Find traces",
       title: "Filter and sort traces",
       warm: [`${agent}?tab=monitoring`],
@@ -418,7 +422,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-chat-link",
-      page: "app/agents/chat-link",
+      page: "llm-evaluation/chat-link",
       section: null,
       title: "Share a link to chat with your agent",
       warm: [`${agent}?tab=settings`, "/public/chat/docs-example"],
@@ -446,7 +450,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-agents-chat-link-rate-a-reply",
-      page: "app/agents/chat-link",
+      page: "llm-evaluation/chat-link",
       section: "Say whether a reply was good",
       title: "Rate a reply and add it to tests",
       warm: [`${agent}?tab=agent`],
@@ -475,7 +479,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     // evaluators
     {
       file: "app-evaluators-overview",
-      page: "app/evaluators/overview",
+      page: "evaluators/overview",
       section: null,
       title: "Evaluators overview",
       warm: ["/agent-evaluators", "/simulation-evaluators"],
@@ -501,7 +505,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-evaluators-create",
-      page: "app/evaluators/create",
+      page: "evaluators/create",
       section: null,
       title: "Create an evaluator",
       warm: ["/agent-evaluators"],
@@ -529,7 +533,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-evaluators-create-order-and-colour",
-      page: "app/evaluators/create",
+      page: "evaluators/create",
       section: "Order and colour of the options",
       title: "Change the order and colour of the options",
       warm: ["/agent-evaluators"],
@@ -553,7 +557,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-evaluators-versions",
-      page: "app/evaluators/versions",
+      page: "evaluators/versions",
       section: null,
       title: "Edit an evaluator and manage versions",
       warm: [ev, `${ev}?tab=agreement`],
@@ -586,7 +590,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     // human alignment
     {
       file: "app-human-alignment-overview",
-      page: "app/human-alignment/overview",
+      page: "human-alignment/overview",
       section: null,
       title: "Human alignment overview",
       warm: ["/human-alignment?tab=overview", "/human-alignment?tab=settings"],
@@ -608,7 +612,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-labelling-tasks",
-      page: "app/human-alignment/labelling-tasks",
+      page: "human-alignment/labelling-tasks",
       section: null,
       title: "Create a labelling task",
       warm: ["/human-alignment?tab=tasks", `${task}?tab=items`, `${task}?tab=jobs`],
@@ -646,7 +650,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-labelling-tasks-add-files",
-      page: "app/human-alignment/labelling-tasks",
+      page: "human-alignment/labelling-tasks",
       section: "Add items",
       title: "Add an image, a video and a voice note to an item",
       warm: [`${task}?tab=items`],
@@ -700,7 +704,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-annotators",
-      page: "app/human-alignment/annotators",
+      page: "human-alignment/annotators",
       section: null,
       title: "Add annotators and see how they label",
       warm: ["/human-alignment?tab=annotators"],
@@ -732,7 +736,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-annotators-find-an-item",
-      page: "app/human-alignment/annotators",
+      page: "human-alignment/annotators",
       section: "Find an item",
       title: "Find an item in a labelling job",
       warm: [`/annotate-job/${s.jobTokens[0]}`],
@@ -748,7 +752,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.say("Click the button at the top of the numbers to open the list of items", 1800);
         await r.click(button(g, "Open the list of items"), 1500);
         await r.say("The list shows each item's number and the start of its text", 2400);
-        await r.type(g.getByPlaceholder(/Search items/), "maths");
+        await r.type(g.getByPlaceholder(/Search items/), "math");
         await r.say("Type in Search items to find an item by its text", 2200);
         await r.type(g.getByPlaceholder(/Search items/), "");
         await r.click(g.getByRole("button", { name: /^Unfinished/ }), 1500);
@@ -762,7 +766,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-annotators-cannot-rate",
-      page: "app/human-alignment/annotators",
+      page: "human-alignment/annotators",
       section: "Mark an item that cannot be rated",
       title: "Mark an item that cannot be rated",
       signedOut: true,
@@ -782,7 +786,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-annotators-label-on-a-phone",
-      page: "app/human-alignment/annotators",
+      page: "human-alignment/annotators",
       section: "Label on a phone",
       title: "Label on a phone",
       signedOut: true,
@@ -803,7 +807,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-human-alignment-agreement",
-      page: "app/human-alignment/agreement",
+      page: "human-alignment/agreement",
       section: null,
       title: "Check how well an evaluator agrees with people",
       warm: [`${task}?tab=items`, `${task}?tab=overview`, `${ev}?tab=agreement`],
@@ -831,7 +835,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     // simulations
     {
       file: "app-simulations-overview",
-      page: "app/simulations/overview",
+      page: "simulations/overview",
       section: null,
       title: "Simulations overview",
       warm: ["/personas", "/scenarios", `/simulations/${s.simulationId}?tab=config`, `/simulations/${s.simulationId}?tab=runs`],
@@ -857,7 +861,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "quickstart-simulations",
-      page: "quickstart/simulations",
+      page: "simulations/run",
       section: null,
       title: "Run a text or voice simulation",
       warm: ["/simulations", `/simulations/${s.simulationId}/runs/${s.textRunId}`, `/simulations/${s.simulationId}/runs/${s.voiceRunId}`],
@@ -894,7 +898,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "core-concepts-personas",
-      page: "core-concepts/personas",
+      page: "simulations/personas",
       section: null,
       title: "Personas",
       warm: ["/personas"],
@@ -921,7 +925,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "core-concepts-scenarios",
-      page: "core-concepts/scenarios",
+      page: "simulations/scenarios",
       section: null,
       title: "Scenarios",
       warm: ["/scenarios"],
@@ -944,7 +948,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "core-concepts-metrics",
-      page: "core-concepts/metrics",
+      page: "simulations/evaluators",
       section: null,
       title: "Simulation evaluators",
       warm: ["/simulation-evaluators", `/simulations/${s.simulationId}/runs/${s.textRunId}`],
@@ -980,7 +984,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       return [
         {
           file: `quickstart-${slug}`,
-          page: `quickstart/${slug}`,
+          page: `${slug}/benchmark`,
           section: null,
           title: stt ? "Benchmark speech-to-text models" : "Benchmark text-to-speech models",
           warm: [`/${p}`, `/${p}/new`, `/${p}/${taskId}?tab=leaderboard`],
@@ -1018,7 +1022,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         },
         {
           file: `app-${slug}-datasets`,
-          page: `app/${slug}/datasets`,
+          page: `${slug}/datasets`,
           section: null,
           title: stt ? "Speech-to-text datasets" : "Text-to-speech datasets",
           warm: [`/${p}?tab=datasets`, `/datasets/${datasetId}`],
@@ -1043,7 +1047,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         },
         {
           file: `core-concepts-${slug}`,
-          page: `core-concepts/${slug}`,
+          page: `${slug}/metrics`,
           section: null,
           title: stt ? "Speech-to-text metrics" : "Text-to-speech metrics",
           warm: [`/${p}/${taskId}?tab=leaderboard`, `/${p}?tab=evaluators`],
@@ -1068,7 +1072,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     // workspace settings
     {
       file: "app-workspace-settings-overview",
-      page: "app/workspace-settings/overview",
+      page: "workspaces/overview",
       section: null,
       title: "Workspaces",
       warm: ["/workspace/members"],
@@ -1092,7 +1096,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "app-workspace-settings-members",
-      page: "app/workspace-settings/members",
+      page: "workspaces/members",
       section: null,
       title: "Members",
       warm: ["/workspace/members"],
@@ -1112,12 +1116,16 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.click(button(g, "Remove"), 1500);
         await r.say("Remove takes someone out of the workspace straight away. The owner cannot be removed", 3200);
         await close(r);
-        await r.say("To leave a workspace yourself, click Leave next to your own name", 2400);
+        // A workspace someone else owns, since an owner's own row has no Leave.
+        await g.goto(`/${s.memberWorkspaceId}/workspace/members`);
+        await g.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+        await r.point(button(g, "Leave"));
+        await r.say("To leave a workspace yourself, click Leave next to your own name", 2800);
       },
     },
     {
       file: "app-workspace-settings-settings",
-      page: "app/workspace-settings/settings",
+      page: "workspaces/settings",
       section: null,
       title: "Settings",
       warm: ["/workspace/settings"],
@@ -1131,16 +1139,18 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.click(button(g, "Settings"), 1800);
         await r.point(g.getByRole("textbox", { name: "Name" }));
         await r.say("Name: type a new name for the workspace and click Save", 2600);
-        await r.point(g.getByRole("heading", { name: "Benchmarking" }));
-        await r.say("Benchmarking: run the models of a comparison in parallel, or one after another with Sequential. A choice is saved straight away", 3800);
+        await r.point(g.getByRole("heading", { name: "LLM benchmarking" }));
+        await r.say("LLM benchmarking: run the models of a comparison in parallel, or one after another with Sequential", 3800);
         await r.point(g.getByRole("spinbutton", { name: "Default messages per day" }));
-        await r.say("Talk to agent: how many messages an agent's chat link answers each day. Every agent uses it unless it has its own", 3800);
+        await r.say("Agent conversations: how many messages an agent's chat link answers each day. Every agent uses it unless it has its own", 3800);
         await r.say("Point at the information icon to see the most your workspace allows", 2400);
+        await r.point(button(g, "Save"));
+        await r.say("Click Save at the top right to keep every change on this tab", 2400);
       },
     },
     {
       file: "reference-api-keys",
-      page: "reference/api-keys",
+      page: "workspaces/api-keys",
       section: null,
       title: "API keys",
       warm: ["/workspace/api-keys"],
@@ -1164,7 +1174,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "reference-byok",
-      page: "reference/byok",
+      page: "workspaces/byok",
       section: null,
       title: "Bring your own keys (BYOK)",
       warm: ["/workspace/byok"],
@@ -1184,66 +1194,8 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       },
     },
     {
-      file: "reference-learning-resources",
-      page: "reference/learning-resources",
-      section: null,
-      title: "Learning resources",
-      warm: ["/learn"],
-      signedOut: true,
-      run: async (r) => {
-        const g = r.page;
-        await r.go("/learn");
-        await r.say("The Tutorials page has recordings and slides of every session we have run", 3000);
-        await r.say("The links at the top open the docs, upcoming sessions, the blog and the changelog", 3500);
-        await r.say("Each session has its recording and its slides. The list on the left jumps to a session", 3200);
-        await g.mouse.move(720, 500);
-        await g.mouse.wheel(0, 700);
-        await r.wait(2500);
-        await g.mouse.wheel(0, 900);
-        await r.say("Play a recording or a deck right on the page, or open it in a new tab with the link under it", 3500);
-        await g.mouse.wheel(0, 900);
-        await r.wait(2500);
-      },
-    },
-    {
-      file: "getting-started-create-account",
-      page: "getting-started/create-account",
-      section: null,
-      title: "Create your account",
-      warm: ["/signup", "/login", "/forgot-password", "/reset-password?token=docs-example"],
-      signedOut: true,
-      run: async (r) => {
-        const g = r.page;
-        await g.route("**/auth/signup", (route) =>
-          route.fulfill({ status: 202, json: { status: "verification_sent", email: "asha@example.com", already_pending: false } }),
-        );
-        await g.route("**/auth/check-reset-link", (route) => route.fulfill({ json: {} }));
-        await r.go("/signup");
-        await r.say("Click Continue with Google, or fill in your name, email and a password", 2000);
-        await r.type(g.getByPlaceholder("John", { exact: true }), "Asha");
-        await r.type(g.getByPlaceholder("Doe", { exact: true }), "Rao");
-        await r.type(g.getByPlaceholder("john@example.com"), "asha@example.com");
-        await r.type(g.getByPlaceholder("Create a strong password"), "Tutor-2026!");
-        // Filled in one go, so no "do not match" warning shows while typing.
-        await r.click(g.getByPlaceholder("Confirm your password"), 300);
-        await g.getByPlaceholder("Confirm your password").fill("Tutor-2026!");
-        await r.wait(700);
-        await r.say("Click Create account", 900);
-        await r.click(button(g, "Create account"), 1500);
-        await r.say("Open the email from Calibrate and click the link to confirm your email", 3000);
-        await r.go("/login");
-        await r.say("To sign in, use Google, or your email and password", 2400);
-        await r.say("Forgot your password? Click Forgot password?", 1200);
-        await r.click(g.getByRole("link", { name: /Forgot password/ }), 1800);
-        await r.type(g.getByPlaceholder("Enter your email"), "asha@example.com");
-        await r.say("Type your email and click Send reset link. The link in the email opens this page", 2000);
-        await r.go("/reset-password?token=docs-example");
-        await r.say("Type your new password twice and click Save new password", 3000);
-      },
-    },
-    {
       file: "core-concepts-agents",
-      page: "core-concepts/agents",
+      page: "add-agent/build",
       section: null,
       title: "Build an agent in Calibrate",
       warm: [`${agent}?tab=agent`],
@@ -1272,7 +1224,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "core-concepts-tools",
-      page: "core-concepts/tools",
+      page: "add-agent/tools",
       section: null,
       title: "Add tools to an agent",
       warm: [`${agent}?tab=tools`],
@@ -1303,7 +1255,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
     },
     {
       file: "core-concepts-agent-connections",
-      page: "core-concepts/agent-connections",
+      page: "add-agent/connect",
       section: null,
       title: "Connect your own agent",
       warm: [`${connected}?tab=connection`],
@@ -1326,84 +1278,146 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       },
     },
 
-    // Last: these two add an agent and runs to the workspace.
-    {
-      file: "reference-product-tour",
-      page: "reference/product-tour",
-      section: null,
-      title: "Product tour",
-      warm: ["/agents"],
-      run: async (r) => {
-        const g = r.page;
-        await r.go("/agents");
-        await g.locator('[data-tour="new-agent"]').first().waitFor();
-        await g.evaluate(() => window.dispatchEvent(new CustomEvent("calibrate:start-tour", { detail: "first-eval" })));
-        await g.locator(".driver-popover-title").waitFor();
-        await r.say("The product tour opens the first time you visit the Agents page on a computer", 3000);
-        await r.say("It builds a demo agent, adds tests, runs them and shows you a failed test and how to fix it", 3500);
-        await r.point(g.locator(".driver-popover").getByRole("button").last());
-        await r.say("Click Start to begin, or Skip tour to close it", 2400);
-        await r.click(g.locator(".driver-popover").getByRole("button", { name: /Skip/ }), 1500);
-        await r.point(g.getByRole("complementary").getByRole("button", { name: "Product tour" }));
-        await r.say("To take it again, click Product tour in the sidebar, under Resources", 3000);
-        await r.say("Or open your profile menu at the top right and click Take a tour", 1500);
-        await r.click(button(g, "Open profile menu"), 2400);
-        await g.keyboard.press("Escape");
-        await r.say("The demo agent the tour builds stays in your workspace. Delete it from the Agents page when you are done", 3500);
-      },
-    },
+    // Last: it adds an agent, evaluators, traces, tests and runs to the workspace.
     {
       file: "getting-started-quickstart",
       page: "getting-started/quickstart",
       section: null,
       title: "Quickstart",
-      warm: ["/agents"],
+      warm: ["/agents", "/public/chat/docs-example"],
       run: async (r) => {
         const g = r.page;
-        const t = d.tests[0];
-        // The example's own workspace already has the tutor, so this starts
-        // in the empty second workspace, as a new account would.
+        const q = d.quickstart;
+        const tab = (name: string) => g.getByRole("button", { name, exact: true }).first();
+        const prompt = g.locator('[data-tour="agent-system-prompt"] textarea, textarea[data-tour="agent-system-prompt"]').first();
+        // The example's own workspace already has a tutor, so this starts in
+        // the empty second workspace, as a new account would.
         const orgs = await call<{ uuid: string; name: string }[]>("/organizations");
+        // Opened directly: go() would put the example's workspace in front.
         await g.goto(`/${orgs.find((o) => o.name === "English tutor team")!.uuid}/agents`);
         await g.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+
+        // Create the agent
         await r.say("In the sidebar, click Agents, then click New agent", 1500);
         await r.click(button(g, "New agent"), 1000);
-        await r.type(g.getByPlaceholder("Enter agent name"), "Maths homework tutor");
+        await r.type(g.getByPlaceholder("Enter agent name"), q.agent_name);
         await r.say("Pick Build your agent in Calibrate and click Next", 1200);
         await r.click(g.locator('[data-agent-kind="agent"]'), 800);
         await r.click(button(g, "Next"), 1200);
-        await r.say("Pick Conversation, then click Create", 1200);
+        await r.say("Pick Conversation and click Create", 1200);
+        await r.click(dialog(g).getByText("Conversation", { exact: true }), 600);
         await r.click(button(g, "Create"), 3000);
-        await g.locator('[data-tour="agent-system-prompt"]').waitFor();
-        await r.say("Paste the instructions into the System prompt box", 1200);
-        const prompt = g.locator('[data-tour="agent-system-prompt"] textarea, textarea[data-tour="agent-system-prompt"]').first();
-        await r.click(prompt, 300);
-        await prompt.fill(d.agent.system_prompt);
-        await r.wait(1200);
-        await r.say("Click Save in the top right corner", 1000);
+        await prompt.waitFor();
+        const agentPage = g.url();
+        await r.say("Type the prompt into the System prompt box", 1000);
+        await r.type(prompt, q.system_prompt);
+        await r.say("Click Save", 900);
         await r.click(button(g, "Save"), 1800);
-        await r.say("Open the Tests tab and click Create test", 1200);
-        await r.click(button(g, "Tests"), 1500);
-        await r.click(button(g, "Create test"), 1000);
-        await r.say("Pick Does the agent give the right reply?, then click Next", 1500);
-        await r.click(g.locator('[data-tour="test-type-options-list"] [data-test-type="next-reply"]'), 600);
-        await r.click(g.locator('[data-tour="test-type-next"]'), 1500);
-        await r.type(g.getByPlaceholder(/Your .* name/i).first(), t.name);
-        await r.say("Replace the first message, and delete the others with the red bin", 1500);
-        await r.click(g.getByLabel("Remove message").first(), 600);
-        await r.click(g.getByLabel("Remove message").first(), 600);
-        await r.type(g.getByPlaceholder(/Enter user message/).first(), t.user_message);
-        await r.say("In the Correctness box, type what a good reply looks like", 1500);
-        await r.type(g.getByPlaceholder("Criteria that the agent's response should satisfy"), t.criteria!);
-        await r.say("Click Create", 900);
-        await r.click(button(g, "Create"), 2500);
-        await r.say("Click Run on the row for your test", 1200);
-        await r.click(g.getByRole("button", { name: "Run test" }).first(), 4000);
-        await r.say("When the run finishes, click the test to see the student's message and the agent's reply", 1800);
-        await r.click(dialog(g).getByRole("button", { name: "Tests", exact: true }), 1000);
-        await r.click(dialog(g).getByText(t.name, { exact: true }).first(), 1800);
-        await r.click(dialog(g).getByRole("button", { name: "See reasoning" }).first(), 1500);
-        await r.say("The Correctness card says Pass or Fail. See reasoning says why", 3500);
+        // The pictures leave out the toast, which covers the buttons at the top.
+        // A toast stays while the pointer is on it.
+        await g.mouse.move(700, 600, { steps: 12 });
+        await g.getByText("Saved successfully").first().waitFor({ state: "hidden", timeout: 15_000 });
+        await r.shot("quickstart-create-agent");
+
+        // Talk to the agent
+        await r.say("At the top right, click Preview. The chat page opens", 1800);
+        const preview = g.getByRole("link", { name: "Preview" });
+        await r.point(preview);
+        const chat = (await preview.getAttribute("href"))!;
+        await r.go(chat);
+        const [first, second, third] = q.messages;
+        await chatOnce(r, first.user_message);
+        await r.say("The tutor gave the answer away. A tutor should help the student find it", 3200);
+        await r.shot("quickstart-chat");
+
+        // Create three evaluators
+        await r.go(agentPage);
+        await r.say("Back on the agent page, click the Evaluators tab", 1200);
+        await r.click(tab("Evaluators"), 1500);
+        const judge: Record<string, string> = {
+          Encouraging: "Is the tutor's reply kind and encouraging?",
+          Concise: "Is the tutor's reply three sentences or fewer?",
+          "No Answer Leak": "Does the tutor's reply avoid telling the student the final answer?",
+        };
+        for (const [i, [name, question]] of Object.entries(judge).entries()) {
+          await r.say(i ? `Create ${name} the same way` : "Click Create evaluator, pick A single reply and click Continue", 1500);
+          await r.click(button(g, "Create evaluator"), 1200);
+          const single = g.getByRole("button", { name: /^A single reply/ });
+          if (await single.isVisible()) await r.click(single, 500);
+          await r.click(button(g, "Continue"), 1500);
+          // The form fills in a default prompt and judge model a moment after
+          // it opens, over anything typed before then.
+          await g.getByText("Select judge model").waitFor({ state: "hidden", timeout: 20_000 });
+          await r.type(g.getByPlaceholder("e.g. Gives the correct vaccination schedule"), name, 300);
+          await r.click(g.getByRole("button", { name: /^binary$/i }), 400);
+          await r.type(g.getByPlaceholder(/Use \{\{variable\}\} to mark values/), question, 500);
+          if (!i) await r.say("Type the name, pick Binary, type the judge prompt and click Create evaluator", 2200);
+          await r.click(dialog(g).getByRole("button", { name: "Create evaluator", exact: true }), 2000);
+        }
+        await r.say("Each evaluator created on this tab is added to the agent", 2600);
+        await r.shot("quickstart-evaluators");
+
+        // Chat more and see the scores
+        await r.go(chat);
+        await r.say("On the chat page, send three more messages", 1200);
+        for (const m of [first, second, third]) await chatOnce(r, m.user_message);
+        await r.go(agentPage);
+        await r.say("On the agent page, click the Monitoring tab", 1200);
+        await r.click(tab("Monitoring"), 1500);
+        await g.getByText("Wrong", { exact: true }).nth(1).waitFor({ timeout: 60_000 });
+        await g.getByText(/^(In progress|Waiting to be scored)$/).first().waitFor({ state: "hidden", timeout: 60_000 });
+        await r.say("Every reply on the chat page is saved here as a trace", 2400);
+        await r.say("The first reply came before the evaluators, so it was not scored: it says Could not run", 2600);
+        await r.point(g.getByRole("button", { name: /^Sort traces by No Answer Leak/ }).first());
+        await r.say("No Answer Leak fails the two replies that gave the answer", 3000);
+        await r.shot("quickstart-traces");
+
+        // Turn the failures into tests
+        await r.say("Tick the two traces that failed, then click Add to tests", 1500);
+        // Newest first: the second and third rows are the two that failed.
+        for (const i of [1, 2]) await r.click(g.getByLabel("Select trace").filter({ visible: true }).nth(i), 600);
+        await r.click(button(g, /^Add to tests/), 1500);
+        await r.say("Pick the three evaluators, then click Add to tests", 1500);
+        for (const name of Object.keys(judge)) {
+          const box = dialog(g).getByRole("checkbox", { name }).first();
+          if (!(await box.isChecked())) await r.click(box, 400);
+        }
+        const correctness = dialog(g).getByRole("checkbox", { name: /Correctness/ }).first();
+        if ((await correctness.count()) && (await correctness.isChecked())) await r.click(correctness, 400);
+        await r.wait(800);
+        await r.shot("quickstart-add-to-tests");
+        await r.click(dialog(g).getByRole("button", { name: /^Add to tests/ }).last(), 2500);
+        await r.say("Each trace becomes a test on the agent's Tests tab", 2400);
+        await close(r);
+
+        // Run the tests, fix the prompt, run them again
+        const runAll = async (shot: string, caption: string) => {
+          await r.click(tab("Tests"), 1500);
+          await r.say("Click Run all tests, then Start the run", 1200);
+          await r.click(button(g, "Run all tests"), 1200);
+          await r.click(button(g, "Start the run"), 1500);
+          await dialog(g).getByRole("button", { name: "Rerun" }).waitFor({ timeout: 60_000 });
+          await r.click(dialog(g).getByRole("button", { name: "Results", exact: true }), 1500);
+          await r.say(caption, 3200);
+          await r.shot(shot);
+          // The run window's X has no name, and Escape does not close it.
+          await r.click(g.locator('[data-tour="run-close"]'), 1200);
+        };
+        await runAll("quickstart-run-failed", "Both tests fail on No Answer Leak, the same mistake the tutor made on the chat page");
+        await r.say("To fix it, click the Agent tab", 1200);
+        await r.click(tab("Agent"), 1500);
+        await r.say("Add this line to the end of the system prompt", 1200);
+        await r.click(prompt, 300);
+        await prompt.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+        await prompt.pressSequentially(`\n${q.fix_line}`, { delay: 30 });
+        await r.wait(600);
+        await r.say("Click Save", 900);
+        await r.click(button(g, "Save"), 1800);
+        // A toast stays while the pointer is on it.
+        await g.mouse.move(700, 600, { steps: 12 });
+        await g.getByText("Saved successfully").first().waitFor({ state: "hidden", timeout: 15_000 });
+        await r.shot("quickstart-fix-prompt");
+        await runAll("quickstart-run-passed", "Both tests pass. The tutor now gives a hint instead of the answer");
       },
     },
   ];
