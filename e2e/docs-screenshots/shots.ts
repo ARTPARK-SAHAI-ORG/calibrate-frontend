@@ -294,6 +294,22 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       waitFor: text(d.tests[0].user_message),
     },
     {
+      file: "agents-knowledge-base",
+      path: `${agent}?tab=knowledge-base`,
+      // Typed, not saved, so the seeded agent stays as the other shots expect.
+      action: async (page) => {
+        await page
+          .getByPlaceholder(/Paste text here/)
+          .fill(
+            "Chapter 1, Knowing our numbers: large numbers, estimation and Roman numerals.\n" +
+              "Chapter 2, Whole numbers: the number line, properties of addition and multiplication.\n" +
+              "Chapter 7, Fractions: proper and improper fractions, equivalent fractions, adding and subtracting fractions.\n" +
+              "Chapter 8, Decimals: tenths and hundredths, comparing and adding decimals.",
+          );
+      },
+      waitFor: text("Knowledge base"),
+    },
+    {
       file: "agents-settings",
       path: `${agent}?tab=settings`,
       waitFor: text("Agent speaks first"),
