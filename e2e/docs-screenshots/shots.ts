@@ -321,6 +321,60 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
 
     // evaluators
     {
+      // The Evaluators entry in the sidebar, marked the way the docs' other
+      // marked pictures are.
+      file: "evaluators-sidebar",
+      path: "/agents",
+      action: async (page) => {
+        const side = page.getByRole("complementary");
+        const evaluators = side.getByRole("link", { name: "Evaluators", exact: true });
+        const targets = [
+          evaluators.first(),
+          side.getByRole("link", { name: "Speech-to-Text", exact: true }).first(),
+          side.getByRole("link", { name: "Text-to-Speech", exact: true }).first(),
+          evaluators.nth(1),
+        ];
+        for (const t of targets) await t.waitFor();
+        // Only the sidebar is the point here, so the page beside it is hidden.
+        await page.evaluate(() => {
+          const main = document.querySelector("main");
+          if (main) (main as HTMLElement).style.visibility = "hidden";
+        });
+        for (const t of targets) {
+          await t.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const pink = "#ec4899";
+            const box = document.createElement("div");
+            Object.assign(box.style, {
+              position: "fixed",
+              left: `${r.left - 4}px`,
+              top: `${r.top - 3}px`,
+              width: `${r.width + 8}px`,
+              height: `${r.height + 6}px`,
+              border: `3px solid ${pink}`,
+              borderRadius: "10px",
+              zIndex: "2147483647",
+              pointerEvents: "none",
+            });
+            const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            arrow.setAttribute("width", "70");
+            arrow.setAttribute("height", "24");
+            arrow.innerHTML = `<line x1="68" y1="12" x2="14" y2="12" stroke="${pink}" stroke-width="4" stroke-linecap="round"/><polygon points="2,12 18,3 18,21" fill="${pink}"/>`;
+            Object.assign(arrow.style, {
+              position: "fixed",
+              left: `${r.right + 12}px`,
+              top: `${r.top + r.height / 2 - 12}px`,
+              zIndex: "2147483647",
+              pointerEvents: "none",
+            });
+            document.body.append(box, arrow);
+          });
+        }
+      },
+      waitFor: text("Human alignment"),
+      clip: { x: 0, y: 130, width: 340, height: 410 },
+    },
+    {
       file: "evaluators-list",
       path: "/agent-evaluators",
       waitFor: text(d.evaluators[0].reply_name),
