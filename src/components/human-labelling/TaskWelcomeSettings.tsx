@@ -155,12 +155,13 @@ export function useTaskWelcomeSettings({
       </p>
       <InfoNote className="max-w-2xl mt-3">
         <span>
-          The logo and primary colour can only be changed in the{" "}
+          The logo and primary colour can only be changed on the Settings tab
+          of{" "}
           <Link
-            href="/workspace-settings?tab=general"
+            href="/workspace/settings"
             className="font-semibold text-blue-700 dark:text-blue-400 no-underline hover:underline"
           >
-            workspace settings
+            Your workspace
           </Link>
         </span>
       </InfoNote>

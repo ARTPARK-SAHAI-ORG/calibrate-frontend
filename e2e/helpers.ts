@@ -48,7 +48,7 @@ export async function waitForOrgReady(page: Page): Promise<void> {
 }
 
 /**
- * Open /workspace-settings with its tab content resolved.
+ * Open /workspace (Your workspace) with its tab content resolved.
  *
  * The whole tab layout (side tabs + the active tab's form) is gated on the page
  * resolving the active org *object* from `useOrganizations`. On a cold-compiled
@@ -60,9 +60,9 @@ export async function waitForOrgReady(page: Page): Promise<void> {
  */
 export async function openWorkspaceSettings(
   page: Page,
-  tab: "Members" | "API keys" | "General" = "Members",
+  tab: "Members" | "API keys" | "Settings" = "Members",
 ): Promise<void> {
-  await page.goto("/workspace-settings");
+  await page.goto("/workspace");
   await waitForOrgReady(page);
 
   const membersTab = page.getByRole("button", { name: "Members", exact: true });

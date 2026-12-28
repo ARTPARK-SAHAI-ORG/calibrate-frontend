@@ -1071,7 +1071,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       page: "app/workspace-settings/overview",
       section: null,
       title: "Workspaces",
-      warm: ["/workspace-settings?tab=members"],
+      warm: ["/workspace/members"],
       run: async (r) => {
         const g = r.page;
         await r.go("/agents");
@@ -1084,10 +1084,10 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
         await r.type(g.getByPlaceholder("e.g. Acme Health"), "Science tutor team");
         await r.wait(1500);
         await close(r);
-        await r.say("To manage the workspace, open the same menu and click Workspace settings", 1500);
+        await r.say("To manage the workspace, open the same menu and click Your workspace", 1500);
         await r.click(g.getByRole("complementary").locator("button[aria-expanded]").first(), 1200);
-        await r.click(g.getByRole("link", { name: "Workspace settings" }).first(), 2000);
-        await r.say("Members, API keys, your own provider keys and the general settings are here", 3200);
+        await r.click(g.getByRole("link", { name: "Your workspace" }).first(), 2000);
+        await r.say("Members, API keys, your own provider keys and the settings are here", 3200);
       },
     },
     {
@@ -1095,10 +1095,10 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       page: "app/workspace-settings/members",
       section: null,
       title: "Members",
-      warm: ["/workspace-settings?tab=members"],
+      warm: ["/workspace/members"],
       run: async (r) => {
         const g = r.page;
-        await r.go("/workspace-settings?tab=members");
+        await r.go("/workspace/members");
         await r.say("The Members tab lists everyone in the workspace, with their email and role", 2800);
         await r.click(button(g, "Invite"), 1200);
         await r.say("Click Invite. Type email addresses and click Add", 1500);
@@ -1119,16 +1119,16 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       file: "app-workspace-settings-settings",
       page: "app/workspace-settings/settings",
       section: null,
-      title: "General",
-      warm: ["/workspace-settings?tab=general"],
+      title: "Settings",
+      warm: ["/workspace/settings"],
       run: async (r) => {
         const g = r.page;
         await r.go("/agents");
-        await r.say("Click the workspace name at the top of the sidebar, then Workspace settings", 1500);
+        await r.say("Click the workspace name at the top of the sidebar, then Your workspace", 1500);
         await r.click(g.getByRole("complementary").locator("button[aria-expanded]").first(), 1200);
-        await r.click(g.getByRole("link", { name: "Workspace settings" }).first(), 2000);
-        await r.say("Workspace settings has four tabs. Click General", 1500);
-        await r.click(button(g, "General"), 1800);
+        await r.click(g.getByRole("link", { name: "Your workspace" }).first(), 2000);
+        await r.say("Your workspace has four tabs. Click Settings", 1500);
+        await r.click(button(g, "Settings"), 1800);
         await r.point(g.getByRole("textbox", { name: "Name" }));
         await r.say("Name: type a new name for the workspace and click Save", 2600);
         await r.point(g.getByRole("heading", { name: "Benchmarking" }));
@@ -1143,7 +1143,7 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       page: "reference/api-keys",
       section: null,
       title: "API keys",
-      warm: ["/workspace-settings?tab=api-keys"],
+      warm: ["/workspace/api-keys"],
       run: async (r) => {
         const g = r.page;
         await r.go("/agents");
@@ -1167,11 +1167,11 @@ export function videos(d: Demo, s: Seeded, call: Call): Video[] {
       page: "reference/byok",
       section: null,
       title: "Bring your own keys (BYOK)",
-      warm: ["/workspace-settings?tab=provider-keys"],
+      warm: ["/workspace/byok"],
       run: async (r) => {
         const g = r.page;
-        await r.go("/workspace-settings?tab=members");
-        await r.say("In workspace settings, click Bring your own keys (BYOK)", 1200);
+        await r.go("/workspace/members");
+        await r.say("In Your workspace, click Bring your own keys (BYOK)", 1200);
         await r.click(button(g, "Bring your own keys (BYOK)"), 2000);
         await r.say("Paste a provider's key into its field and click Save. Calibrate checks the key with the provider first", 3500);
         await r.say("OpenRouter, under Language models, is used by every evaluator, test, comparison and simulation", 3200);

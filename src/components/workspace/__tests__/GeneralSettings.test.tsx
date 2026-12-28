@@ -165,7 +165,7 @@ it("saves everything on the tab in one request", async () => {
   await user.click(saveButton());
 
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Workspace settings saved"),
+    expect(toast.success).toHaveBeenCalledWith("Settings saved"),
   );
   expect(updateOrganization).toHaveBeenCalledWith("org-1", {
     name: "Acme Clinics",
@@ -312,7 +312,7 @@ it("shows a chosen logo at once and uploads it on Save", async () => {
 
   await user.click(saveButton());
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Workspace settings saved"),
+    expect(toast.success).toHaveBeenCalledWith("Settings saved"),
   );
   expect(uploadLogo).toHaveBeenCalledWith("org-1", expect.any(File));
   expect(uploadLogo.mock.invocationCallOrder[0]).toBeLessThan(
@@ -364,6 +364,6 @@ it("removes a saved logo on Save", async () => {
   await waitFor(() => expect(removeLogo).toHaveBeenCalledWith("org-1"));
   expect(uploadLogo).not.toHaveBeenCalled();
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Workspace settings saved"),
+    expect(toast.success).toHaveBeenCalledWith("Settings saved"),
   );
 });

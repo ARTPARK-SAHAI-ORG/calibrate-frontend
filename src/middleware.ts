@@ -1,7 +1,11 @@
 import { auth } from "@/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { CALLBACK_PARAM, safeCallbackUrl } from "@/lib/postLoginRedirect";
-import { isPublicPath, orgFromPath } from "@/lib/routes";
+import {
+  isPublicPath,
+  orgFromPath,
+  workspaceSettingsForward,
+} from "@/lib/routes";
 import { OPENING_PATH } from "@/lib/opening";
 import { isCanonicalHost } from "@/lib/site";
 
@@ -36,6 +40,17 @@ function route(req: NextRequest & { auth: unknown }): NextResponse {
   // Legacy marketing URL: standalone About page removed; vision & team live on `/` (#about-calibrate)
   if (req.nextUrl.pathname === "/about") {
     return NextResponse.redirect(new URL("/#about-calibrate", req.url));
+  }
+
+  // The workspace page moved from /workspace-settings?tab=<tab> to
+  // /workspace/<tab>. Sent on before sign-in, so the login page remembers the
+  // new address.
+  const workspaceForward = workspaceSettingsForward(
+    req.nextUrl.pathname,
+    req.nextUrl.search,
+  );
+  if (workspaceForward) {
+    return NextResponse.redirect(new URL(workspaceForward, req.url));
   }
 
   const isAuthRoute = req.nextUrl.pathname.startsWith("/api/auth");

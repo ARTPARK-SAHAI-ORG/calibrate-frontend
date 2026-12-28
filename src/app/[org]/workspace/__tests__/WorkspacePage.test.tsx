@@ -1,14 +1,14 @@
 /**
- * The workspace settings page: Members opens first, and the General tab holds
+ * The Your workspace page: Members opens first, and the Settings tab holds
  * the workspace's own settings, saved by one Save button in the page header.
  *
  * The page's hooks are mocked so the test drives one workspace and watches the
  * save call, the same way the workspace switcher test does.
  */
 import React from "react";
-import { render, screen, setupUser, waitFor } from "@/test-utils";
+import { act, render, screen, setupUser, waitFor } from "@/test-utils";
 import type { Organization } from "@/lib/orgs";
-import WorkspaceSettingsPage from "../page";
+import WorkspacePage from "../WorkspacePage";
 
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -29,6 +29,10 @@ jest.mock("../../../../components/AppLayout", () => ({
     </>
   ),
   useHideFloatingButton: () => {},
+}));
+
+jest.mock("../../../../components/workspace/ProviderKeysSection", () => ({
+  ProviderKeysSection: () => <p>Provider keys section</p>,
 }));
 
 const updateOrganizationMock = jest.fn();
@@ -79,10 +83,10 @@ function makeOrg(overrides: Partial<Organization> = {}): Organization {
   };
 }
 
-/** Land on the General tab, the way a shared link does. */
+/** Land on the Settings tab, the way a shared link does. */
 function openSettingsTab() {
-  window.history.replaceState(null, "", "?tab=general");
-  render(<WorkspaceSettingsPage />);
+  window.history.replaceState(null, "", "/workspace/settings");
+  render(<WorkspacePage />);
 }
 
 beforeEach(() => {
@@ -91,7 +95,7 @@ beforeEach(() => {
   (toast.success as jest.Mock).mockReset();
 });
 
-it("opens the General tab from the address", () => {
+it("opens the Settings tab from the address", () => {
   openSettingsTab();
 
   expect(
@@ -102,12 +106,12 @@ it("opens the General tab from the address", () => {
   expect(screen.getByRole("radio", { name: "Parallel" })).toBeChecked();
 });
 
-it("has a General tab that opens from a click", async () => {
+it("has a Settings tab that opens from a click", async () => {
   const user = setupUser();
   window.history.replaceState(null, "", "/");
-  render(<WorkspaceSettingsPage />);
+  render(<WorkspacePage />);
 
-  await user.click(screen.getByRole("button", { name: "General" }));
+  await user.click(screen.getByRole("button", { name: "Settings" }));
 
   expect(
     screen.getByRole("heading", {
@@ -116,15 +120,15 @@ it("has a General tab that opens from a click", async () => {
   ).toBeInTheDocument();
 });
 
-it("opens on the Members tab, with the name kept to General", () => {
+it("opens on the Members tab, with the name kept to Settings", () => {
   window.history.replaceState(null, "", "/");
-  render(<WorkspaceSettingsPage />);
+  render(<WorkspacePage />);
 
   expect(screen.getByRole("button", { name: "Invite" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
 });
 
-it("saves the General tab from the Save button in the header", async () => {
+it("saves the Settings tab from the Save button in the header", async () => {
   const user = setupUser();
   updateOrganizationMock.mockResolvedValue(makeOrg({ name: "Acme Clinics" }));
   openSettingsTab();
@@ -140,11 +144,11 @@ it("saves the General tab from the Save button in the header", async () => {
     expect.objectContaining({ name: "Acme Clinics" }),
   );
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Workspace settings saved"),
+    expect(toast.success).toHaveBeenCalledWith("Settings saved"),
   );
 });
 
-it("shows the Save button on the General tab only", async () => {
+it("shows the Save button on the Settings tab only", async () => {
   const user = setupUser();
   openSettingsTab();
   // Nothing has changed yet, the welcome description editor included.
@@ -153,7 +157,7 @@ it("shows the Save button on the General tab only", async () => {
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 });
 
-it("keeps what was typed on the General tab while another tab is open", async () => {
+it("keeps what was typed on the Settings tab while another tab is open", async () => {
   const user = setupUser();
   openSettingsTab();
 
@@ -162,10 +166,54 @@ it("keeps what was typed on the General tab while another tab is open", async ()
   await user.type(nameInput, "Acme Clinics");
   await user.click(screen.getByRole("button", { name: "Members" }));
   expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "General" }));
+  await user.click(screen.getByRole("button", { name: "Settings" }));
 
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
     "Acme Clinics",
   );
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+const ORG = "8f3c1a2b-4d5e-4f60-8a1b-2c3d4e5f6a7b";
+
+it.each([
+  ["/workspace", "Invite"],
+  ["/workspace/members", "Invite"],
+  ["/workspace/api-keys", "No API keys yet"],
+  ["/workspace/byok", "Provider keys section"],
+  [`/${ORG}/workspace/settings`, "LLM benchmarking"],
+  ["/workspace/nonsense", "Invite"],
+])("opens %s on the tab it names", (path, shown) => {
+  window.history.replaceState(null, "", path);
+  render(<WorkspacePage />);
+
+  expect(screen.getByText(shown)).toBeInTheDocument();
+});
+
+it("puts the clicked tab in the address, keeping the workspace and the query", async () => {
+  const user = setupUser();
+  window.history.replaceState(null, "", `/${ORG}/workspace?from=email`);
+  const entries = window.history.length;
+  render(<WorkspacePage />);
+
+  await user.click(
+    screen.getByRole("button", { name: "Bring your own keys (BYOK)" }),
+  );
+
+  expect(window.location.pathname).toBe(`/${ORG}/workspace/byok`);
+  expect(window.location.search).toBe("?from=email");
+  expect(window.history.length).toBe(entries);
+  expect(screen.getByText("Provider keys section")).toBeInTheDocument();
+});
+
+it("follows the address when the back button changes it", () => {
+  window.history.replaceState(null, "", "/workspace/members");
+  render(<WorkspacePage />);
+
+  act(() => {
+    window.history.replaceState(null, "", "/workspace/api-keys");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+
+  expect(screen.getByText("No API keys yet")).toBeInTheDocument();
 });

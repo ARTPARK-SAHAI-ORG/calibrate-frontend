@@ -122,7 +122,7 @@ it("shows an API key callout beside the snippet when no key is filled in", async
   expect(snippetText()).toContain("YOUR_API_KEY");
   expect(screen.getByRole("link", { name: "API keys" })).toHaveAttribute(
     "href",
-    "/workspace-settings?tab=api-keys",
+    "/workspace/api-keys",
   );
 });
 

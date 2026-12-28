@@ -114,9 +114,9 @@ it("opens on the workspace's values when the task has none", () => {
   render(<Harness onSaved={jest.fn()} />);
   expect(heading()).toHaveValue("From the workspace");
   expect(screen.getByText("Welcome window")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "workspace settings" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Your workspace" })).toHaveAttribute(
     "href",
-    "/workspace-settings?tab=general",
+    "/workspace/settings",
   );
 });
 

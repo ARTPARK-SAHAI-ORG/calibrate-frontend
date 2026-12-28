@@ -464,12 +464,12 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     // workspace-settings
     {
       file: "workspace-settings-members",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       waitFor: button("Remove"),
     },
     {
       file: "workspace-settings-invite-email",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       action: async (page) => {
         await click("Invite")(page);
         await page.getByLabel("Email address").fill("meena@example.org");
@@ -478,7 +478,7 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     },
     {
       file: "workspace-settings-invite-link",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       action: async (page) => {
         await click("Invite")(page);
         await click("Invite with a link")(page);
@@ -488,13 +488,13 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     },
     {
       file: "workspace-settings-remove",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       action: click("Remove"),
       waitFor: heading("Remove member"),
     },
     {
       file: "workspace-settings-create-workspace",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       action: async (page) => {
         await openSwitcher(page);
         await click("Create workspace")(page);
@@ -506,28 +506,28 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
     },
     {
       file: "workspace-settings-switcher",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       action: openSwitcher,
       waitFor: text("English tutor team"),
     },
     {
       file: "workspace-settings-general",
-      path: "/workspace-settings?tab=general",
+      path: "/workspace/settings",
       waitFor: (page) => page.locator("#workspace-name"),
     },
     {
       file: "workspace-settings-api-keys",
-      path: "/workspace-settings?tab=api-keys",
+      path: "/workspace/api-keys",
       waitFor: text("Create key"),
     },
     {
       file: "workspace-settings-byok",
-      path: "/workspace-settings?tab=provider-keys",
+      path: "/workspace/byok",
       waitFor: text("Bring your own keys (BYOK)"),
     },
     {
       file: "workspace-settings-menu",
-      path: "/workspace-settings?tab=members",
+      path: "/workspace/members",
       action: openSwitcher,
       waitFor: (page) => page.getByRole("link", { name: "API keys" }).first(),
     },

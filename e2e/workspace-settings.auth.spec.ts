@@ -1,4 +1,4 @@
-// Backend-backed workspace-settings flows: rename the workspace (General tab),
+// Backend-backed Your workspace (/workspace) flows: rename the workspace (Settings tab),
 // create + revoke an API key (API keys tab), and create a new workspace via the
 // sidebar switcher. Exercises useOrganizations, useWorkspaceApiKeys,
 // CreateApiKeyDialog, CreateWorkspaceDialog, and the settings tab layout. Run
@@ -6,9 +6,9 @@
 import { test, expect } from "./fixtures";
 import { openWorkspaceSettings, waitForOrgReady } from "./helpers";
 
-test.describe("Workspace settings (authenticated, real backend)", () => {
-  test("renames the active workspace on the General tab", async ({ page }) => {
-    await openWorkspaceSettings(page, "General");
+test.describe("Your workspace (authenticated, real backend)", () => {
+  test("renames the active workspace on the Settings tab", async ({ page }) => {
+    await openWorkspaceSettings(page, "Settings");
 
     // The "Name" input is pre-filled with the current name; the Save button
     // in the page header enables once it differs.
@@ -18,7 +18,7 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     // Success surfaces a confirmation toast.
-    await expect(page.getByText("Workspace settings saved")).toBeVisible({
+    await expect(page.getByText("Settings saved")).toBeVisible({
       timeout: 15000,
     });
   });
@@ -26,8 +26,8 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
   test("the API keys entry in the sidebar menu switches the tab from Members", async ({
     page,
   }) => {
-    // Opening API keys while already on this page changes only the part of the
-    // address after the "?", which leaves the page itself on screen. The page
+    // Opening API keys while already on this page changes only the tab part of
+    // the address, which leaves the page itself on screen. The page
     // has to notice that and switch tab; a check that fails if it only ever
     // reads the address when it first opens.
     await openWorkspaceSettings(page, "Members");
@@ -38,7 +38,7 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
     await page.locator('button[aria-haspopup="menu"]').first().click();
     await page.getByRole("link", { name: "API keys", exact: true }).click();
 
-    await expect(page).toHaveURL(/tab=api-keys/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/workspace\/api-keys/, { timeout: 15000 });
     await expect(
       page.getByRole("button", { name: "Create key" }).first(),
     ).toBeVisible({ timeout: 15000 });
@@ -77,10 +77,10 @@ test.describe("Workspace settings (authenticated, real backend)", () => {
     await dialog.getByRole("button", { name: "Revoke", exact: true }).click();
   });
 
-  test("the General tab says how the models run in a comparison", async ({
+  test("the Settings tab says how the models run in a comparison", async ({
     page,
   }) => {
-    await openWorkspaceSettings(page, "General");
+    await openWorkspaceSettings(page, "Settings");
 
     await expect(
       page.getByRole("heading", {

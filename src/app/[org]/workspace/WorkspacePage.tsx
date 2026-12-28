@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "@/lib/nav";
+import { usePathname, useRouter } from "@/lib/nav";
 import { useRouter as useNextRouter } from "next/navigation";
-import { HOME_PATH, withWorkspace } from "@/lib/routes";
+import { HOME_PATH, splitWorkspace, withWorkspace } from "@/lib/routes";
 import {
   useAccessToken,
   useActiveOrgUuid,
@@ -34,58 +34,58 @@ import {
   type OrganizationMember,
 } from "@/lib/orgs";
 
+/** Each tab's id is the last part of its address: /workspace/<id>. */
 const SETTINGS_TABS = [
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys" },
-  { id: "provider-keys", label: "Bring your own keys (BYOK)" },
-  { id: "general", label: "General" },
+  { id: "byok", label: "Bring your own keys (BYOK)" },
+  { id: "settings", label: "Settings" },
 ] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
 
-export default function WorkspaceSettingsPage() {
+/** The tab the address names. /workspace, or a name that is not a tab, opens Members. */
+function tabFromAddress(): SettingsTab {
+  const name = window.location.pathname.match(/\/workspace\/([^/]+)/)?.[1];
+  return SETTINGS_TABS.find((t) => t.id === name)?.id ?? "members";
+}
+
+export default function WorkspacePage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const pathname = usePathname();
   const accessToken = useAccessToken();
   const [sidebarOpen, setSidebarOpen] = useSidebarState();
   const [activeTab, setActiveTab] = useState<SettingsTab>("members");
 
   useEffect(() => {
-    document.title = "Workspace settings | Calibrate";
+    document.title = "Your workspace | Calibrate";
   }, []);
 
-  // Open the tab named by `?tab=`, so a reload or a shared link keeps the user
-  // on the same one. Init defaults to "members" so the first client render
-  // matches the prerendered HTML (no hydration mismatch); this effect then
-  // syncs to the address.
+  // Open the tab named by the address, so a reload or a shared link keeps the
+  // user on the same one. Init defaults to "members" so the first client
+  // render matches the prerendered HTML (no hydration mismatch); this effect
+  // then syncs to the address.
   //
-  // `searchParams` is what makes this work while the page is already open: the
-  // API keys entry in the sidebar and profile menus points at
-  // `?tab=api-keys`, and opening it from the settings page changes only the
-  // part after the "?", which leaves the page itself mounted. Reading the
-  // address once on load would leave the user staring at the Members tab.
-  //
-  // The popstate listener covers the back button and address-bar edits. Tab
-  // clicks use replaceState below, which neither of these two sees, so they
-  // cannot fight over the tab.
+  // `pathname` is what makes this work while the page is already open: the API
+  // keys entry in the sidebar and profile menus points at /workspace/api-keys,
+  // and following it from another tab leaves this page mounted (it is drawn by
+  // the layout). The popstate listener covers the back button.
   useEffect(() => {
-    const syncFromUrl = () => {
-      const tab = new URLSearchParams(window.location.search).get("tab");
-      if (SETTINGS_TABS.some((t) => t.id === tab)) {
-        setActiveTab(tab as SettingsTab);
-      }
-    };
+    const syncFromUrl = () => setActiveTab(tabFromAddress());
     syncFromUrl();
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
-  }, [searchParams]);
+  }, [pathname]);
 
   const handleTabChange = (tab: SettingsTab) => {
     setActiveTab(tab);
     // replaceState (not pushState): switching tabs updates the URL for reload /
     // share, without pushing a history entry per click.
-    const params = new URLSearchParams(window.location.search);
-    params.set("tab", tab);
-    window.history.replaceState(null, "", `?${params.toString()}`);
+    const { org } = splitWorkspace(window.location.pathname);
+    window.history.replaceState(
+      null,
+      "",
+      withWorkspace(`/workspace/${tab}`, org) + window.location.search,
+    );
   };
 
   const { organizations, isLoading: orgsLoading } =
@@ -97,7 +97,7 @@ export default function WorkspaceSettingsPage() {
     [organizations, activeUuid],
   );
 
-  // Where the General tab draws its Save button, in the page header.
+  // Where the Settings tab draws its Save button, in the page header.
   const [saveButtonSlot, setSaveButtonSlot] = useState<HTMLElement | null>(
     null,
   );
@@ -110,11 +110,11 @@ export default function WorkspaceSettingsPage() {
       onSidebarToggle={() => setSidebarOpen(!sidebarOpen)}
       customHeader={
         <h1 className="text-base md:text-lg font-semibold text-foreground">
-          Workspace settings
+          Your workspace
         </h1>
       }
       headerActions={
-        activeTab === "general" && activeOrg ? (
+        activeTab === "settings" && activeOrg ? (
           <div ref={setSaveButtonSlot} className="flex items-center" />
         ) : null
       }
@@ -155,15 +155,14 @@ export default function WorkspaceSettingsPage() {
                   orgName={activeOrg.name}
                 />
               </div>
-            ) : activeTab === "general" ? null : activeTab ===
-              "provider-keys" ? (
+            ) : activeTab === "settings" ? null : activeTab === "byok" ? (
               <ProviderKeysSection orgUuid={activeOrg.uuid} />
             ) : (
               <ApiKeysSection orgUuid={activeOrg.uuid} />
             )}
             {/* Kept on the page while another tab is open, so what was typed
                 there is still there when the reader comes back. */}
-            <div hidden={activeTab !== "general"}>
+            <div hidden={activeTab !== "settings"}>
               <GeneralSettings
                 key={activeOrg.uuid}
                 org={activeOrg}

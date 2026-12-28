@@ -5,6 +5,7 @@ import {
   orgFromPath,
   splitWorkspace,
   withWorkspace,
+  workspaceSettingsForward,
 } from "@/lib/routes";
 
 const ORG = "8f3c1a2b-4d5e-4f6a-8b9c-0d1e2f3a4b5c";
@@ -84,7 +85,7 @@ describe("isPublicPath", () => {
     expect(withWorkspace("/#open-source", "abc")).toBe("/#open-source");
   });
 
-  it.each(["/agents", "/tests", "/workspace-settings", "/publications"])(
+  it.each(["/agents", "/tests", "/workspace", "/workspace/settings", "/publications"])(
     "treats %s as needing a workspace",
     (path) => {
       expect(isPublicPath(path)).toBe(false);
@@ -150,14 +151,43 @@ describe("landingPathAfterSwitch", () => {
     expect(landingPathAfterSwitch("/analytics")).toBe(HOME_PATH);
   });
 
-  it("stays on workspace settings", () => {
-    expect(landingPathAfterSwitch("/workspace-settings")).toBe(
-      "/workspace-settings",
-    );
+  it("stays on Your workspace", () => {
+    expect(landingPathAfterSwitch("/workspace/api-keys")).toBe("/workspace");
   });
 
   it("falls back to the agents page for a section with no list page", () => {
     expect(landingPathAfterSwitch("/datasets/abc")).toBe(HOME_PATH);
     expect(landingPathAfterSwitch("/")).toBe(HOME_PATH);
   });
+});
+
+describe("workspaceSettingsForward", () => {
+  const ORG = "8f3c1a2b-4d5e-4f60-8a1b-2c3d4e5f6a7b";
+
+  it.each([
+    ["?tab=members", "/workspace/members"],
+    ["?tab=api-keys", "/workspace/api-keys"],
+    ["?tab=provider-keys", "/workspace/byok"],
+    ["?tab=general", "/workspace/settings"],
+    ["", "/workspace"],
+    ["?tab=nonsense", "/workspace"],
+  ])("sends /workspace-settings%s to %s", (search, to) => {
+    expect(workspaceSettingsForward("/workspace-settings", search)).toBe(to);
+    expect(workspaceSettingsForward(`/${ORG}/workspace-settings`, search)).toBe(
+      `/${ORG}${to}`,
+    );
+  });
+
+  it("keeps the rest of the query", () => {
+    expect(
+      workspaceSettingsForward("/workspace-settings", "?tab=general&from=email"),
+    ).toBe("/workspace/settings?from=email");
+  });
+
+  it.each(["/workspace", "/workspace/settings", "/agents", "/workspace-settings/x"])(
+    "leaves %s alone",
+    (path) => {
+      expect(workspaceSettingsForward(path, "?tab=general")).toBeNull();
+    },
+  );
 });

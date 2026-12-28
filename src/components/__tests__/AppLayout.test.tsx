@@ -202,7 +202,7 @@ describe("AppLayout", () => {
     await user.click(screen.getByRole("button", { name: "Open profile menu" }));
     expect(screen.getByRole("link", { name: "API keys" })).toHaveAttribute(
       "href",
-      "/workspace-settings?tab=api-keys",
+      "/workspace/api-keys",
     );
   });
 
