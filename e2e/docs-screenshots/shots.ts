@@ -7,8 +7,6 @@ import type { Demo, Seeded } from "./seed";
  * One docs picture: open `path`, optionally do `action`, wait until `waitFor`
  * is visible, then save `<file>.png`. A path starting with "/" is opened
  * signed in, under the workspace; `signedOut` opens it in a fresh browser.
- * `highlight` is the one element the docs step tells the reader to click; its
- * box is saved beside the picture.
  */
 export type Shot = {
   file: string;
@@ -16,7 +14,6 @@ export type Shot = {
   waitFor: (page: Page) => Locator;
   action?: (page: Page) => Promise<void>;
   signedOut?: boolean;
-  highlight?: (page: Page) => Locator;
 };
 
 /** A backend call as the signed-in user, for shots that need fresh data. */
@@ -152,7 +149,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       file: "agents-list",
       path: "/agents",
       waitFor: text(d.agent.name),
-      highlight: button("New agent"),
     },
     {
       file: "agents-new-agent-build",
@@ -470,7 +466,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       file: "workspace-settings-members",
       path: "/workspace-settings?tab=members",
       waitFor: button("Remove"),
-      highlight: button("Remove"),
     },
     {
       file: "workspace-settings-invite-email",
@@ -480,7 +475,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page.getByLabel("Email address").fill("meena@example.org");
       },
       waitFor: heading("Add team members"),
-      highlight: button("Add"),
     },
     {
       file: "workspace-settings-invite-link",
@@ -497,8 +491,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: "/workspace-settings?tab=members",
       action: click("Remove"),
       waitFor: heading("Remove member"),
-      highlight: (page) =>
-        dialog(page).getByRole("button", { name: "Remove", exact: true }),
     },
     {
       file: "workspace-settings-create-workspace",
@@ -511,18 +503,12 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           .fill("Science tutor team");
       },
       waitFor: (page) => page.getByPlaceholder("e.g. Acme Health"),
-      highlight: (page) =>
-        dialog(page).getByRole("button", {
-          name: "Create workspace",
-          exact: true,
-        }),
     },
     {
       file: "workspace-settings-switcher",
       path: "/workspace-settings?tab=members",
       action: openSwitcher,
       waitFor: text("English tutor team"),
-      highlight: button("Create workspace"),
     },
     {
       file: "workspace-settings-general",
@@ -544,15 +530,12 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: "/workspace-settings?tab=members",
       action: openSwitcher,
       waitFor: (page) => page.getByRole("link", { name: "API keys" }).first(),
-      highlight: (page) =>
-        page.getByRole("link", { name: "Workspace settings" }).first(),
     },
     {
       file: "profile-menu-api-keys",
       path: "/agents",
       action: click("Open profile menu"),
       waitFor: (page) => page.getByRole("link", { name: "API keys" }).first(),
-      highlight: (page) => page.getByRole("link", { name: "API keys" }).first(),
     },
 
     // Shots below change data or fake answers, so they come after the ones
@@ -564,7 +547,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: "/login",
       signedOut: true,
       waitFor: heading("Welcome back"),
-      highlight: button("Continue with Google"),
     },
     {
       file: "get-started-forgot-password",
@@ -573,7 +555,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       action: (page) =>
         page.getByPlaceholder("Enter your email").fill("priya@example.org"),
       waitFor: heading("Forgot password"),
-      highlight: button("Send reset link"),
     },
     {
       file: "get-started-reset-password",
@@ -587,7 +568,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page.goto("/reset-password?token=docs-example");
       },
       waitFor: (page) => page.getByPlaceholder("Create a strong password"),
-      highlight: button("Save new password"),
     },
     {
       file: "get-started-invite",
@@ -600,7 +580,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page.goto(`/invite/${token}`);
       },
       waitFor: button("Join"),
-      highlight: button("Join"),
     },
 
     // agents
@@ -609,7 +588,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: `/agents/${s.connectionAgentId}?tab=connection`,
       action: click("Re-verify"),
       waitFor: text("Request body preview"),
-      highlight: button("Send & Verify"),
     },
     {
       file: "agents-run-tests-confirm",
@@ -623,7 +601,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await click(/^Run \d+ tests?$/)(page);
       },
       waitFor: text("Run the selected tests"),
-      highlight: button("Start the run"),
     },
     {
       file: "agents-evaluations-tab",
@@ -634,8 +611,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       file: "agents-run-export",
       path: `${agent}?tab=runs&runId=${s.testRunId}`,
       waitFor: (page) =>
-        dialog(page).getByRole("button", { name: "Export results" }),
-      highlight: (page) =>
         dialog(page).getByRole("button", { name: "Export results" }),
     },
     {
@@ -648,7 +623,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           .click();
       },
       waitFor: button("Copy link"),
-      highlight: button("Copy link"),
     },
     {
       file: "agents-submit-for-labelling",
@@ -684,14 +658,12 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       },
       waitFor: (page) =>
         page.getByRole("button", { name: "Remove model" }).nth(2),
-      highlight: button("Run comparison"),
     },
     {
       file: "agents-compare-connected",
       path: `/agents/${s.connectionAgentId}?tab=tests`,
       action: click(/Compare models/),
       waitFor: text("Which provider does your agent use for models?"),
-      highlight: button("Continue"),
     },
     {
       file: "agents-monitoring-setup",
@@ -718,7 +690,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page.getByLabel("Select trace").nth(1).click();
       },
       waitFor: button(/^Add to tests \(\d+\)$/),
-      highlight: button(/^Add to tests \(\d+\)$/),
     },
 
     // evaluators
@@ -815,7 +786,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: ev,
       action: (page) => page.getByLabel("Mark as current").first().hover(),
       waitFor: text("Mark as current"),
-      highlight: (page) => page.getByLabel("Mark as current").first(),
     },
     {
       file: "evaluators-delete-version",
@@ -847,7 +817,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           .fill(d.human_alignment.task_name);
       },
       waitFor: heading("Create labelling task"),
-      highlight: button("Next"),
     },
     {
       file: "human-alignment-add-item",
@@ -896,8 +865,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await click("Evaluate selected")(page);
       },
       waitFor: heading("Run evaluators"),
-      highlight: (page) =>
-        dialog(page).getByRole("button", { name: "Run", exact: true }),
     },
     {
       file: "human-alignment-agreement-trend",
@@ -909,7 +876,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
       path: `/annotate-job/${s.jobTokens[0]}`,
       signedOut: true,
       waitFor: button("Update"),
-      highlight: button("Update"),
     },
     {
       // Last in this group: it adds a new labelling job.
@@ -924,7 +890,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await page.goto(`/annotate-job/${jobs[0].public_token}`);
       },
       waitFor: button("Submit & Next"),
-      highlight: button("Submit & Next"),
     },
 
     // simulations
@@ -944,14 +909,12 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           .fill(d.simulation.name);
       },
       waitFor: heading("Create your simulation"),
-      highlight: button("Create Simulation"),
     },
     {
       file: "simulations-launch-menu",
       path: `/simulations/${s.simulationId}?tab=config`,
       action: click("Launch"),
       waitFor: button("Voice Simulation"),
-      highlight: button("Text Simulation"),
     },
     {
       file: "simulations-runs-tab",
@@ -966,7 +929,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
         await click("Share")(page);
       },
       waitFor: button("Copy link"),
-      highlight: button("Copy link"),
     },
     {
       // Last in this group: it adds a simulation. A configured simulation
@@ -997,7 +959,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           file: `${p}-start`,
           path: `/${p}`,
           waitFor: button("New evaluation"),
-          highlight: button("New evaluation"),
         },
         {
           file: `${p}-models`,
@@ -1021,7 +982,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
           path: `/${p}/new`,
           action: click("Evaluators"),
           waitFor: button("Add evaluators"),
-          highlight: button("Add evaluators"),
         },
         {
           file: `${p}-running`,
@@ -1054,7 +1014,6 @@ export function shots(d: Demo, s: Seeded, call: Call): Shot[] {
             await click("Share")(page);
           },
           waitFor: button("Copy link"),
-          highlight: button("Copy link"),
         },
         {
           file: `${p}-dataset-create`,
