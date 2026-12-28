@@ -33,7 +33,15 @@ export type Demo = {
     tts_provider: string;
   };
   tools: { kind: string; name: string; description: string; url?: string; method?: string; parameters: Param[] }[];
-  evaluators: { name: string; reply_name: string; type: "binary" | "rating"; prompt: string; scale_min?: number; scale_max?: number }[];
+  evaluators: {
+    name: string;
+    reply_name: string;
+    type: "binary" | "rating";
+    prompt: string;
+    reply_prompt: string;
+    scale_min?: number;
+    scale_max?: number;
+  }[];
   tests: DemoTest[];
   benchmark_models: { model: string }[];
   personas: { name: string; characteristics: string; gender: string; language: string; interruption_level: string }[];
@@ -201,7 +209,7 @@ export async function seed(request: APIRequestContext, d: Demo) {
   // Names are unique across a workspace, so the agent reply copies (the kind
   // the agent's Evaluators page lists, and the only kind that scores traces)
   // get their own names.
-  const createEvaluator = async (e: Demo["evaluators"][number], name: string, type: string) => {
+  const createEvaluator = async (e: Demo["evaluators"][number], name: string, prompt: string, type: string) => {
     const scale =
       e.type === "rating"
         ? Array.from({ length: e.scale_max! - e.scale_min! + 1 }, (_, i) => ({
@@ -215,19 +223,13 @@ export async function seed(request: APIRequestContext, d: Demo) {
         evaluator_type: type,
         data_type: "text",
         output_type: e.type,
-        version: { judge_model: "openai/gpt-5.4-mini", system_prompt: e.prompt, ...(scale && { output_config: { scale } }) },
+        version: { judge_model: "openai/gpt-5.4-mini", system_prompt: prompt, ...(scale && { output_config: { scale } }) },
       })
     ).uuid;
   };
   const evaluatorIds: string[] = [];
-  for (const e of d.evaluators) evaluatorIds.push(await createEvaluator(e, e.name, "conversation"));
-  // A second, live version so the evaluator page shows its version history.
-  await api(request, `/evaluators/${evaluatorIds[0]}/versions`, {
-    judge_model: "openai/gpt-4.1",
-    system_prompt: d.evaluators[0].prompt,
-    make_live: true,
-  });
-  await api(request, `/agents/${agentId}/evaluators`, { evaluator_ids: evaluatorIds });
+  // Only the simulation uses these, so they are not added to the agent.
+  for (const e of d.evaluators) evaluatorIds.push(await createEvaluator(e, e.name, e.prompt, "conversation"));
 
   // Tests: the criteria go to the built-in Correctness evaluator.
   const all = await api<{ items: { uuid: string; slug?: string; source_default_slug?: string; evaluator_type?: string }[] }>(
@@ -283,8 +285,14 @@ export async function seed(request: APIRequestContext, d: Demo) {
   // results.
   const replyEvaluatorIds: string[] = [];
   for (const e of d.evaluators) {
-    replyEvaluatorIds.push(await createEvaluator(e, e.reply_name, "llm"));
+    replyEvaluatorIds.push(await createEvaluator(e, e.reply_name, e.reply_prompt, "llm"));
   }
+  // A second, live version so the evaluator page shows its version history.
+  await api(request, `/evaluators/${replyEvaluatorIds[0]}/versions`, {
+    judge_model: "openai/gpt-4.1",
+    system_prompt: d.evaluators[0].reply_prompt,
+    make_live: true,
+  });
   await api(request, `/agents/${agentId}/evaluators`, { evaluator_ids: replyEvaluatorIds });
   // One trace per test exchange.
   for (const [i, t] of d.tests.entries()) {
@@ -366,23 +374,21 @@ export async function seed(request: APIRequestContext, d: Demo) {
   ).task_id;
   await waitFor(request, `/tts/evaluate/${ttsTaskId}`);
 
-  // Human alignment: the four test exchanges, labelled by both annotators,
-  // then judged by the evaluator.
+  // Human alignment: the tutor's reply in each of the four test exchanges,
+  // labelled by both annotators, then judged by the reply evaluator.
   const ha = d.human_alignment;
-  const evaluatorId = evaluatorIds[d.evaluators.findIndex((e) => e.name === ha.evaluator)];
+  const evaluatorId = replyEvaluatorIds[d.evaluators.findIndex((e) => e.reply_name === ha.evaluator)];
   const { uuid: taskId } = await api<{ uuid: string }>(request, "/annotation-tasks", {
     name: ha.task_name,
-    type: "conversation",
+    type: "llm",
     evaluator_ids: [evaluatorId],
   });
   await api(request, `/annotation-tasks/${taskId}/items`, {
     items: d.tests.map((t) => ({
       payload: {
         name: t.name,
-        transcript: [
-          { role: "user", content: t.user_message },
-          { role: "assistant", content: t.demo.reply },
-        ],
+        chat_history: history(t),
+        agent_response: t.demo.reply,
       },
     })),
   });
@@ -433,6 +439,7 @@ export async function seed(request: APIRequestContext, d: Demo) {
     testRunId,
     benchmarkId,
     evaluatorIds,
+    replyEvaluatorIds,
     simulationId,
     textRunId,
     voiceRunId,
