@@ -1336,7 +1336,7 @@ function AnnotateView({
   // remembers it on the job once skipped or finished, and How this works in the
   // top row opens it again. A seen flag this browser stored before that still
   // counts, and is sent to the backend once.
-  const legacySeen = (() => {
+  const [legacySeen] = useState(() => {
     try {
       return (
         localStorage.getItem(
@@ -1346,7 +1346,7 @@ function AnnotateView({
     } catch {
       return false;
     }
-  })();
+  });
   const markWelcomeSeen = () => {
     if (isAdmin) return;
     publicFetch(

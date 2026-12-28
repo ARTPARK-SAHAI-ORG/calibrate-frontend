@@ -1,11 +1,20 @@
-jest.mock("../api", () => ({ apiClient: jest.fn() }));
+jest.mock("../publicFetch", () => ({ publicFetch: jest.fn() }));
 
 import { act, renderHook } from "@testing-library/react";
-import { apiClient } from "../api";
+import { publicFetch } from "../publicFetch";
 import { clearPreferences, loadPreferences } from "../preferences";
 import { isDarkTheme, toggledTheme, useTheme } from "../theme";
 
-const api = apiClient as jest.Mock;
+// Called the way the store calls the backend: path, login, then method and body.
+const api = jest.fn();
+beforeEach(() => {
+  (publicFetch as jest.Mock).mockImplementation(
+    (path: string, { accessToken, ...init }: Record<string, unknown>) =>
+      Promise.resolve(
+        init.method ? api(path, accessToken, init) : api(path, accessToken),
+      ).then((data) => ({ ok: true, data })),
+  );
+});
 let listeners: Array<() => void> = [];
 let deviceDark = false;
 

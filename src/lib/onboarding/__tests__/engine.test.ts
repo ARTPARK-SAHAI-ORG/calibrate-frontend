@@ -95,6 +95,11 @@ describe("onboarding engine", () => {
     expect(markTourSeen).not.toHaveBeenCalled();
   });
 
+  it("ends a tour with no steps and marks it seen", async () => {
+    await runTour({ id: "empty", steps: [] });
+    expect(markTourSeen).toHaveBeenCalledWith("empty");
+  });
+
   it("reports prepare and action failures without crashing the tour", async () => {
     await runTour({
       id: "demo",

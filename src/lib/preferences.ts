@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { apiClient } from "@/lib/api";
+import { publicFetch } from "@/lib/publicFetch";
 import { reportError } from "@/lib/reportError";
 
 export type Theme = "light" | "dark" | "device";
@@ -20,6 +20,18 @@ const ENDPOINT = "/users/me/preferences";
 const MOVED_KEY = "calibrate:preferences-moved";
 const TOUR_PREFIX = "calibrate:onboarding:v1:";
 const SKIP_PREFIX = "calibrate:skip-welcome-defaults-question:";
+
+/** The two calls go through `publicFetch` because this runs on every page,
+ *  public ones too: a login that has run out must not sign anyone out of a
+ *  page that needs none. */
+async function send<T>(
+  accessToken: string,
+  init?: { method: string; body: PreferencesPatch },
+): Promise<T> {
+  const res = await publicFetch<T>(ENDPOINT, { ...init, accessToken });
+  if (!res.ok) throw new Error(`${res.status} ${res.text}`);
+  return res.data;
+}
 
 let token: string | null = null;
 let prefs: Preferences | null = null;
@@ -88,7 +100,7 @@ function browserCopy(account: Preferences): {
 
 async function load(accessToken: string) {
   try {
-    const account = await apiClient<Preferences>(ENDPOINT, accessToken);
+    const account = await send<Preferences>(accessToken);
     if (token !== accessToken) return;
     let copy: ReturnType<typeof browserCopy> | null = null;
     try {
@@ -99,10 +111,7 @@ async function load(accessToken: string) {
     set(copy ? merge(account, copy.patch) : account);
     if (!copy) return;
     if (Object.keys(copy.patch).length > 0) {
-      await apiClient(ENDPOINT, accessToken, {
-        method: "PATCH",
-        body: copy.patch,
-      });
+      await send(accessToken, { method: "PATCH", body: copy.patch });
     }
     try {
       localStorage.setItem(MOVED_KEY, "1");
@@ -132,7 +141,7 @@ export function loadPreferences(accessToken: string): Promise<void> {
 export function updatePreferences(patch: PreferencesPatch): void {
   if (!prefs || !token) return;
   set(merge(prefs, patch));
-  apiClient(ENDPOINT, token, { method: "PATCH", body: patch }).catch((error) =>
+  send(token, { method: "PATCH", body: patch }).catch((error) =>
     reportError("Failed to save preferences", error),
   );
 }

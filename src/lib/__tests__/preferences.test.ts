@@ -1,8 +1,8 @@
-jest.mock("../api", () => ({ apiClient: jest.fn() }));
+jest.mock("../publicFetch", () => ({ publicFetch: jest.fn() }));
 jest.mock("../reportError", () => ({ reportError: jest.fn() }));
 
 import { act, renderHook } from "@testing-library/react";
-import { apiClient } from "../api";
+import { publicFetch } from "../publicFetch";
 import { reportError } from "../reportError";
 import {
   clearPreferences,
@@ -13,7 +13,16 @@ import {
   type Preferences,
 } from "../preferences";
 
-const api = apiClient as jest.Mock;
+// Called the way the store calls the backend: path, login, then method and body.
+const api = jest.fn();
+beforeEach(() => {
+  (publicFetch as jest.Mock).mockImplementation(
+    (path: string, { accessToken, ...init }: Record<string, unknown>) =>
+      Promise.resolve(
+        init.method ? api(path, accessToken, init) : api(path, accessToken),
+      ).then((data) => ({ ok: true, data })),
+  );
+});
 
 const EMPTY: Preferences = {
   theme: null,
@@ -232,12 +241,25 @@ describe("updatePreferences", () => {
     await loaded(EMPTY);
     api.mockRejectedValueOnce(new Error("boom"));
     updatePreferences({ theme: "dark" });
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
     expect(getPreferences()?.theme).toBe("dark");
     expect(reportError).toHaveBeenCalledWith(
       "Failed to save preferences",
       expect.any(Error),
+    );
+  });
+
+  it("treats a refused login as a failure, never a sign-out", async () => {
+    (publicFetch as jest.Mock).mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      text: "expired",
+    });
+    await loadPreferences("old");
+    expect(getPreferences()).toBeNull();
+    expect(reportError).toHaveBeenCalledWith(
+      "Failed to load preferences",
+      expect.objectContaining({ message: "401 expired" }),
     );
   });
 });

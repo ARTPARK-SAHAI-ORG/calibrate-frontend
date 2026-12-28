@@ -3274,6 +3274,19 @@ describe("AnnotationJobView intro and walkthrough", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("opens the intro when the browser refuses to read its storage", async () => {
+    const getItem = jest
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("blocked");
+      });
+    render(<AnnotationJobView token="tok" mode="public" />);
+    expect(
+      await screen.findByRole("dialog", { name: introName }),
+    ).toBeInTheDocument();
+    getItem.mockRestore();
+  });
+
   it("never tells the backend from the admin or read-only views", async () => {
     window.localStorage.setItem(TOUR_SEEN_KEY, "skipped");
     for (const mode of ["admin", "public-readonly"] as const) {
