@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 
-// Usage limits for various features
+// Usage limits for various features.
 // Contact the Calibrate team to extend these limits
 
 export const LIMITS = {
