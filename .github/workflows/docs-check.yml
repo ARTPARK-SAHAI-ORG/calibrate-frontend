@@ -52,7 +52,7 @@ jobs:
           fi
           root=$PWD
           cd docs
-          pages=$(find docs/app docs/getting-started docs/quickstart docs/core-concepts docs/reference -name '*.mdx')
+          pages=$(find docs/getting-started docs/add-agent docs/evaluators docs/llm-evaluation docs/simulations docs/human-alignment docs/voice-evaluation docs/workspaces docs/reference -name '*.mdx')
           # The docs already name a few things the app does not have (GitHub's
           # own buttons, for one). Running it on the base branch too means only
           # words this pull request took away can fail it.
