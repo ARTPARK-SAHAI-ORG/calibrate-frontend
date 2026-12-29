@@ -18,4 +18,14 @@ if [ -z "$non_skippable" ]; then
   exit 0
 fi
 
+# Code that redoes what a shared helper already does, or copies existing code.
+# See eslint.reuse.config.mjs and scripts/check-duplication.mjs.
+staged_src=$(git diff --cached --name-only --diff-filter=ACMR -- 'src/*.ts' 'src/*.tsx')
+# A merge commit carries everything main added, which was checked on its own
+# pull request, so only ordinary commits are checked here.
+if [ -n "$staged_src" ] && ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  printf '%s\n' "$staged_src" | xargs npm run lint:reuse --silent --
+  npm run check:duplication --silent -- --staged
+fi
+
 npm run build
